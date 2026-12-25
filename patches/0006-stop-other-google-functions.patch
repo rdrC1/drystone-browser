@@ -56,7 +56,7 @@ index 5c4464c45d..fa41ca7dbe 100644
      <org.chromium.chrome.browser.incognito.reauth.IncognitoReauthSettingSwitchPreference
          android:key="incognito_lock"
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
-index 512f512a82..5553028953 100644
+index 512f512a82..96173c70e0 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
 @@ -98,4 +98,5 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
@@ -102,6 +102,13 @@ index 512f512a82..5553028953 100644
 +
          ChromeSwitchPreference canMakePaymentPref =
                  (ChromeSwitchPreference) findPreference(PREF_CAN_MAKE_PAYMENT);
+@@ -641,4 +659,6 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+                     }
+ 
++                    indexData.removeEntry(getUniqueId(PREF_PASSWORD_LEAK_DETECTION));
++
+                     if (shouldHideAdvancedProtectionInfoPref()) {
+                         indexData.removeEntry(getUniqueId(PREF_ADVANCED_PROTECTION_INFO));
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
 index 9f7e202b43..df26c0c6cc 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
@@ -233,6 +240,123 @@ index 2beef84bf1..9339547907 100644
 +
    auto* cus = g_browser_process->component_updater();
    if (!cus) {
+diff --git a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
+index 480934e93d..71a54631de 100644
+--- a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
++++ b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
+@@ -25,6 +25,4 @@ import org.chromium.build.annotations.Initializer;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+-import org.chromium.chrome.browser.flags.ChromeFeatureList;
+-import org.chromium.chrome.browser.password_manager.PasswordStoreBridge;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubMetricUtils.DashboardInteractions;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubMetricUtils.DashboardModuleType;
+@@ -33,9 +31,7 @@ import org.chromium.chrome.browser.safety_hub.SafetyHubModuleMediator.ModuleOpti
+ import org.chromium.chrome.browser.safety_hub.SafetyHubModuleMediator.ModuleState;
+ import org.chromium.chrome.browser.settings.search.ChromeBaseSearchIndexProvider;
+-import org.chromium.chrome.browser.signin.services.IdentityServicesProvider;
+ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.components.browser_ui.settings.SettingsUtils;
+ import org.chromium.components.browser_ui.util.TraceEventVectorDrawableCompat;
+-import org.chromium.components.user_prefs.UserPrefs;
+ 
+ import java.util.ArrayList;
+@@ -47,7 +43,4 @@ import java.util.List;
+ public class SafetyHubFragment extends SafetyHubBaseFragment
+         implements SafetyHubModuleMediatorDelegate {
+-    private static final String PREF_UNIFIED_PASSWORDS = "passwords_unified";
+-    private static final String PREF_ACCOUNT_PASSWORDS = "passwords_account";
+-    private static final String PREF_LOCAL_PASSWORDS = "passwords_local";
+     private static final String PREF_UPDATE = "update_check";
+     private static final String PREF_UNUSED_PERMISSIONS = "permissions";
+@@ -119,45 +112,6 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
+                                 safeBrowsingModuleMediator));
+ 
+-        SafetyHubAccountPasswordsDataSource accountPasswordsDataSource =
+-                new SafetyHubAccountPasswordsDataSource(
+-                        mDelegate,
+-                        UserPrefs.get(getProfile()),
+-                        safetyHubFetchService,
+-                        IdentityServicesProvider.get().getSigninManager(getProfile()),
+-                        getProfile());
+-        SafetyHubLocalPasswordsDataSource localPasswordsDataSource =
+-                new SafetyHubLocalPasswordsDataSource(
+-                        mDelegate,
+-                        UserPrefs.get(getProfile()),
+-                        safetyHubFetchService,
+-                        new PasswordStoreBridge(getProfile()));
+-
+-        if (shouldShowUnifiedPasswords()) {
+-            SafetyHubPasswordsModuleMediator passwordsModuleMediator =
+-                    new SafetyHubPasswordsModuleMediator(
+-                            findPreference(PREF_UNIFIED_PASSWORDS),
+-                            accountPasswordsDataSource,
+-                            localPasswordsDataSource,
+-                            /* mediatorDelegate= */ this,
+-                            mDelegate);
+-            mModuleMediators.add(passwordsModuleMediator);
+-        } else {
+-            SafetyHubAccountPasswordsModuleMediator accountPasswordsModuleMediator =
+-                    new SafetyHubAccountPasswordsModuleMediator(
+-                            findPreference(PREF_ACCOUNT_PASSWORDS),
+-                            accountPasswordsDataSource,
+-                            /* mediatorDelegate= */ this,
+-                            mDelegate);
+-            mModuleMediators.add(accountPasswordsModuleMediator);
+-            if (shouldShowLocalPasswords()) {
+-                SafetyHubLocalPasswordsModuleMediator localPasswordsModuleMediator =
+-                        new SafetyHubLocalPasswordsModuleMediator(
+-                                findPreference(PREF_LOCAL_PASSWORDS),
+-                                localPasswordsDataSource,
+-                                /* mediatorDelegate= */ this,
+-                                mDelegate);
+-                mModuleMediators.add(localPasswordsModuleMediator);
+-            }
+-        }
++        // No password check: it needs a Google account, and passwords are in the phone's
++        // password manager.
+ 
+         mBrowserStateModuleMediator =
+@@ -171,14 +125,4 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
+     }
+ 
+-    private static boolean shouldShowUnifiedPasswords() {
+-        return ChromeFeatureList.isEnabled(ChromeFeatureList.SAFETY_HUB_UNIFIED_PASSWORDS_MODULE)
+-                && ChromeFeatureList.isEnabled(ChromeFeatureList.SAFETY_HUB_LOCAL_PASSWORDS_MODULE);
+-    }
+-
+-    private static boolean shouldShowLocalPasswords() {
+-        return !shouldShowUnifiedPasswords()
+-                && ChromeFeatureList.isEnabled(ChromeFeatureList.SAFETY_HUB_LOCAL_PASSWORDS_MODULE);
+-    }
+-
+     private void setUpSafetyTipsModule() {
+         SafetyHubExpandablePreferenceCategory safetyTipsPreference =
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/SearchEngineService.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/SearchEngineService.java
+index 6d615a06a2..f881724825 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/SearchEngineService.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/SearchEngineService.java
+@@ -495,5 +495,6 @@ public class SearchEngineService implements Destroyable, TemplateUrlServiceObser
+     private @StringRes int getHintStringRes(boolean isNtpSearchBox) {
+         if (!isDefaultSearchEngineGoogle()) {
+-            return R.string.omnibox_empty_hint_with_dse_name;
++            // Without the engine's name, which does not fit in many languages.
++            return R.string.omnibox_empty_hint;
+         }
+ 
+diff --git a/chrome/browser/ui/browser_ui_prefs.cc b/chrome/browser/ui/browser_ui_prefs.cc
+index d2264ce903..c4af36adcc 100644
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -145,6 +145,7 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kWebAppCreateInAppsMenu, true);
+   registry->RegisterBooleanPref(prefs::kWebAppCreateInQuickLaunchBar, true);
++  // Translating a page sends its text to Google, so this has to be switched on first.
+   registry->RegisterBooleanPref(
+-      translate::prefs::kOfferTranslateEnabled, true,
++      translate::prefs::kOfferTranslateEnabled, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterDictionaryPref(prefs::kBrowserWindowPlacement);
 diff --git a/chrome/common/chrome_features.cc b/chrome/common/chrome_features.cc
 index cae451ce50..0978664d39 100644
 --- a/chrome/common/chrome_features.cc
@@ -311,6 +435,27 @@ index 8344674a91..10ca44d01c 100644
 +             base::FEATURE_ENABLED_BY_DEFAULT);
  
  BASE_FEATURE(kSkipRefreshTokenCheckInIdentityManager,
+diff --git a/components/translate/core/browser/translate_language_list.cc b/components/translate/core/browser/translate_language_list.cc
+index a99374b961..f0aeed6e12 100644
+--- a/components/translate/core/browser/translate_language_list.cc
++++ b/components/translate/core/browser/translate_language_list.cc
+@@ -182,7 +182,4 @@ constexpr std::string_view kLanguageListFetchPath =
+     "translate_a/l?client=chrome";
+ 
+-// Retry parameter for fetching.
+-constexpr int kMaxRetryOn5xx = 5;
+-
+ void SortAndUnique(std::vector<LanguageTag>& languages) {
+   std::sort(languages.begin(), languages.end());
+@@ -196,6 +193,6 @@ const char TranslateLanguageList::kTargetLanguagesKey[] = "tl";
+ 
+ TranslateLanguageList::TranslateLanguageList()
+-    : TranslateLanguageList(
+-          std::make_unique<TranslateURLFetcherImpl>(kMaxRetryOn5xx)) {}
++    // The built-in list is enough, so do not ask Google for a newer one.
++    : TranslateLanguageList(/*fetcher=*/nullptr) {}
+ 
+ TranslateLanguageList::TranslateLanguageList(
 diff --git a/media/base/media_switches.cc b/media/base/media_switches.cc
 index 3a2ad4dfa5..f4b28e42f3 100644
 --- a/media/base/media_switches.cc
