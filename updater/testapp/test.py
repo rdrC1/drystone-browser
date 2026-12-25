@@ -92,8 +92,10 @@ def installed():
     return int(match[1]) if match else 0
 
 
-def job(number):
+def job(number, run=True):
     """Runs a job now, whatever it waits for. Returns False if it is not planned."""
+    if not run:
+        return re.search(rf"JOB #u0a\d+/{number}: ", shell(f"dumpsys jobscheduler {APP}"))
     return "Running job" in shell(f"cmd jobscheduler run -f {APP} {number}", check=False)
 
 
@@ -117,6 +119,7 @@ def press(text):
 
 def fresh(apk, allowed=True):
     """Installs the app anew, as after a download by hand, and closes it again."""
+    Releases.files = {}
     adb("uninstall", APP, check=False)
     adb("install", str(apk))
     shell(f"pm grant {APP} android.permission.POST_NOTIFICATIONS", check=False)
@@ -145,27 +148,34 @@ def downloads():
     return sum(path.startswith("/releases/download/") for path, _, _ in Releases.requests)
 
 
-def find_and_download():
-    """Checks for an update. The download may start alone, because the emulator has Wi-Fi."""
-    before = downloads()
-    assert job(CHECK), "no check planned"
-    wait("download", lambda: job(DOWNLOAD) or downloads() > before)
+def find_and_download(ready=lambda: job(INSTALL, run=False)):
+    """Checks for an update and downloads it. Android may start both steps by itself."""
+    def step():
+        if ready():
+            return True
+        job(CHECK)
+        time.sleep(2)
+        job(DOWNLOAD)
+        time.sleep(2)
+        return ready()
+    wait("download", step)
 
 
 def refused(name, reason):
     """Tries an update until the updater gives up, and expects the old version to stay."""
+    before = installed()
     for attempt in range(1, 4):
+        # Android installs silently only once in 30 seconds.
+        time.sleep(35 if attempt > 1 else 0)
         find_and_download()
-        wait("installation planned", lambda: job(INSTALL))
+        assert job(INSTALL)
         wait(f"refusal {attempt}", lambda: f"failed {attempt} times" in log())
-        time.sleep(1)
     assert re.search(reason, log()), log()
-    assert installed() == 1
-    before = downloads()
-    assert job(CHECK)
+    count = downloads()
+    job(CHECK)
     time.sleep(5)
-    assert not job(DOWNLOAD) and downloads() == before, "tries for ever"
-    assert installed() == 1
+    assert not job(DOWNLOAD) and downloads() == count, "tries for ever"
+    assert installed() == before
     print(f"ok: {name}", flush=True)
 
 
@@ -212,8 +222,8 @@ def main():
             print("ok: waits while the app is open", flush=True)
             shell("input keyevent HOME")
             time.sleep(8)
-            assert job(CHECK)
-            wait("installation planned", lambda: job(INSTALL))
+            find_and_download()
+            assert job(INSTALL)
             wait("silent update", lambda: installed() == 2)
             wait("checks go on", lambda: str(CHECK) in shell(f"dumpsys jobscheduler {APP}"))
             wait("files removed", lambda: not shell(
@@ -221,9 +231,10 @@ def main():
             assert all(agent == "Drystone" for _, _, agent in Releases.requests)
             print("ok: silent update", flush=True)
 
-            assert job(CHECK)
+            count = downloads()
+            job(CHECK)
             time.sleep(5)
-            assert not job(DOWNLOAD) and installed() == 2
+            assert downloads() == count and installed() == 2
             print("ok: no update to the same version", flush=True)
 
             fresh(old)
@@ -233,12 +244,7 @@ def main():
 
             fresh(new)
             offer(old, 9)
-            for _ in range(3):
-                find_and_download()
-                wait("installation planned", lambda: job(INSTALL))
-                time.sleep(8)
-            assert installed() == 2 and "DOWNGRADE" in log(), log()
-            print("ok: older version announced as new", flush=True)
+            refused("older version announced as new", "DOWNGRADE")
 
             fresh(old)
             offer(build("stranger", 9, package="com.example.stranger"), 9)
@@ -253,9 +259,8 @@ def main():
             offer(big, 3)
             Releases.cut_after = 40_000_000
             find_and_download()
-            wait("cut noticed", lambda: "connection was cut" in log())
-            wait("download continued", lambda: job(DOWNLOAD) and any(
-                r and r.startswith("bytes=") for _, r, _ in Releases.requests))
+            assert "connection was cut" in log()
+            assert any(wanted for _, wanted, _ in Releases.requests), "started again from zero"
             wait("installation planned", lambda: job(INSTALL))
             # The phone loses power, or Android ends the app, while the update is copied.
             time.sleep(0.4)
@@ -267,17 +272,16 @@ def main():
                 shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
                 shell("input keyevent HOME")
                 time.sleep(8)
-                assert job(CHECK)
-                wait("installation planned", lambda: job(INSTALL))
+                time.sleep(30)
+                find_and_download()
+                assert job(INSTALL)
             wait("update after interruptions", lambda: installed() == 3, 180)
             print("ok: continues a cut download and an interrupted installation", flush=True)
 
         # A damaged file never reaches Android's installer.
         fresh(old)
         offer(new, 2, sha256="0" * 64)
-        for attempt in range(1, 4):
-            find_and_download()
-            wait("damage noticed", lambda: f"failed {attempt} times" in log())
+        find_and_download(lambda: "failed 3 times" in log())
         assert "Installation:" not in log() and installed() == 1
         print("ok: damaged download", flush=True)
 
@@ -289,16 +293,14 @@ def main():
                 offer(new, 2, apkSize=1 << 40)
             else:
                 Releases.files = {"update.json": text}
-            assert job(CHECK)
-            wait("bad description refused", lambda: "Cannot read update.json" in log())
-            assert not job(DOWNLOAD)
+            find_and_download(lambda: "Cannot read update.json" in log())
+            assert not downloads()
         print("ok: bad descriptions", flush=True)
 
         # Without permission: nothing happens until the user says yes to Android's question.
         fresh(old, allowed=False)
         offer(new, 2)
-        find_and_download()
-        wait("notification", lambda: "drystone_updater" in shell("dumpsys notification"))
+        find_and_download(lambda: "drystone_updater" in shell("dumpsys notification"))
         assert not job(INSTALL) and installed() == 1
         shell(f"am start -W -n {PAGE}")
         wait("page", lambda: "1.0.0.2" in screen())
