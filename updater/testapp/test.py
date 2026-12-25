@@ -166,7 +166,7 @@ def status():
         time.sleep(1)
         text = screen()
         # A warning may cover it.
-        if "Not now" in text:
+        if "not now" in text.lower():
             press("Not now")
             time.sleep(1)
             text = screen()

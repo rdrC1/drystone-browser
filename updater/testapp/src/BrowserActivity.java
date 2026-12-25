@@ -15,6 +15,7 @@ public final class BrowserActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         mButton = new Button(this);
+        mButton.setAllCaps(false);
         mButton.setOnClickListener(view -> DrystoneUpdater.open(this));
         setContentView(mButton);
         DrystoneUpdater.onBrowserStarted(this);
