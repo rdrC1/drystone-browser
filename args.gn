@@ -18,11 +18,13 @@ google_default_client_id = ""
 google_default_client_secret = ""
 disable_fieldtrial_testing_config = true
 
-# H.264, AAC and similar. Without them many video sites do not play. This puts FFmpeg's
-# own H.264 and AAC decoders into the app. Both formats are covered by patents, and the
-# licence for AAC is not settled, so do not publish an APK built with these settings.
+# H.264, AAC and similar. Without them many video sites do not play. Both formats are
+# covered by patents, so the app has no decoder or encoder for them and uses the phone's
+# own. scripts/check_codecs.py makes sure of that after each build.
 proprietary_codecs = true
-ffmpeg_branding = "Chrome"
+ffmpeg_branding = "Chromium"
+enable_ffmpeg_video_decoders = false
+media_use_openh264 = false
 
 # Test builds have an id of their own. The final id, io.github.rdrc1.drystone, is only for
 # the final signing key: these builds are signed with Chromium's test key, which anyone

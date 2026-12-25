@@ -1,0 +1,97 @@
+diff --git a/chromium/config/Chromium/android/arm64/config.h b/chromium/config/Chromium/android/arm64/config.h
+index 880dfe3..8f92f7c 100644
+--- a/chromium/config/Chromium/android/arm64/config.h
++++ b/chromium/config/Chromium/android/arm64/config.h
+@@ -705,7 +705,7 @@
+ #define CONFIG_PROTOCOLS 0
+ #define CONFIG_AANDCTTABLES 0
+ #define CONFIG_AC3DSP 0
+-#define CONFIG_ADTS_HEADER 0
++#define CONFIG_ADTS_HEADER 1
+ #define CONFIG_ATSC_A53 0
+ #define CONFIG_AUDIO_FRAME_QUEUE 0
+ #define CONFIG_AUDIODSP 0
+diff --git a/chromium/config/Chromium/android/arm64/config_components.h b/chromium/config/Chromium/android/arm64/config_components.h
+index 892b8df..99a69a6 100644
+--- a/chromium/config/Chromium/android/arm64/config_components.h
++++ b/chromium/config/Chromium/android/arm64/config_components.h
+@@ -1021,7 +1021,7 @@
+ #define CONFIG_WMV3_NVDEC_CUARRAY_HWACCEL 0
+ #define CONFIG_WMV3_VAAPI_HWACCEL 0
+ #define CONFIG_WMV3_VDPAU_HWACCEL 0
+-#define CONFIG_AAC_PARSER 0
++#define CONFIG_AAC_PARSER 1
+ #define CONFIG_AAC_LATM_PARSER 0
+ #define CONFIG_AC3_PARSER 0
+ #define CONFIG_ADX_PARSER 0
+@@ -1716,7 +1716,7 @@
+ #define CONFIG_AMOVIE_FILTER 0
+ #define CONFIG_MOVIE_FILTER 0
+ #define CONFIG_AA_DEMUXER 0
+-#define CONFIG_AAC_DEMUXER 0
++#define CONFIG_AAC_DEMUXER 1
+ #define CONFIG_AAX_DEMUXER 0
+ #define CONFIG_AC3_DEMUXER 0
+ #define CONFIG_AC4_DEMUXER 0
+diff --git a/chromium/config/Chromium/android/arm64/libavcodec/parser_list.c b/chromium/config/Chromium/android/arm64/libavcodec/parser_list.c
+index dddcf25..e5475bf 100644
+--- a/chromium/config/Chromium/android/arm64/libavcodec/parser_list.c
++++ b/chromium/config/Chromium/android/arm64/libavcodec/parser_list.c
+@@ -1,4 +1,5 @@
+ static const FFCodecParser * const parser_list[] = {
++    &ff_aac_parser,
+     &ff_flac_parser,
+     &ff_mpegaudio_parser,
+     &ff_opus_parser,
+diff --git a/chromium/config/Chromium/android/arm64/libavformat/demuxer_list.c b/chromium/config/Chromium/android/arm64/libavformat/demuxer_list.c
+index 570a644..29f1f59 100644
+--- a/chromium/config/Chromium/android/arm64/libavformat/demuxer_list.c
++++ b/chromium/config/Chromium/android/arm64/libavformat/demuxer_list.c
+@@ -1,4 +1,5 @@
+ static const FFInputFormat * const demuxer_list[] = {
++    &ff_aac_demuxer,
+     &ff_flac_demuxer,
+     &ff_matroska_demuxer,
+     &ff_mov_demuxer,
+diff --git a/ffmpeg_generated.gni b/ffmpeg_generated.gni
+index 108f25e..029292e 100644
+--- a/ffmpeg_generated.gni
++++ b/ffmpeg_generated.gni
+@@ -612,3 +612,15 @@ if ((is_android && (current_cpu == "arm64" || current_cpu == "arm64e")) ||
+     (is_android && current_cpu == "x86")) {
+   ffmpeg_c_sources += [ "compat/strtod.c" ]
+ }
++
++# Finds the frames of .aac files for the phone's own decoder. It does not decode.
++if (is_android && current_cpu == "arm64" && ffmpeg_branding == "Chromium") {
++  ffmpeg_c_sources += [
++    "libavcodec/aac_ac3_parser.c",
++    "libavcodec/aac_parser.c",
++    "libavcodec/adts_header.c",
++    "libavformat/apetag.c",
++    "libavformat/autorename_libavformat_aacdec.c",
++    "libavformat/img2.c",
++  ]
++}
+diff --git a/libavcodec/aac_ac3_parser.c b/libavcodec/aac_ac3_parser.c
+index 51c8012..9ad80f6 100644
+--- a/libavcodec/aac_ac3_parser.c
++++ b/libavcodec/aac_ac3_parser.c
+@@ -154,6 +154,17 @@ get_next:
+ 
+             if (avctx->profile == AV_PROFILE_UNKNOWN)
+                 avctx->profile = hdr.object_type - 1;
++#if !CONFIG_AAC_DECODER
++            /* No decoder will correct these later. The player follows the format
++               that the phone's decoder reports. */
++            if (!avctx->sample_rate)
++                avctx->sample_rate = hdr.sample_rate;
++            if (!avctx->ch_layout.nb_channels)
++                av_channel_layout_default(&avctx->ch_layout,
++                                          hdr.chan_config == 7 ? 8 :
++                                          hdr.chan_config ? hdr.chan_config : 2);
++            avctx->frame_size = hdr.samples;
++#endif
+             /* ADTS does not support USAC */
+             s1->key_frame = 1;
+             bit_rate = hdr.bit_rate;

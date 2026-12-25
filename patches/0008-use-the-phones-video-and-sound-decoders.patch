@@ -1,0 +1,1032 @@
+diff --git a/content/renderer/BUILD.gn b/content/renderer/BUILD.gn
+index cf78814644..1c6094e19c 100644
+--- a/content/renderer/BUILD.gn
++++ b/content/renderer/BUILD.gn
+@@ -185,4 +185,6 @@ target(link_target_type, "renderer") {
+       "media/android/flinging_renderer_client_factory.cc",
+       "media/android/flinging_renderer_client_factory.h",
++      "media/android/platform_aac_decoder.cc",
++      "media/android/platform_aac_decoder.h",
+       "renderer_main_platform_delegate_android.cc",
+       "seccomp_sandbox_status_android.cc",
+diff --git a/content/renderer/media/android/platform_aac_decoder.cc b/content/renderer/media/android/platform_aac_decoder.cc
+new file mode 100644
+index 0000000000..b8eb168d92
+--- /dev/null
++++ b/content/renderer/media/android/platform_aac_decoder.cc
+@@ -0,0 +1,227 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "content/renderer/media/android/platform_aac_decoder.h"
++
++#include <utility>
++
++#include "base/containers/circular_deque.h"
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/memory/ref_counted.h"
++#include "base/memory/weak_ptr.h"
++#include "base/notreached.h"
++#include "base/synchronization/lock.h"
++#include "base/synchronization/waitable_event.h"
++#include "base/task/thread_pool.h"
++#include "base/thread_annotations.h"
++#include "base/time/time.h"
++#include "media/base/audio_buffer.h"
++#include "media/base/decoder_buffer.h"
++#include "media/base/media_util.h"
++#include "media/mojo/clients/mojo_audio_decoder.h"
++#include "media/mojo/mojom/interface_factory.mojom.h"
++#include "mojo/public/cpp/bindings/pending_remote.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
++#include "third_party/blink/public/platform/platform.h"
++
++namespace content {
++
++namespace {
++
++// Packets that may wait for the decoder. Enough to keep it busy.
++constexpr int kMaxQueuedPackets = 32;
++
++// Without any sign of life for so long, the decoder is stuck.
++constexpr base::TimeDelta kTimeout = base::Seconds(10);
++
++}  // namespace
++
++// What the waiting thread and the worker's thread share.
++class PlatformAacDecoder::Progress
++    : public base::RefCountedThreadSafe<PlatformAacDecoder::Progress> {
++ public:
++  using Buffers = std::vector<scoped_refptr<media::AudioBuffer>>;
++
++  void AddQueued() {
++    base::AutoLock lock(lock_);
++    ++pending_;
++  }
++
++  void FinishOne(media::DecoderStatus status) {
++    {
++      base::AutoLock lock(lock_);
++      --pending_;
++      if (!status.is_ok() && status_.is_ok()) {
++        status_ = std::move(status);
++      }
++    }
++    changed_.Signal();
++  }
++
++  void AddOutput(scoped_refptr<media::AudioBuffer> buffer) {
++    {
++      base::AutoLock lock(lock_);
++      output_.push_back(std::move(buffer));
++    }
++    changed_.Signal();
++  }
++
++  Buffers TakeOutput() {
++    base::AutoLock lock(lock_);
++    return std::exchange(output_, {});
++  }
++
++  // Waits until at most `max_pending` calls have no answer yet.
++  media::DecoderStatus WaitUntilPending(int max_pending) {
++    while (true) {
++      {
++        base::AutoLock lock(lock_);
++        if (!status_.is_ok() || pending_ <= max_pending) {
++          return status_;
++        }
++      }
++      if (!changed_.TimedWait(kTimeout)) {
++        base::AutoLock lock(lock_);
++        status_ = media::DecoderStatus::Codes::kFailed;
++        return status_;
++      }
++    }
++  }
++
++ private:
++  friend class base::RefCountedThreadSafe<Progress>;
++  ~Progress() = default;
++
++  base::Lock lock_;
++  int pending_ GUARDED_BY(lock_) = 0;
++  media::DecoderStatus status_ GUARDED_BY(lock_) =
++      media::DecoderStatus::Codes::kOk;
++  Buffers output_ GUARDED_BY(lock_);
++  base::WaitableEvent changed_{base::WaitableEvent::ResetPolicy::AUTOMATIC};
++};
++
++// Owns the connection to the decoder, on the worker's thread.
++class PlatformAacDecoder::Worker {
++ public:
++  Worker(scoped_refptr<base::SingleThreadTaskRunner> task_runner,
++         scoped_refptr<Progress> progress)
++      : task_runner_(std::move(task_runner)), progress_(std::move(progress)) {}
++
++  void Initialize(const media::AudioDecoderConfig& config) {
++    mojo::PendingRemote<media::mojom::InterfaceFactory> factory;
++    blink::Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
++        factory.InitWithNewPipeAndPassReceiver());
++    factory_.Bind(std::move(factory));
++
++    mojo::PendingRemote<media::mojom::AudioDecoder> decoder;
++    factory_->CreateAudioDecoder(decoder.InitWithNewPipeAndPassReceiver());
++    decoder_ = std::make_unique<media::MojoAudioDecoder>(
++        task_runner_, &media_log_, std::move(decoder));
++    decoder_->Initialize(
++        config, /*cdm_context=*/nullptr,
++        base::BindOnce(&Progress::FinishOne, progress_),
++        base::BindRepeating(&Progress::AddOutput, progress_),
++        base::DoNothing());
++  }
++
++  void Decode(scoped_refptr<media::DecoderBuffer> buffer) {
++    queue_.push_back(std::move(buffer));
++    if (!is_decoding_) {
++      DecodeNext();
++    }
++  }
++
++ private:
++  void DecodeNext() {
++    if (queue_.empty()) {
++      return;
++    }
++    is_decoding_ = true;
++    auto buffer = std::move(queue_.front());
++    queue_.pop_front();
++    decoder_->Decode(
++        std::move(buffer),
++        base::BindOnce(&Worker::OnDecoded, weak_factory_.GetWeakPtr()));
++  }
++
++  void OnDecoded(media::DecoderStatus status) {
++    is_decoding_ = false;
++    const bool is_ok = status.is_ok();
++    progress_->FinishOne(std::move(status));
++    if (is_ok) {
++      DecodeNext();
++    }
++  }
++
++  const scoped_refptr<base::SingleThreadTaskRunner> task_runner_;
++  const scoped_refptr<Progress> progress_;
++  media::NullMediaLog media_log_;
++  mojo::Remote<media::mojom::InterfaceFactory> factory_;
++  std::unique_ptr<media::MojoAudioDecoder> decoder_;
++  base::circular_deque<scoped_refptr<media::DecoderBuffer>> queue_;
++  bool is_decoding_ = false;
++  base::WeakPtrFactory<Worker> weak_factory_{this};
++};
++
++// static
++std::unique_ptr<media::AudioDecoder> PlatformAacDecoder::Create() {
++  return std::make_unique<PlatformAacDecoder>();
++}
++
++PlatformAacDecoder::PlatformAacDecoder()
++    : task_runner_(base::ThreadPool::CreateSingleThreadTaskRunner(
++          {base::TaskPriority::USER_VISIBLE,
++           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++          base::SingleThreadTaskRunnerThreadMode::DEDICATED)),
++      progress_(base::MakeRefCounted<Progress>()),
++      worker_(new Worker(task_runner_, progress_),
++              base::OnTaskRunnerDeleter(task_runner_)) {}
++
++PlatformAacDecoder::~PlatformAacDecoder() = default;
++
++media::AudioDecoderType PlatformAacDecoder::GetDecoderType() const {
++  return media::AudioDecoderType::kMediaCodec;
++}
++
++void PlatformAacDecoder::Initialize(const media::AudioDecoderConfig& config,
++                                    media::CdmContext* cdm_context,
++                                    InitCB init_cb,
++                                    const OutputCB& output_cb,
++                                    const media::WaitingCB& waiting_cb) {
++  output_cb_ = output_cb;
++  progress_->AddQueued();
++  // `worker_` is deleted by a later task on the same thread.
++  task_runner_->PostTask(
++      FROM_HERE, base::BindOnce(&Worker::Initialize,
++                                base::Unretained(worker_.get()), config));
++  std::move(init_cb).Run(progress_->WaitUntilPending(0));
++}
++
++void PlatformAacDecoder::Decode(scoped_refptr<media::DecoderBuffer> buffer,
++                                DecodeCB decode_cb) {
++  const bool is_last = buffer->end_of_stream();
++  progress_->AddQueued();
++  task_runner_->PostTask(
++      FROM_HERE,
++      base::BindOnce(&Worker::Decode, base::Unretained(worker_.get()),
++                     std::move(buffer)));
++  // A failure may belong to an earlier packet. The reader keeps what it got.
++  media::DecoderStatus status =
++      progress_->WaitUntilPending(is_last ? 0 : kMaxQueuedPackets);
++  DeliverOutput();
++  std::move(decode_cb).Run(std::move(status));
++}
++
++void PlatformAacDecoder::Reset(base::OnceClosure closure) {
++  // The reader goes through a file once.
++  NOTREACHED();
++}
++
++void PlatformAacDecoder::DeliverOutput() {
++  for (auto& buffer : progress_->TakeOutput()) {
++    output_cb_.Run(std::move(buffer));
++  }
++}
++
++}  // namespace content
+diff --git a/content/renderer/media/android/platform_aac_decoder.h b/content/renderer/media/android/platform_aac_decoder.h
+new file mode 100644
+index 0000000000..f03aa3f93d
+--- /dev/null
++++ b/content/renderer/media/android/platform_aac_decoder.h
+@@ -0,0 +1,55 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef CONTENT_RENDERER_MEDIA_ANDROID_PLATFORM_AAC_DECODER_H_
++#define CONTENT_RENDERER_MEDIA_ANDROID_PLATFORM_AAC_DECODER_H_
++
++#include <memory>
++#include <vector>
++
++#include "base/memory/scoped_refptr.h"
++#include "base/task/single_thread_task_runner.h"
++#include "media/base/audio_decoder.h"
++
++namespace content {
++
++// Decodes a whole AAC file for WebAudio's decodeAudioData() with the phone's
++// decoder, which only the GPU process can reach. media::AudioFileReader needs
++// every answer before a call returns, so this waits for them. Use it only on
++// threads that may wait.
++class PlatformAacDecoder : public media::AudioDecoder {
++ public:
++  static std::unique_ptr<media::AudioDecoder> Create();
++
++  PlatformAacDecoder();
++  PlatformAacDecoder(const PlatformAacDecoder&) = delete;
++  PlatformAacDecoder& operator=(const PlatformAacDecoder&) = delete;
++  ~PlatformAacDecoder() override;
++
++  // media::AudioDecoder:
++  media::AudioDecoderType GetDecoderType() const override;
++  void Initialize(const media::AudioDecoderConfig& config,
++                  media::CdmContext* cdm_context,
++                  InitCB init_cb,
++                  const OutputCB& output_cb,
++                  const media::WaitingCB& waiting_cb) override;
++  void Decode(scoped_refptr<media::DecoderBuffer> buffer,
++              DecodeCB decode_cb) override;
++  void Reset(base::OnceClosure closure) override;
++
++ private:
++  class Progress;
++  class Worker;
++
++  void DeliverOutput();
++
++  // The Mojo connection needs a thread of its own: the pool may have none left
++  // when a page decodes many sounds at once and all of them wait here.
++  const scoped_refptr<base::SingleThreadTaskRunner> task_runner_;
++  const scoped_refptr<Progress> progress_;
++  std::unique_ptr<Worker, base::OnTaskRunnerDeleter> worker_;
++  OutputCB output_cb_;
++};
++
++}  // namespace content
++
++#endif  // CONTENT_RENDERER_MEDIA_ANDROID_PLATFORM_AAC_DECODER_H_
+diff --git a/content/renderer/media/audio_decoder.cc b/content/renderer/media/audio_decoder.cc
+index d7ca1c3111..8c9c5c7de3 100644
+--- a/content/renderer/media/audio_decoder.cc
++++ b/content/renderer/media/audio_decoder.cc
+@@ -10,4 +10,5 @@
+ 
+ #include "base/containers/span_writer.h"
++#include "base/functional/bind.h"
+ #include "base/logging.h"
+ #include "base/memory/ptr_util.h"
+@@ -16,4 +17,5 @@
+ #include "base/strings/to_string.h"
+ #include "base/time/time.h"
++#include "build/build_config.h"
+ #include "media/base/audio_bus.h"
+ #include "media/base/audio_timestamp_helper.h"
+@@ -24,4 +26,8 @@
+ #include "third_party/blink/public/platform/web_audio_bus.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "content/renderer/media/android/platform_aac_decoder.h"
++#endif
++
+ using media::AudioBus;
+ using media::AudioFileReader;
+@@ -40,4 +46,7 @@ std::unique_ptr<blink::WebAudioBus> DecodeAudioFileData(
+   InMemoryUrlProtocol url_protocol(base::as_byte_span(data), false);
+   auto reader = std::make_unique<AudioFileReader>(&url_protocol);
++#if BUILDFLAG(IS_ANDROID)
++  reader->SetAacDecoder(base::BindOnce(&PlatformAacDecoder::Create));
++#endif
+   bool open_success = reader->Open();
+   base::UmaHistogramBoolean("Media.ContentAudioDecoder.CreateReaderSuccess",
+@@ -47,4 +56,10 @@ std::unique_ptr<blink::WebAudioBus> DecodeAudioFileData(
+   }
+ 
++  std::vector<std::unique_ptr<AudioBus>> decoded_audio_packets;
++  const size_t number_of_frames = reader->Read(&decoded_audio_packets);
++  if (number_of_frames == 0) {
++    return nullptr;
++  }
++
+   const size_t number_of_channels = reader->channels();
+   const double sample_rate = reader->sample_rate();
+@@ -59,10 +74,4 @@ std::unique_ptr<blink::WebAudioBus> DecodeAudioFileData(
+   }
+ 
+-  std::vector<std::unique_ptr<AudioBus>> decoded_audio_packets;
+-  const size_t number_of_frames = reader->Read(&decoded_audio_packets);
+-  if (number_of_frames == 0) {
+-    return nullptr;
+-  }
+-
+   // Allocate and configure the output audio channel data and then
+   // copy the decoded data to the destination.
+diff --git a/media/BUILD.gn b/media/BUILD.gn
+index 9cc1dabfb6..413476733a 100644
+--- a/media/BUILD.gn
++++ b/media/BUILD.gn
+@@ -90,5 +90,6 @@ buildflag_header("media_buildflags") {
+ }
+ 
+-if (proprietary_codecs && media_use_ffmpeg) {
++# On Android the phone decodes H.264 and AAC, so FFmpeg doesn't need to.
++if (proprietary_codecs && media_use_ffmpeg && target_os != "android") {
+   assert(
+       ffmpeg_branding != "Chromium",
+@@ -321,5 +322,5 @@ test("media_perftests") {
+ # TODO(watk): Refactor tests that could be made to run on Android. See
+ # http://crbug.com/570762
+-if (media_use_ffmpeg && !is_android) {
++if (media_use_ffmpeg && target_os != "android") {
+   test("ffmpeg_regression_tests") {
+     configs += [ "//media:media_config" ]
+diff --git a/media/base/android/media_codec_bridge_impl.cc b/media/base/android/media_codec_bridge_impl.cc
+index 798329a87b..2999056e64 100644
+--- a/media/base/android/media_codec_bridge_impl.cc
++++ b/media/base/android/media_codec_bridge_impl.cc
+@@ -35,4 +35,5 @@
+ #include "media/base/subsample_entry.h"
+ #include "media/base/video_codecs.h"
++#include "media/formats/mpeg/adts_constants.h"
+ #include "third_party/jni_zero/jni_zero.h"
+ #include "ui/gfx/android/rect_jni_conversion.h"
+@@ -157,7 +158,21 @@ bool MediaCodecBridgeImpl::GetCodecSpecificDataForAudio(
+     case AudioCodec::kAAC: {
+       if (config.extra_data().empty()) {
+-        return false;
++        // An .aac file describes itself in the ADTS header of each packet, but
++        // MediaCodec wants an AudioSpecificConfig (ISO 14496-3) as well.
++        const auto frequency =
++            std::ranges::find(kADTSFrequencyTable, config.samples_per_second());
++        if (frequency == kADTSFrequencyTable.end()) {
++          return false;
++        }
++        const size_t index = frequency - kADTSFrequencyTable.begin();
++        const int channels =
++            config.channels() == 8 ? 7 : std::min(config.channels(), 6);
++        constexpr int kLowComplexity = 2;
++        *output_csd0 = {
++            static_cast<uint8_t>((kLowComplexity << 3) | (index >> 1)),
++            static_cast<uint8_t>(((index & 1) << 7) | (channels << 3))};
++      } else {
++        *output_csd0 = config.extra_data();
+       }
+-      *output_csd0 = config.extra_data();
+       *output_frame_has_adts_header =
+           config.profile() != AudioCodecProfile::kXHE_AAC;
+diff --git a/media/ffmpeg/ffmpeg_common.cc b/media/ffmpeg/ffmpeg_common.cc
+index e4c443001d..90659f9111 100644
+--- a/media/ffmpeg/ffmpeg_common.cc
++++ b/media/ffmpeg/ffmpeg_common.cc
+@@ -391,4 +391,5 @@ bool AVCodecContextToAudioDecoderConfig(const AVCodecContext* codec_context,
+   }
+ 
++  int channels = codec_context->ch_layout.nb_channels;
+   switch (codec) {
+     // For AC3/EAC3 we enable only demuxing, but not decoding, so FFmpeg does
+@@ -404,4 +405,21 @@ bool AVCodecContextToAudioDecoderConfig(const AVCodecContext* codec_context,
+       NOTREACHED();
+ #endif
++    case AudioCodec::kAAC:
++      // The same goes for AAC: the platform decodes it, to 16 bits.
++      sample_format = kSampleFormatS16;
++      // Parametric stereo: the file says mono, but it plays as stereo.
++      if (codec_context->ch_layout.nb_channels == 1 &&
++          codec_context->extradata_size > 0) {
++        NullMediaLog media_log;
++        mp4::AAC aac_parser;
++        if (aac_parser.Parse(AVCodecContextExtraDataToSpan(codec_context),
++                             &media_log)) {
++          channel_layout =
++              aac_parser.GetChannelLayout(/*sbr_in_mimetype=*/false)
++                  .channel_layout();
++          channels = ChannelLayoutToChannelCount(channel_layout);
++        }
++      }
++      break;
+ #if BUILDFLAG(ENABLE_PLATFORM_MPEG_H_AUDIO)
+     case AudioCodec::kMpegHAudio:
+@@ -450,5 +468,5 @@ bool AVCodecContextToAudioDecoderConfig(const AVCodecContext* codec_context,
+ 
+   config->Initialize(codec, sample_format,
+-                     {channel_layout, codec_context->ch_layout.nb_channels},
++                     {channel_layout, channels},
+                      codec_context->sample_rate, extra_data, encryption_scheme,
+                      seek_preroll, codec_delay);
+@@ -478,4 +496,5 @@ bool AVCodecContextToAudioDecoderConfig(const AVCodecContext* codec_context,
+         config->set_profile(aac_parser.GetProfile());
+     }
++    return true;
+   }
+ #endif
+diff --git a/media/filters/BUILD.gn b/media/filters/BUILD.gn
+index de971055f9..a879792d56 100644
+--- a/media/filters/BUILD.gn
++++ b/media/filters/BUILD.gn
+@@ -259,4 +259,6 @@ source_set("filters") {
+     ]
+     sources += [
++      "android/aac_packets.cc",
++      "android/aac_packets.h",
+       "android/media_codec_audio_decoder.cc",
+       "android/media_codec_audio_decoder.h",
+diff --git a/media/filters/android/aac_packets.cc b/media/filters/android/aac_packets.cc
+new file mode 100644
+index 0000000000..daeef0b839
+--- /dev/null
++++ b/media/filters/android/aac_packets.cc
+@@ -0,0 +1,170 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "media/filters/android/aac_packets.h"
++
++#include <algorithm>
++#include <array>
++#include <utility>
++#include <vector>
++
++#include "media/base/audio_buffer.h"
++#include "media/base/audio_timestamp_helper.h"
++#include "media/base/bit_reader.h"
++#include "media/base/timestamp_constants.h"
++#include "media/formats/mpeg/adts_constants.h"
++
++namespace media {
++
++namespace {
++
++constexpr size_t kHeaderSize = 7;
++constexpr size_t kMaxAdtsFrameSize = (1 << 13) - 1;
++
++constexpr uint8_t kSbrObjectType = 5;
++constexpr uint8_t kPsObjectType = 29;
++
++}  // namespace
++
++// static
++std::optional<AacStreamInfo> AacStreamInfo::Parse(
++    base::span<const uint8_t> audio_specific_config) {
++  if (audio_specific_config.empty()) {
++    return std::nullopt;
++  }
++
++  BitReader reader(audio_specific_config);
++  AacStreamInfo info;
++  if (!reader.ReadBits(5, &info.object_type) ||
++      !reader.ReadBits(4, &info.frequency_index) ||
++      info.frequency_index >= kADTSFrequencyTable.size() ||
++      !reader.ReadBits(4, &info.channel_config) || info.channel_config > 7) {
++    return std::nullopt;
++  }
++
++  if (info.object_type == kSbrObjectType || info.object_type == kPsObjectType) {
++    uint8_t extension_frequency_index;
++    if (!reader.ReadBits(4, &extension_frequency_index) ||
++        (extension_frequency_index == 0xf && !reader.SkipBits(24)) ||
++        !reader.ReadBits(5, &info.object_type)) {
++      return std::nullopt;
++    }
++  }
++
++  // ADTS has two bits for the object type, and none for packets of 960 samples.
++  uint8_t is_960_samples;
++  if (info.object_type < 1 || info.object_type > 4 ||
++      !reader.ReadBits(1, &is_960_samples) || is_960_samples) {
++    return std::nullopt;
++  }
++
++  info.core_sample_rate = kADTSFrequencyTable[info.frequency_index];
++  return info;
++}
++
++scoped_refptr<DecoderBuffer> AddAdtsHeaderIfMissing(
++    const AacStreamInfo& info,
++    scoped_refptr<DecoderBuffer> buffer) {
++  // A raw packet can't start with these bits: they would mean "end of packet".
++  const base::span<const uint8_t> packet(*buffer);
++  if (packet.size() >= 2 && packet[0] == 0xff && (packet[1] & 0xf6) == 0xf0) {
++    return buffer;
++  }
++
++  const size_t size = packet.size() + kHeaderSize;
++  if (size > kMaxAdtsFrameSize) {
++    return nullptr;
++  }
++
++  const std::array<uint8_t, kHeaderSize> header = {
++      0xff,
++      0xf1,
++      static_cast<uint8_t>(((info.object_type - 1) << 6) |
++                           (info.frequency_index << 2) |
++                           (info.channel_config >> 2)),
++      static_cast<uint8_t>(((info.channel_config & 3) << 6) | (size >> 11)),
++      static_cast<uint8_t>((size >> 3) & 0xff),
++      static_cast<uint8_t>(((size & 7) << 5) | 0x1f),
++      0xfc,
++  };
++
++  std::vector<uint8_t> data;
++  data.reserve(size);
++  data.insert(data.end(), header.begin(), header.end());
++  data.insert(data.end(), packet.begin(), packet.end());
++
++  auto result = DecoderBuffer::CopyFrom(data);
++  result->set_timestamp(buffer->timestamp());
++  result->set_duration(buffer->duration());
++  result->set_is_key_frame(buffer->is_key_frame());
++  if (buffer->discard_padding()) {
++    result->set_discard_padding(*buffer->discard_padding());
++  }
++  return result;
++}
++
++AacPaddingRemover::AacPaddingRemover() = default;
++AacPaddingRemover::~AacPaddingRemover() = default;
++
++void AacPaddingRemover::Reset() {
++  packets_in_ = 0;
++  frames_out_ = 0;
++  paddings_.clear();
++}
++
++void AacPaddingRemover::OnInput(const DecoderBuffer& buffer) {
++  const auto padding = buffer.discard_padding();
++  if (padding && (padding->first.is_positive() || padding->second.is_positive())) {
++    paddings_.push_back({packets_in_, padding->first, padding->second});
++  }
++  ++packets_in_;
++}
++
++int AacPaddingRemover::OnOutput(int frames_per_packet, AudioBuffer& buffer) {
++  const int64_t start = frames_out_;
++  const int64_t end = start + buffer.frame_count();
++  frames_out_ = end;
++
++  // Parts of `buffer` to remove, in order and without overlaps.
++  std::vector<std::pair<int, int>> parts;
++  auto add_part = [&](int64_t from, int64_t to) {
++    if (!parts.empty()) {
++      from = std::max(from, start + parts.back().second);
++    }
++    from = std::max(from, start);
++    to = std::min(to, end);
++    if (from < to) {
++      parts.emplace_back(from - start, to - start);
++    }
++  };
++  auto to_frames = [&](base::TimeDelta time) -> int64_t {
++    return time.is_max() ? frames_per_packet
++                         : AudioTimestampHelper::TimeToFrames(
++                               time, buffer.sample_rate());
++  };
++
++  while (!paddings_.empty()) {
++    const Padding& padding = paddings_.front();
++    const int64_t packet_start = padding.packet * frames_per_packet;
++    const int64_t packet_end = packet_start + frames_per_packet;
++    const int64_t front_end = packet_start + to_frames(padding.front);
++    if (packet_start >= end) {
++      break;
++    }
++    add_part(packet_start, front_end);
++    add_part(std::max(packet_start, packet_end - to_frames(padding.back)),
++             packet_end);
++    if (std::max(packet_end, front_end) > end) {
++      break;
++    }
++    paddings_.pop_front();
++  }
++
++  int removed = 0;
++  for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
++    buffer.TrimRange(part->first, part->second);
++    removed += part->second - part->first;
++  }
++  return removed;
++}
++
++}  // namespace media
+diff --git a/media/filters/android/aac_packets.h b/media/filters/android/aac_packets.h
+new file mode 100644
+index 0000000000..a860ab5404
+--- /dev/null
++++ b/media/filters/android/aac_packets.h
+@@ -0,0 +1,73 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef MEDIA_FILTERS_ANDROID_AAC_PACKETS_H_
++#define MEDIA_FILTERS_ANDROID_AAC_PACKETS_H_
++
++#include <stdint.h>
++
++#include <optional>
++
++#include "base/containers/circular_deque.h"
++#include "base/containers/span.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/time/time.h"
++#include "media/base/decoder_buffer.h"
++#include "media/base/media_export.h"
++
++namespace media {
++
++class AudioBuffer;
++
++// What an ADTS header says about an AAC stream.
++struct MEDIA_EXPORT AacStreamInfo {
++  // Reads an AudioSpecificConfig (ISO 14496-3). Returns nullopt for streams that
++  // ADTS can't describe, such as xHE-AAC.
++  static std::optional<AacStreamInfo> Parse(
++      base::span<const uint8_t> audio_specific_config);
++
++  uint8_t object_type = 0;
++  uint8_t frequency_index = 0;
++  uint8_t channel_config = 0;
++
++  // The sample rate without spectral band replication, which doubles it.
++  int core_sample_rate = 0;
++};
++
++// Returns `buffer` with an ADTS header, or `buffer` itself if it has one already.
++// Returns null if the packet is too large for ADTS.
++MEDIA_EXPORT scoped_refptr<DecoderBuffer> AddAdtsHeaderIfMissing(
++    const AacStreamInfo& info,
++    scoped_refptr<DecoderBuffer> buffer);
++
++// Removes the samples that the container marks as padding. MediaCodec knows
++// nothing of the padding and joins or splits packets as it likes, so this counts
++// samples from the start of the stream.
++class MEDIA_EXPORT AacPaddingRemover {
++ public:
++  AacPaddingRemover();
++  ~AacPaddingRemover();
++
++  void Reset();
++
++  // Call for each packet that goes into the decoder.
++  void OnInput(const DecoderBuffer& buffer);
++
++  // Call for each buffer that comes out. `frames_per_packet` is what one packet
++  // decodes to. Returns the number of frames that were removed.
++  int OnOutput(int frames_per_packet, AudioBuffer& buffer);
++
++ private:
++  struct Padding {
++    int64_t packet;
++    base::TimeDelta front;
++    base::TimeDelta back;
++  };
++
++  int64_t packets_in_ = 0;
++  int64_t frames_out_ = 0;
++  base::circular_deque<Padding> paddings_;
++};
++
++}  // namespace media
++
++#endif  // MEDIA_FILTERS_ANDROID_AAC_PACKETS_H_
+diff --git a/media/filters/android/media_codec_audio_decoder.cc b/media/filters/android/media_codec_audio_decoder.cc
+index c803ab7a0c..c3f52ea5ff 100644
+--- a/media/filters/android/media_codec_audio_decoder.cc
++++ b/media/filters/android/media_codec_audio_decoder.cc
+@@ -5,4 +5,5 @@
+ #include "media/filters/android/media_codec_audio_decoder.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <memory>
+@@ -26,4 +27,5 @@
+ #include "media/formats/ac3/ac3_util.h"
+ #include "media/formats/dts/dts_util.h"
++#include "media/formats/mpeg/adts_constants.h"
+ #include "media/media_buildflags.h"
+ 
+@@ -96,13 +98,6 @@ void MediaCodecAudioDecoder::Initialize(const AudioDecoderConfig& config,
+   switch (config.codec()) {
+     case AudioCodec::kAAC:
+-#if BUILDFLAG(USE_PROPRIETARY_CODECS)
+-      // Chrome doesn't bundle an xHE-AAC decoder, so we must use MediaCodec.
+-      platform_codec_supported =
+-          allow_clear_fallback || config.is_encrypted() ||
+-          config.profile() == AudioCodecProfile::kXHE_AAC;
+-#else
+-      // Chromium embedders may desire AAC support w/o it being built-in.
++      // There is no built-in AAC decoder.
+       platform_codec_supported = true;
+-#endif
+       break;
+ 
+@@ -240,4 +235,26 @@ void MediaCodecAudioDecoder::Decode(scoped_refptr<DecoderBuffer> buffer,
+   }
+ 
++  if (aac_info_ && !buffer->end_of_stream() && !buffer->decrypt_config()) {
++    buffer = AddAdtsHeaderIfMissing(*aac_info_, std::move(buffer));
++    if (!buffer) {
++      std::move(bound_decode_cb).Run(DecoderStatus::Codes::kMalformedBitstream);
++      return;
++    }
++  }
++
++  if (config_.codec() == AudioCodec::kAAC && !buffer->end_of_stream()) {
++    aac_timestamp_ = buffer->timestamp();
++    if (aac_timestamp_.is_negative() && !buffer->decrypt_config()) {
++      // The silence before the start of a file. MediaCodec is not made for it.
++      auto copy = DecoderBuffer::CopyFrom(base::span(*buffer));
++      if (buffer->discard_padding()) {
++        copy->set_discard_padding(*buffer->discard_padding());
++      }
++      copy->set_is_key_frame(buffer->is_key_frame());
++      buffer = std::move(copy);
++      buffer->set_timestamp(base::TimeDelta());
++    }
++  }
++
+   // Note that we transition to STATE_ERROR if |codec_loop_| does.
+   if (state_ == STATE_ERROR) {
+@@ -279,4 +296,5 @@ void MediaCodecAudioDecoder::Reset(base::OnceClosure closure) {
+ 
+   timestamp_helper_->Reset();
++  aac_padding_.Reset();
+ 
+   SetState(success ? STATE_READY : STATE_ERROR);
+@@ -288,5 +306,5 @@ bool MediaCodecAudioDecoder::NeedsBitstreamConversion() const {
+   // An AAC stream needs to be converted as ADTS stream.
+   DCHECK_NE(config_.codec(), AudioCodec::kUnknown);
+-  return config_.codec() == AudioCodec::kAAC;
++  return config_.codec() == AudioCodec::kAAC && !aac_info_;
+ }
+ 
+@@ -372,7 +390,18 @@ void MediaCodecAudioDecoder::OnInputDataQueued(bool success) {
+   // successfully, then we do want to signal error now since there is no queued
+   // EOS to process later.
+-  if (input_queue_.front().first->end_of_stream() && success)
++  const DecoderBuffer& input = *input_queue_.front().first;
++  if (input.end_of_stream() && success)
+     return;
+ 
++  if (success && !input.end_of_stream() &&
++      config_.codec() == AudioCodec::kAAC) {
++    // Count from the first packet and not from the first output, because the
++    // padding belongs to the packets.
++    if (!timestamp_helper_->base_timestamp()) {
++      timestamp_helper_->SetBaseTimestamp(aac_timestamp_);
++    }
++    aac_padding_.OnInput(input);
++  }
++
+   std::move(input_queue_.front().second)
+       .Run(success ? DecoderStatus::Codes::kOk
+@@ -509,4 +538,20 @@ bool MediaCodecAudioDecoder::OnDecodedFrame(
+   }
+ 
++  if (config_.codec() == AudioCodec::kAAC) {
++    const int core_sample_rate = aac_info_ ? aac_info_->core_sample_rate
++                                           : config_.samples_per_second();
++    const int removed = aac_padding_.OnOutput(
++        int64_t{kSamplesPerAACFrame} * sample_rate_ / core_sample_rate,
++        *audio_buffer);
++    frame_count = audio_buffer->frame_count();
++    // Like AudioDiscardHelper: padding only takes time before zero.
++    if (timestamp_helper_->GetTimestamp().is_negative()) {
++      timestamp_helper_->AddFrames(removed);
++    }
++    if (!frame_count) {
++      return true;
++    }
++  }
++
+   audio_buffer->set_timestamp(timestamp_helper_->GetTimestamp());
+   timestamp_helper_->AddFrames(frame_count);
+@@ -572,4 +617,15 @@ bool MediaCodecAudioDecoder::OnOutputFormatChanged() {
+ 
+ void MediaCodecAudioDecoder::SetInitialConfiguration() {
++  aac_info_.reset();
++  aac_padding_.Reset();
++  if (config_.codec() == AudioCodec::kAAC &&
++      config_.profile() != AudioCodecProfile::kXHE_AAC) {
++    aac_info_ = AacStreamInfo::Parse(config_.extra_data());
++    if (aac_info_ && !aac_info_->channel_config) {
++      const int channels = config_.channels();
++      aac_info_->channel_config = channels == 8 ? 7 : std::min(channels, 6);
++    }
++  }
++
+   channel_layout_ = config_.channel_layout();
+   channel_count_ = config_.channels();
+diff --git a/media/filters/android/media_codec_audio_decoder.h b/media/filters/android/media_codec_audio_decoder.h
+index 91ca63662f..8284bef6e9 100644
+--- a/media/filters/android/media_codec_audio_decoder.h
++++ b/media/filters/android/media_codec_audio_decoder.h
+@@ -7,4 +7,5 @@
+ 
+ #include <memory>
++#include <optional>
+ #include <utility>
+ #include <vector>
+@@ -22,4 +23,5 @@
+ #include "media/base/cdm_context.h"
+ #include "media/base/media_export.h"
++#include "media/filters/android/aac_packets.h"
+ 
+ // MediaCodecAudioDecoder is based on Android's MediaCodec API.
+@@ -199,4 +201,12 @@ class MEDIA_EXPORT MediaCodecAudioDecoder : public AudioDecoder,
+   std::unique_ptr<AudioTimestampHelper> timestamp_helper_;
+ 
++  // Set for AAC that ADTS can describe. Its packets get an ADTS header here, so
++  // that the callers can pass them on as they are in the file.
++  std::optional<AacStreamInfo> aac_info_;
++  AacPaddingRemover aac_padding_;
++
++  // The timestamp of the packet in |input_queue_|, which MediaCodec may not see.
++  base::TimeDelta aac_timestamp_;
++
+   // CDM related stuff.
+ 
+diff --git a/media/filters/audio_file_reader.cc b/media/filters/audio_file_reader.cc
+index 417eca7552..dc9a9887d2 100644
+--- a/media/filters/audio_file_reader.cc
++++ b/media/filters/audio_file_reader.cc
+@@ -53,4 +53,8 @@ AudioFileReader::~AudioFileReader() {
+ }
+ 
++void AudioFileReader::SetAacDecoder(CreateDecoderCB create_decoder) {
++  create_aac_decoder_ = std::move(create_decoder);
++}
++
+ bool AudioFileReader::Open() {
+   return OpenDemuxer() && OpenDecoder();
+@@ -91,4 +95,9 @@ bool AudioFileReader::OpenDecoder() {
+   }
+ 
++  if (!decoder_ && config.codec() == AudioCodec::kAAC && create_aac_decoder_) {
++    decoder_ = std::move(create_aac_decoder_).Run();
++    has_platform_decoder_ = true;
++  }
++
+   // By default, use the FFmpegAudioDecoder.
+   if (!decoder_) {
+@@ -117,4 +126,6 @@ bool AudioFileReader::OpenDecoder() {
+       base::DoNothing());
+   config_ = std::move(config);
++  channels_ = config_->channels();
++  sample_rate_ = config_->samples_per_second();
+   return initialize_status.value();
+ }
+@@ -270,8 +281,22 @@ void AudioFileReader::MaybeTrimAacFinalBuffer(AudioBuffer* buffer) {
+   // 2. Container-duration based trim (fallback, uses overall track duration).
+ 
++  // The platform's decoder may return several packets in one buffer, so look at
++  // where the last packet ends and not at the length of the buffer.
++  if (has_platform_decoder_ && last_packet_duration_ > base::TimeDelta()) {
++    const base::TimeDelta excess = buffer->timestamp() + buffer->duration() -
++                                   last_packet_timestamp_ -
++                                   last_packet_duration_;
++    const int frames =
++        AudioTimestampHelper::TimeToFrames(excess, sample_rate());
++    if (frames > 0) {
++      buffer->TrimEnd(std::min(frames, buffer->frame_count()));
++      return;
++    }
++  }
++
+   // Method 1: Try to trim based on the last packet's duration reported by the
+   // demuxer (usually derived from the `stts` sample table). This is preferred
+   // because it uses the stream's native timescale and is sample-accurate.
+-  if (last_packet_duration_ > base::TimeDelta()) {
++  if (!has_platform_decoder_ && last_packet_duration_ > base::TimeDelta()) {
+     int frames_read = buffer->frame_count();
+     const base::TimeDelta frame_duration =
+@@ -324,14 +349,22 @@ void AudioFileReader::OnOutput(scoped_refptr<AudioBuffer> buffer) {
+   }
+ 
++  // HE-AAC may double the sample rate or turn mono into stereo without saying so
++  // in the file. The first buffer tells.
++  if (has_platform_decoder_ && !has_output_) {
++    channels_ = buffer->channel_count();
++    sample_rate_ = buffer->sample_rate();
++  }
++  has_output_ = true;
++
+   // Ensure that there are no unsupported midstream configuration changes.
+   // We allow channel layout changes as long as the channel count remains the
+   // same, to handle cases where FFmpeg refines the layout during decoding.
+-  if (buffer->sample_rate() != config_->samples_per_second() ||
+-      buffer->channel_count() != config_->channels()) {
++  if (buffer->sample_rate() != sample_rate_ ||
++      buffer->channel_count() != channels_) {
+     DLOG(ERROR) << "Unsupported midstream configuration change! sample_rate="
+                 << buffer->sample_rate() << " (expected "
+-                << config_->samples_per_second()
++                << sample_rate_
+                 << "), channels=" << buffer->channel_count() << " (expected "
+-                << config_->channels() << "\")";
++                << channels_ << ")";
+ 
+     // This is an unrecoverable error, so bail out.  We'll return
+diff --git a/media/filters/audio_file_reader.h b/media/filters/audio_file_reader.h
+index 99e6f506cf..25e419ddc2 100644
+--- a/media/filters/audio_file_reader.h
++++ b/media/filters/audio_file_reader.h
+@@ -44,4 +44,10 @@ class MEDIA_EXPORT AudioFileReader {
+   virtual ~AudioFileReader();
+ 
++  // Call before Open(). AAC then goes to the decoder that `create_decoder`
++  // returns, because FFmpeg doesn't have one. The decoder must run its callbacks
++  // before each of its functions returns.
++  using CreateDecoderCB = base::OnceCallback<std::unique_ptr<AudioDecoder>()>;
++  void SetAacDecoder(CreateDecoderCB create_decoder);
++
+   // Open() reads the audio data format so that the sample_rate(),
+   // channels(), GetDuration(), and GetNumberOfFrames() methods can be called.
+@@ -63,6 +69,7 @@ class MEDIA_EXPORT AudioFileReader {
+   // These methods can be called once Open() has been called and `config_` has
+   // been populated.
+-  int channels() const { return config_->channels(); }
+-  int sample_rate() const { return config_->samples_per_second(); }
++  // AAC files don't always tell the truth about these, so ask again after Read().
++  int channels() const { return channels_; }
++  int sample_rate() const { return sample_rate_; }
+ 
+   // Returns true if (an estimated) duration of the audio data is
+@@ -119,4 +126,9 @@ class MEDIA_EXPORT AudioFileReader {
+   // Set once the decoder is opened.
+   std::optional<AudioDecoderConfig> config_;
++  int channels_ = 0;
++  int sample_rate_ = 0;
++
++  CreateDecoderCB create_aac_decoder_;
++  bool has_platform_decoder_ = false;
+ 
+   media::NullMediaLog media_log_;
+@@ -129,4 +141,5 @@ class MEDIA_EXPORT AudioFileReader {
+   // to stop.
+   bool on_output_error_ = false;
++  bool has_output_ = false;
+ 
+   // Hold onto the most recent decoded buffer so final-output adjustments, such
+diff --git a/media/renderers/audio_renderer_impl.cc b/media/renderers/audio_renderer_impl.cc
+index 4b28c050a0..6031d80ff8 100644
+--- a/media/renderers/audio_renderer_impl.cc
++++ b/media/renderers/audio_renderer_impl.cc
+@@ -684,4 +684,11 @@ void AudioRendererImpl::OnDeviceInfoReceived(
+   }
+ #endif  // BUILDFLAG(ENABLE_PLATFORM_AC3_EAC3_AUDIO) && BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_ANDROID)
++  // An AAC file may hide that it doubles its sample rate or turns mono into
++  // stereo (HE-AAC). Only the phone's decoder finds out, with its first output.
++  if (current_decoder_config_.codec() == AudioCodec::kAAC) {
++    expecting_config_changes_ = true;
++  }
++#endif
+ 
+   bool use_stream_params =
+diff --git a/third_party/blink/renderer/modules/webaudio/base_audio_context.cc b/third_party/blink/renderer/modules/webaudio/base_audio_context.cc
+index a54f7344c5..4f205c92c3 100644
+--- a/third_party/blink/renderer/modules/webaudio/base_audio_context.cc
++++ b/third_party/blink/renderer/modules/webaudio/base_audio_context.cc
+@@ -430,6 +430,7 @@ ScriptPromise<AudioBuffer> BaseAudioContext::decodeAudioData(
+     // `audio_data_contents`.  They are used to associate this decoding instance
+     // with the caller to process the decoding appropriately when finished.
++    // For AAC, the thread waits for the phone's decoder in the GPU process.
+     worker_pool::PostTask(
+-        FROM_HERE,
++        FROM_HERE, {base::MayBlock(), base::WithBaseSyncPrimitives()},
+         CrossThreadBindOnce(
+             &DecodeOnBackgroundThread, std::move(audio_data_contents),

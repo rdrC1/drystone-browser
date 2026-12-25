@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads the Chromium version in chromium-version.txt and applies our patches.
+# Downloads the Chromium version in chromium-version.txt and applies our patches and icons.
 # Usage: scripts/prepare.sh <work folder>
 set -euo pipefail
 
@@ -74,3 +74,9 @@ for patch in "$repo"/patches/*.patch; do
   echo "Applying $(basename "$patch")"
   git apply --index "$patch"
 done
+# FFmpeg is a repository of its own.
+for patch in "$repo"/patches/ffmpeg/*.patch; do
+  echo "Applying ffmpeg/$(basename "$patch")"
+  git -C third_party/ffmpeg apply --index "$patch"
+done
+"$repo/icons/apply.sh" "$PWD"
