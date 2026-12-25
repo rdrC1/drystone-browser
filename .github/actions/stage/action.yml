@@ -62,6 +62,11 @@ runs:
         # The next stage downloads the sources again.
         mv "$WORK/src/out" "$WORK/out"
         rm -rf "$WORK/src"
+        # Anyone can download files saved by a public repository, so leave out all
+        # compiled H.264 and AAC code. The next stage builds it again within minutes.
+        find "$WORK/out" \( -path '*/obj/third_party/ffmpeg' -o -path '*/obj/third_party/openh264' \
+          -o -name thinlto-cache -o -name 'libchrome*.so*' -o -name '*.apk' -o -name '*.aab' \) \
+          -prune -exec rm -rf {} +
         mkdir "$WORK/state"
         # The posix format keeps exact file times, which the build compares.
         tar --format=posix --zstd --remove-files -cf "$WORK/state/out.tar.zst" -C "$WORK" out

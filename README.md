@@ -37,10 +37,10 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
 
 ## Not settled yet
 
-- The app contains FFmpeg's H.264 and AAC decoders. Both formats are covered by patents,
-  and the licence for AAC is open. Until that is solved, APKs from this repository are for
-  testing only. The build job
-  proves that the app builds, but does not publish the APK.
+- The app contains FFmpeg's H.264 and AAC decoders and Cisco's OpenH264 encoder. Both
+  formats are covered by patents, and the licence for AAC is open. Until that is solved,
+  APKs from this repository are for testing only. The build job proves that the app
+  builds, but does not publish the APK or any compiled code for these formats.
 - Test builds use the id `io.github.rdrc1.fairlead.test` and Chromium's public test key.
   They never turn into the real app and do not receive updates.
 
