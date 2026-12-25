@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
+        android:name="io.github.rdrc1.drystone.updatertest.TestApplication"
         android:label="Updater test"
         android:networkSecurityConfig="@xml/network">
 
