@@ -27,8 +27,8 @@ FINAL_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone"'
 # Every release there ever was, also deleted ones: their version codes are used up.
 HISTORY = REPO / "releases.txt"
 # A change in one of these changes the app.
-SOURCES = ["args.gn", "patches", "scripts/prepare.sh", "updater/BUILD.gn", "updater/java",
-           "updater/res"]
+SOURCES = ["args.gn", "icons/overlay", "patches", "scripts/prepare.sh", "updater/BUILD.gn",
+           "updater/java", "updater/res"]
 
 
 def version_code(version, revision):

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Finds the newest stable Chromium for Android and checks that our patches still fit.
+"""Finds the newest stable Chromium for Android and checks that our changes still fit.
 
-Downloads only the files the patches touch, so it takes seconds, not hours.
+Downloads only the files we change, so it takes a minute, not hours.
 
     scripts/check_release.py                  check the newest stable version
     scripts/check_release.py 160.0.8195.60    check a given version
 
-Exit code: 0 = patches fit, 1 = a patch needs work, 2 = the check could not run.
+Exit code: 0 = all fits, 1 = a patch or an icon needs work, 2 = the check could not run.
 """
 
 import base64
@@ -16,16 +16,29 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 RELEASES = ("https://chromiumdash.appspot.com/fetch_releases"
             "?channel=Stable&platform=Android&num=50")
-SOURCE = "https://chromium.googlesource.com/chromium/src/+/refs/tags/{}/{}?format=TEXT"
+CHROMIUM = "https://chromium.googlesource.com/chromium/src/+/refs/tags/{}/"
+MOVED = pathlib.Path(
+    "chrome/browser/ui/android/theme/java/res/drawable/chrome_logo_24dp.xml")
+FFMPEG = "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/{}/"
 
 
 def fetch(url):
+    """Tries again when the server is busy."""
+    for wait in (5, 20, 60):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code != 429 and error.code < 500:
+                raise
+            time.sleep(wait)
     with urllib.request.urlopen(url, timeout=60) as response:
         return response.read()
 
@@ -45,30 +58,64 @@ def main():
         raise ValueError(f"not a Chromium version: {version!r}")
     print(f"We use {pinned}, checking {version}")
 
-    patches = sorted((REPO / "patches").glob("*.patch"))
+    chromium = CHROMIUM.format(version)
+    revision = re.search(r"'ffmpeg_revision': '([0-9a-f]{40})'",
+                         (download(chromium, "DEPS") or b"").decode())
+    if not revision:
+        raise ValueError("no FFmpeg revision in DEPS")
+    results = [check_patches(chromium, REPO / "patches"),
+               check_patches(FFMPEG.format(revision[1]), REPO / "patches/ffmpeg"),
+               check_icons(chromium, version)]
+    return 0 if all(results) else 1
+
+
+def download(source, name):
+    """Returns the content of a file, or None if it does not exist."""
+    try:
+        return base64.b64decode(fetch(f"{source}{name}?format=TEXT"))
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        return None
+
+
+def check_icons(source, version):
+    overlay = REPO / "icons/overlay"
+    # One picture moved in Chromium 160. icons/apply.sh makes the same choice.
+    before = REPO / "icons/overlay-159"
+    names = {path.relative_to(overlay) for path in overlay.rglob("*") if path.is_file()}
+    if int(version.split(".")[0]) < 160:
+        names.remove(MOVED)
+        names |= {path.relative_to(before) for path in before.rglob("*") if path.is_file()}
+    gone = [name for name in sorted(names) if download(source, name) is None]
+    print(f"  {'fits' if not gone else 'BROKEN'}: {len(names)} icons")
+    for name in gone:
+        print(f"  gone from Chromium: {name}")
+    return not gone
+
+
+def check_patches(source, folder):
+    patches = sorted(folder.glob("*.patch"))
     touched = {name for patch in patches
                for name in re.findall(r"^--- a/(.+)$", patch.read_text(), re.M)}
-    broken = False
-    with tempfile.TemporaryDirectory() as folder:
+    fits = True
+    with tempfile.TemporaryDirectory() as copy:
         for name in sorted(touched):
-            try:
-                content = base64.b64decode(fetch(SOURCE.format(version, name)))
-            except urllib.error.HTTPError as error:
-                if error.code != 404:
-                    raise
+            content = download(source, name)
+            if content is None:
                 print(f"  gone from Chromium: {name}")
                 continue
-            target = pathlib.Path(folder, name)
+            target = pathlib.Path(copy, name)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
         for patch in patches:
-            result = subprocess.run(["git", "apply", str(patch)], cwd=folder,
+            result = subprocess.run(["git", "apply", str(patch)], cwd=copy,
                                     capture_output=True, text=True)
             print(f"  {'fits' if result.returncode == 0 else 'BROKEN'}: {patch.name}")
             if result.returncode:
                 print(result.stderr)
-                broken = True
-    return 1 if broken else 0
+                fits = False
+    return fits
 
 
 if __name__ == "__main__":
