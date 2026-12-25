@@ -1,0 +1,99 @@
+diff --git a/build/config/locales.gni b/build/config/locales.gni
+index 736f5f1d23..2995286a93 100644
+--- a/build/config/locales.gni
++++ b/build/config/locales.gni
+@@ -284,6 +284,43 @@ if (!enable_pseudolocales) {
+   platform_pak_locales -= pseudolocales
+ }
+ 
++if (is_android) {
++  # Drystone: menus in these languages are left out to keep the app small. They
++  # fall back to English. Web pages are not affected.
++  drystone_apk_locales = platform_pak_locales - [
++                           "af",
++                           "am",
++                           "as",
++                           "az",
++                           "be",
++                           "bs",
++                           "ca",
++                           "eu",
++                           "fil",
++                           "gl",
++                           "gu",
++                           "hy",
++                           "is",
++                           "ka",
++                           "kk",
++                           "km",
++                           "kn",
++                           "ky",
++                           "lo",
++                           "mk",
++                           "ml",
++                           "mn",
++                           "my",
++                           "ne",
++                           "or",
++                           "pa",
++                           "si",
++                           "sq",
++                           "uz",
++                           "zu",
++                         ]
++}
++
+ if (is_apple) {
+   # Same as the locales list but in the format Mac expects for output files:
+   # it uses underscores instead of hyphens, and "en" instead of "en-US".
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 31655cd275..9af6bc6c64 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -52,6 +52,9 @@ if (_is_default_toolchain) {
+   import("static_initializers.gni")
+ }
+ 
++platform_pak_locales = []
++platform_pak_locales = drystone_apk_locales
++
+ if (_is_default_toolchain) {
+   template("chrome_public_bundle") {
+     _base_module_target_name = "${invoker.target_name}__base_bundle_module"
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+index 1f3bd38b35..6a44a91f91 100644
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -270,7 +270,7 @@ template("chrome_common_apk_or_module_tmpl") {
+     if (_is_test) {
+       aapt_locale_allowlist = chrome_test_apk_locales
+     } else {
+-      aapt_locale_allowlist = platform_pak_locales
++      aapt_locale_allowlist = drystone_apk_locales
+     }
+ 
+     resource_exclusion_regex = common_resource_exclusion_regex
+diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
+index 631fbe8903..a8ad53667e 100644
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -741,13 +741,17 @@ template("chrome_paks") {
+       repack_allowlist = invoker.repack_allowlist
+     }
+ 
+-    input_locales = platform_pak_locales
++    if (is_android) {
++      input_locales = drystone_apk_locales
++    } else {
++      input_locales = platform_pak_locales
++    }
+     output_dir = "${invoker.output_dir}/locales"
+ 
+     if (is_mac) {
+       output_locales = locales_as_apple_outputs
+     } else {
+-      output_locales = platform_pak_locales
++      output_locales = input_locales
+     }
+   }
+ 

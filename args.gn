@@ -28,3 +28,7 @@ ffmpeg_branding = "Chrome"
 # the final signing key: these builds are signed with Chromium's test key, which anyone
 # can use, so anyone could make an "update" that a phone accepts.
 chrome_public_manifest_package = "io.github.rdrc1.drystone.test"
+
+# No support for virtual reality headsets. AR on phones (ARCore) stays.
+enable_openxr = false
+enable_cardboard = false
