@@ -139,6 +139,9 @@ def fresh(apk, allowed=True, notifications=True):
     Releases.cut_after = None
     later(0)
     adb("uninstall", APP, check=False)
+    # A second after a task is gone, Android kills all processes with the app's name. That would
+    # also hit the new installation, and its start would never end.
+    time.sleep(2)
     adb("install", str(apk))
     # Older versions of Android do not know these permissions.
     for permission in ["ACCESS_LOCAL_NETWORK"] + ["POST_NOTIFICATIONS"] * notifications:
