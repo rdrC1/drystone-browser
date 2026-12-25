@@ -33,9 +33,21 @@ public final class DrystoneUpdater {
         return context.getString(R.string.drystone_updates);
     }
 
+    /** The state of the updates. Only for apps that update themselves. */
+    public static UpdateStatus getStatus(Context context) {
+        return UpdateStatus.read(context);
+    }
+
+    /** Title of a button that opens the page with the state of the updates. */
+    public static String getButtonText(Context context) {
+        return context.getString(R.string.drystone_update_show);
+    }
+
     /** Opens the page with the state of the updates. */
     public static void open(Context context) {
-        context.startActivity(new Intent(context, UpdateActivity.class));
+        context.startActivity(
+                new Intent(context, UpdateActivity.class)
+                        .putExtra(UpdateActivity.EXTRA_DARK, UpdateActivity.isDark(context)));
     }
 
     /**
@@ -51,7 +63,7 @@ public final class DrystoneUpdater {
                 activity.getSharedPreferences("drystone_updater_browser", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         long sinceWarning = now - prefs.getLong(PREF_WARNED, 0);
-        String waiting = Reminder.read(activity);
+        String waiting = UpdateStatus.read(activity).overdue;
         // Negative after the clock was set back.
         if (sinceWarning > WARN_EVERY_MS || sinceWarning < 0) {
             if (UpdateJob.isOutdated(activity)) {

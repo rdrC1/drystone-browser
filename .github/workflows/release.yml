@@ -58,6 +58,7 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.version }}
       code: ${{ needs.plan.outputs.code }}
+      upload: true
 
   # The only job that sees the key. It runs nothing but our own scripts and Android's tools.
   sign:
@@ -75,6 +76,7 @@ jobs:
         with:
           name: unsigned
           path: unsigned
+      - run: scripts/install_build_tools.sh
       - name: Check the APK
         env:
           CODE: ${{ needs.plan.outputs.code }}
@@ -124,19 +126,7 @@ jobs:
       - name: Update from the last release and start
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          export ADB="$ANDROID_HOME/platform-tools/adb"
-          mkdir last
-          if gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir last; then
-            scripts/start_test.sh signed/Drystone.apk last/Drystone.apk
-            scripts/check_updater.sh io.github.rdrc1.drystone
-          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq length)" = 0 ]; then
-            scripts/start_test.sh signed/Drystone.apk
-            scripts/check_updater.sh io.github.rdrc1.drystone none
-          else
-            echo "Cannot download the last release." >&2
-            exit 1
-          fi
+        run: scripts/test_signed_app.sh signed/Drystone.apk
 
   publish:
     needs: [plan, sign, test]
@@ -151,6 +141,7 @@ jobs:
       - uses: ./.github/actions/signed
         with:
           sums: ${{ needs.sign.outputs.sums }}
+      - run: scripts/install_build_tools.sh
       - name: Check the signature again
         env:
           CODE: ${{ needs.plan.outputs.code }}
@@ -177,6 +168,11 @@ jobs:
         run: |
           gh label create release-failed --repo "$GITHUB_REPOSITORY" --force \
             --description "An automatic release stopped" --color B60205
+          # The issues of a release count its attempts. Without a tag, one is enough.
+          if [ -z "$TAG" ] && [ "$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=open \
+            -f labels=release-failed --jq '[.[] | select(.title == "Release (unknown) failed")] | length')" != 0 ]; then
+            exit 0
+          fi
           gh issue create --repo "$GITHUB_REPOSITORY" --label release-failed \
             --title "Release ${TAG:-(unknown)} failed" \
             --body "The log shows how far it got. Commit $GITHUB_SHA, [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Each release is tried twice, then once a day. To try again sooner, close these issues."

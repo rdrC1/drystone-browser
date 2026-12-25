@@ -34,4 +34,9 @@ found in the LICENSE file.
     <string name="drystone_update_show">Frissítések megnyitása</string>
     <string name="drystone_update_try_again">Újra</string>
     <string name="drystone_update_gave_up">A(z) %1$s verzió telepítése nem sikerült</string>
+    <string name="drystone_update_gave_up_text">A Drystone többször is megpróbálta. Frissítés nélkül nyitva maradnak a biztonsági rések.</string>
+    <string name="drystone_update_found_text">A Drystone akkor telepíti, amikor nem használja a telefont.</string>
+    <string name="drystone_update_found_by_hand">A telepítéshez az Ön engedélye kell.</string>
+    <string name="drystone_update_old_check">Napok óta nem volt sikeres ellenőrzés</string>
+    <string name="drystone_update_unknown_text">A Drystone még nem tudja, hogy van-e újabb verzió.</string>
 </resources>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Drystone Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+<resources>
+    <!-- The colors of the browser's settings, which the page "Updates" is a part of for the user. -->
+    <color name="drystone_updates_background_light">#E2E9F0</color>
+    <color name="drystone_updates_card_light">#F5FAFF</color>
+    <color name="drystone_updates_accent_light">#0B57D0</color>
+    <color name="drystone_updates_on_accent_light">#FFFFFF</color>
+    <color name="drystone_updates_text_light">#191C1E</color>
+    <color name="drystone_updates_details_light">#40484D</color>
+    <color name="drystone_updates_background_dark">#242B30</color>
+    <color name="drystone_updates_card_dark">#333A40</color>
+    <color name="drystone_updates_accent_dark">#A8C7FA</color>
+    <color name="drystone_updates_on_accent_dark">#062E6F</color>
+    <color name="drystone_updates_text_dark">#E1E3E5</color>
+    <color name="drystone_updates_details_dark">#C0C7CD</color>
+
+    <style name="DrystoneUpdatesLight" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:windowBackground">@color/drystone_updates_background_light</item>
+        <item name="android:colorBackground">@color/drystone_updates_background_light</item>
+        <item name="android:colorBackgroundFloating">@color/drystone_updates_card_light</item>
+        <item name="android:colorAccent">@color/drystone_updates_accent_light</item>
+        <item name="android:textColorPrimary">@color/drystone_updates_text_light</item>
+        <item name="android:textColorSecondary">@color/drystone_updates_details_light</item>
+        <item name="android:textColorPrimaryInverse">@color/drystone_updates_on_accent_light</item>
+        <item name="android:statusBarColor">@color/drystone_updates_background_light</item>
+        <item name="android:navigationBarColor">@color/drystone_updates_background_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="DrystoneUpdatesDark" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:windowBackground">@color/drystone_updates_background_dark</item>
+        <item name="android:colorBackground">@color/drystone_updates_background_dark</item>
+        <item name="android:colorBackgroundFloating">@color/drystone_updates_card_dark</item>
+        <item name="android:colorAccent">@color/drystone_updates_accent_dark</item>
+        <item name="android:textColorPrimary">@color/drystone_updates_text_dark</item>
+        <item name="android:textColorSecondary">@color/drystone_updates_details_dark</item>
+        <item name="android:textColorPrimaryInverse">@color/drystone_updates_on_accent_dark</item>
+        <item name="android:statusBarColor">@color/drystone_updates_background_dark</item>
+        <item name="android:navigationBarColor">@color/drystone_updates_background_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
