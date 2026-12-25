@@ -23,6 +23,7 @@ The repository holds only our changes, not Chromium itself.
 | `scripts/check_codecs.py` | Proves that a built app has no H.264 or AAC codec |
 | `scripts/configure.sh`, `scripts/environment.sh` | Settings both of these use |
 | `scripts/compressed_disk.sh` | Makes room for the build on a small disk |
+| `safe_browsing/` | Texts about dangerous sites |
 | `updater/` | The app's own updater, with a test app |
 | `scripts/release.py`, `scripts/sign.sh`, `scripts/publish.sh` | The steps of a release |
 | `tools/signing-key.html` | Creates and checks the signing key, without a network |
@@ -62,7 +63,18 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    the app has no codec of its own for them. Chromium expects FFmpeg to decode AAC, so this
    adds what was missing: `.aac` files, sounds that web pages decode themselves, and the exact
    start and end of a sound. `patches/ffmpeg/` lets FFmpeg find the packets in `.aac` files.
-9. **Update itself.** Connects `updater/` to the browser (patch 0020).
+9. **No check for dangerous sites through Google.** Chromium's check only works in Google's own
+   Chrome, yet the safety check said that it was on. Drystone says that it does not warn about
+   dangerous sites, and has no switch for it. It also no longer tells Google the address of a
+   suspicious page, or of a page where you type a password saved for another site.
+10. **Put the address bar at the bottom.** It is easier to reach there. The start page, the tab
+   overview, typing an address and searching in a page still have it at the top, as in Chrome.
+   The settings and a long press on the bar move it.
+11. **Send no page data to Google.** Chromium describes every form on a page to Google's autofill
+   service, also on sign-in pages. The phone recognises the fields without it. The setting that
+   sends visited addresses to Google stays off and has no switch, and pages are never preloaded
+   through Google's servers.
+12. **Update itself.** Connects `updater/` to the browser (patch 0020).
 
 ## Updates
 
