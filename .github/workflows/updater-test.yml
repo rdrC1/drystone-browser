@@ -78,6 +78,11 @@ jobs:
         run: |
           export SIGNING_KEY=x SIGNING_KEY_PASSWORD=x
           ! PATH="$JAVA_HOME_17_X64/bin:$PATH" scripts/sign.sh files/unsigned.apk files/old.apk
+      - name: Find mistakes in the secrets
+        run: |
+          mv signing-certificate.pem "$RUNNER_TEMP"
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" scripts/test_check_key.sh files/unsigned.apk 819506000
+          mv "$RUNNER_TEMP/signing-certificate.pem" .
       - name: Sign, check and install
         run: |
           scripts/check_apk.sh files/unsigned.apk 819506000

@@ -25,8 +25,9 @@ java=$(java -XshowSettings:properties -version 2>&1 |
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 umask 077
-base64 --decode <<< "$SIGNING_KEY" > "$work/key.pk8" 2> /dev/null ||
-  fail "SIGNING_KEY is damaged."
+. "$repo/scripts/signing_key.sh"
+write_signing_key "$work/key.pk8" || fail "SIGNING_KEY is damaged."
+clean_password
 
 "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
   --key "$work/key.pk8" --key-pass env:SIGNING_KEY_PASSWORD \
