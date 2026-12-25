@@ -111,7 +111,7 @@ def screen():
 def press(text):
     """Presses a button, ignoring upper and lower case."""
     def find():
-        return re.search(rf'text="{text}"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        return re.search(rf'text="(?:{text})"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
                          screen(), re.I)
     left, top, right, bottom = map(int, wait(f"button {text}", find).groups())
     shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
@@ -168,7 +168,7 @@ def refused(name, reason):
     before = installed()
     for attempt in range(1, 4):
         # Android installs silently only once in 30 seconds.
-        time.sleep(35 if attempt > 1 else 0)
+        time.sleep(35)
         find_and_download()
         assert job(INSTALL)
         wait(f"refusal {attempt}", lambda: f"failed {attempt} times" in log())
