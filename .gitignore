@@ -1,0 +1,18 @@
+# Signing keys must never be committed
+*.jks
+*.keystore
+*.p12
+local.properties
+
+# Builds and scratch files
+/work/
+/out/
+*.apk
+*.log
+__pycache__/
+
+# Personal notes and local settings
+/notes/
+.claude/
+CLAUDE.local.md
+.env
