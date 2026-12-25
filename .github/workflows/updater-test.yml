@@ -89,3 +89,36 @@ jobs:
           if scripts/check_apk.sh files/unsigned.apk 819506000 signed; then exit 1; fi
           scripts/release.py describe 160.0.8195.60 819506000 files
           "$ANDROID_HOME/platform-tools/adb" install files/Drystone.apk
+      - name: Remember the checksums
+        id: sums
+        run: |
+          cd files
+          rm unsigned.apk
+          { echo 'sums<<END'; sha256sum -- *; echo END; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: files
+          retention-days: 1
+      - uses: ./.github/actions/signed
+        with:
+          sums: ${{ steps.sums.outputs.sums }}
+      - name: Replace a file, as another job could
+        run: |
+          rm -r signed
+          echo other >> files/Drystone.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: files
+          overwrite: true
+          retention-days: 1
+      - uses: ./.github/actions/signed
+        id: replaced
+        continue-on-error: true
+        with:
+          sums: ${{ steps.sums.outputs.sums }}
+      - name: The replaced file must have been refused
+        env:
+          OUTCOME: ${{ steps.replaced.outcome }}
+        run: test "$OUTCOME" = failure
