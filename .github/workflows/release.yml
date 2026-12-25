@@ -75,6 +75,7 @@ jobs:
         with:
           name: unsigned
           path: unsigned
+      - run: scripts/install_build_tools.sh
       - name: Check the APK
         env:
           CODE: ${{ needs.plan.outputs.code }}
@@ -151,6 +152,7 @@ jobs:
       - uses: ./.github/actions/signed
         with:
           sums: ${{ needs.sign.outputs.sums }}
+      - run: scripts/install_build_tools.sh
       - name: Check the signature again
         env:
           CODE: ${{ needs.plan.outputs.code }}

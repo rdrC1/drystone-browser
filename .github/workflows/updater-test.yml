@@ -63,6 +63,8 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/test_release.py
+      # Before the emulator, which would install them too.
+      - run: scripts/install_build_tools.sh
       - uses: ./.github/actions/emulator
         with:
           image: system-images;android-31;default;x86_64
