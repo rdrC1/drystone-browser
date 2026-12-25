@@ -1,0 +1,72 @@
+name: Check the signing key
+
+# Says whether the two secrets of the environment "release" are right, without showing them.
+# Started by hand. Publishes nothing. What it prints is public, see scripts/check_key.sh.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Secrets of the whole repository can be read on every branch, so the key must not be there.
+  repository:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Look for the key in the wrong place
+        env:
+          KEY: ${{ secrets.SIGNING_KEY != '' }}
+          PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD != '' }}
+        run: |
+          echo "SIGNING_KEY is a secret of the whole repository: $KEY"
+          echo "SIGNING_KEY_PASSWORD is a secret of the whole repository: $PASSWORD"
+          [ "$KEY$PASSWORD" = falsefalse ]
+
+  key:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make a throwaway app
+        run: |
+          # "yes" always ends with an error here, which must not count.
+          set +o pipefail
+          yes 2> /dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+          set -o pipefail
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass updatertest -alias test \
+            -keyalg RSA -keysize 2048 -dname CN=test -validity 9
+          updater/testapp/build.sh "$RUNNER_TEMP/app.apk" 1 "$RUNNER_TEMP/test.jks" \
+            io.github.rdrc1.drystone
+      - name: Check the secrets
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" \
+            scripts/check_key.sh "$RUNNER_TEMP/app.apk" 1 "$RUNNER_TEMP/signing-certificate.pem"
+      # Only the public certificate, which every signed app contains as well.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signing-certificate
+          path: ${{ runner.temp }}/signing-certificate.pem
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Started on another branch, GitHub itself has to refuse this job. It uses no secret.
+  rule:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - run: |
+          echo "Other branches than main can use the environment, and so the key."
+          exit 1
