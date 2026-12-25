@@ -1,0 +1,30 @@
+# Build settings for the phone APK. scripts/build.sh copies this file to the output folder.
+
+target_os = "android"
+target_cpu = "arm64"
+
+# The same fully optimised build type Google ships: link-time optimisation and speed
+# profiles. The result is larger than a size-optimised build.
+is_official_build = true
+is_debug = false
+symbol_level = 0
+blink_symbol_level = 0
+
+# "Unbranded" leaves out Google's crash and usage reporting.
+is_chrome_branded = false
+use_official_google_api_keys = false
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
+disable_fieldtrial_testing_config = true
+
+# H.264, AAC and similar. Without them many video sites do not play. This puts FFmpeg's
+# own H.264 and AAC decoders into the app. Both formats are covered by patents, and the
+# licence for AAC is not settled, so do not publish an APK built with these settings.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+
+# Test builds have an id of their own. The final id, io.github.rdrc1.drystone, is only for
+# the final signing key: these builds are signed with Chromium's test key, which anyone
+# can use, so anyone could make an "update" that a phone accepts.
+chrome_public_manifest_package = "io.github.rdrc1.drystone.test"
