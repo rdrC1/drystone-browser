@@ -5,6 +5,8 @@
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37" />
 
+    <!-- Only for the test server, which is in the local network for Android. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

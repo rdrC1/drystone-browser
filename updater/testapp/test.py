@@ -122,7 +122,9 @@ def fresh(apk, allowed=True):
     Releases.files = {}
     adb("uninstall", APP, check=False)
     adb("install", str(apk))
-    shell(f"pm grant {APP} android.permission.POST_NOTIFICATIONS", check=False)
+    # Older versions of Android do not know these permissions.
+    for permission in ("POST_NOTIFICATIONS", "ACCESS_LOCAL_NETWORK"):
+        shell(f"pm grant {APP} android.permission.{permission}", check=False)
     shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES {'allow' if allowed else 'deny'}")
     adb("logcat", "-c")
     Releases.requests.clear()
