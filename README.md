@@ -1,0 +1,50 @@
+# Fairlead
+
+The goal: a Chromium browser for Android without Google's sign-in, usage reports and tracking.
+Passwords and passkeys go to whichever password manager the phone uses.
+
+**Status: early. There is no installable app yet.**
+
+## How it works
+
+The repository holds only our changes, not Chromium itself.
+
+| Path | What it is |
+| --- | --- |
+| `chromium-version.txt` | The Chromium release we build |
+| `patches/` | Our changes, applied in order |
+| `args.gn` | Build settings |
+| `scripts/check_release.py` | Checks in seconds whether the patches fit the newest Chromium |
+| `scripts/prepare.sh` | Downloads Chromium and applies the patches |
+| `scripts/build.sh` | Builds a test APK |
+| `scripts/stage.sh` | Builds for a limited time, so another job can continue |
+| `scripts/compressed_disk.sh` | Makes room for the build on a small disk |
+| `.github/workflows/build.yml` | Builds the app in up to six stages, started by hand |
+
+## Build
+
+You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free disk.
+
+    scripts/prepare.sh ~/fairlead-work
+    scripts/build.sh ~/fairlead-work
+
+## Patches
+
+1. **Use the phone's password manager.** Chromium can hand logins and passkeys to
+   Android, but it is off by default and refuses when the manager is Google's. This
+   turns it on for every manager. Google Password Manager also has to approve the
+   browser before it answers passkey requests.
+
+## Not settled yet
+
+- The app contains FFmpeg's H.264 and AAC decoders. Both formats are covered by patents,
+  and the licence for AAC is open. Until that is solved, APKs from this repository are for
+  testing only. The build job
+  proves that the app builds, but does not publish the APK.
+- Test builds use the id `io.github.rdrc1.fairlead.test` and Chromium's public test key.
+  They never turn into the real app and do not receive updates.
+
+## Licence
+
+[BSD 3-Clause](LICENSE), like Chromium. Chromium itself also contains code under other
+licences, which the finished app lists on its `chrome://credits` page.
