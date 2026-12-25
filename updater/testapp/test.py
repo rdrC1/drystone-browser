@@ -102,6 +102,13 @@ def job(number, run=True):
     return "Running job" in shell(f"cmd jobscheduler run -f {APP} {number}", check=False)
 
 
+def clear_log():
+    """Android sometimes refuses this for a moment."""
+    def clear():
+        return subprocess.run([ADB, "logcat", "-c"], capture_output=True).returncode == 0
+    wait("empty log", clear, seconds=20)
+
+
 def log():
     return adb("logcat", "-d", "-s", "DrystoneUpdater")
 
@@ -136,7 +143,7 @@ def fresh(apk, allowed=True, notifications=True):
     for permission in ["ACCESS_LOCAL_NETWORK"] + ["POST_NOTIFICATIONS"] * notifications:
         shell(f"pm grant {APP} android.permission.{permission}", check=False)
     shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES {'allow' if allowed else 'deny'}")
-    adb("logcat", "-c")
+    clear_log()
     Releases.requests.clear()
     shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
     wait("regular check planned", lambda: str(CHECK) in shell(f"dumpsys jobscheduler {APP}"))
@@ -426,6 +433,8 @@ def honest_status():
     offer(Apps.old(), 1)
     check_again()
     assert status()[0] == "CURRENT", status()
+    # Moving the clock can start the regular check, which must not succeed now.
+    Releases.files = {}
     later(4)
     assert status()[0] == "UNKNOWN", status()
     text = page()

@@ -14,7 +14,15 @@ check=1900000001
 answer="Newest release: ${code:-[0-9]}"
 if [ "$code" = none ]; then answer="Answer 404"; fi
 
-"$adb" logcat -c
+# Lines from before must not count. Android sometimes refuses to clear the log for a moment.
+for attempt in {1..10}; do
+  if "$adb" logcat -c; then break; fi
+  if [ "$attempt" = 10 ]; then
+    echo "Cannot clear the log." >&2
+    exit 1
+  fi
+  sleep 1
+done
 for _ in {1..12}; do
   # Also proves that the app plans its regular checks by itself.
   "$adb" shell cmd jobscheduler run -f "$app" $check || true
