@@ -1,0 +1,191 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java b/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
+index ab8867784e..5851e105f4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
+@@ -261,6 +261,11 @@ public abstract class FirstRunFlowSequencer {
+                 || ApiCompatibilityUtils.isRunningInUserTestHarness()) {
+             return false;
+         }
++        // Drystone has no welcome screens: they are about Google's terms, usage reports and
++        // signing in to Google.
++        if (!FirstRunStatus.getFirstRunFlowComplete()) {
++            FirstRunStatus.setFirstRunFlowComplete(true);
++        }
+         if (FirstRunStatus.getFirstRunFlowComplete()) {
+             // Promo pages are removed, so there is nothing else to show in FRE.
+             return false;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
+index 1a08bb9d97..f77faf89e3 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
+@@ -132,15 +132,14 @@ public class GoogleServicesSettings extends ChromeBaseSettingsFragment
+                 (ChromeSwitchPreference) findPreference(PREF_USAGE_AND_CRASH_REPORTING);
+         mUsageAndCrashReporting.setOnPreferenceChangeListener(this);
+         mUsageAndCrashReporting.setManagedPreferenceDelegate(mManagedPreferenceDelegate);
+-        // TODO(b/483043192): Add UI for new Metrics Consent settings.
+-        if (mPrivacyPrefManager.shouldUseMetricsChoiceRestructure()) {
+-            mUsageAndCrashReporting.setVisible(false);
+-        }
++        // This build never sends reports, so there is nothing to choose.
++        mUsageAndCrashReporting.setVisible(false);
+ 
+         mUrlKeyedAnonymizedData =
+                 (ChromeSwitchPreference) findPreference(PREF_URL_KEYED_ANONYMIZED_DATA);
+         mUrlKeyedAnonymizedData.setOnPreferenceChangeListener(this);
+         mUrlKeyedAnonymizedData.setManagedPreferenceDelegate(mManagedPreferenceDelegate);
++        mUrlKeyedAnonymizedData.setVisible(false);
+ 
+         mContextualSearch = findPreference(PREF_CONTEXTUAL_SEARCH);
+         if (!shouldShowContextualSearch()) {
+@@ -297,7 +296,7 @@ public class GoogleServicesSettings extends ChromeBaseSettingsFragment
+     }
+ 
+     private static boolean shouldShowAllowSignIn(Profile profile) {
+-        return !profile.isChild();
++        return false;
+     }
+ 
+     private static boolean shouldShowContextualSearch() {
+@@ -361,6 +360,9 @@ public class GoogleServicesSettings extends ChromeBaseSettingsFragment
+                         indexData.removeEntry(getUniqueId(PREF_ALLOW_SIGNIN));
+                     }
+ 
++                    indexData.removeEntry(getUniqueId(PREF_USAGE_AND_CRASH_REPORTING));
++                    indexData.removeEntry(getUniqueId(PREF_URL_KEYED_ANONYMIZED_DATA));
++
+                     if (!shouldShowContextualSearch()) {
+                         indexData.removeEntry(getUniqueId(PREF_CONTEXTUAL_SEARCH));
+                     }
+diff --git a/chrome/browser/ntp_tiles/chrome_popular_sites_factory.cc b/chrome/browser/ntp_tiles/chrome_popular_sites_factory.cc
+index d1c8ae5268..079ddd09ea 100644
+--- a/chrome/browser/ntp_tiles/chrome_popular_sites_factory.cc
++++ b/chrome/browser/ntp_tiles/chrome_popular_sites_factory.cc
+@@ -4,32 +4,11 @@
+ 
+ #include "chrome/browser/ntp_tiles/chrome_popular_sites_factory.h"
+ 
+-#include "base/check_is_test.h"
+-#include "chrome/browser/browser_process.h"
+-#include "chrome/browser/profiles/profile.h"
+-#include "chrome/browser/search_engines/template_url_service_factory.h"
+-#include "components/ntp_tiles/popular_sites_impl.h"
+-#include "content/public/browser/storage_partition.h"
++#include "components/ntp_tiles/popular_sites.h"
+ 
++// Drystone suggests only sites the user has visited. The list of popular sites
++// would come from Google.
+ std::unique_ptr<ntp_tiles::PopularSites>
+ ChromePopularSitesFactory::NewForProfile(Profile* profile) {
+-  TemplateURLService* template_url_service =
+-      TemplateURLServiceFactory::GetForProfile(profile);
+-
+-  // PopularSitesImpl requires a TemplateURLService to resolve the country
+-  // code (see PopularSitesImpl::GetCountryToFetch). TemplateURLServiceFactory
+-  // is null-while-testing, so TestingProfile-based fixtures would otherwise
+-  // build an unusable instance. This factory is only reached on Android,
+-  // where every real profile has a TemplateURLService, so this path must not
+-  // be taken in production.
+-  if (!template_url_service) {
+-    CHECK_IS_TEST(base::NotFatalUntil::M158);
+-    return nullptr;
+-  }
+-
+-  return std::make_unique<ntp_tiles::PopularSitesImpl>(
+-      profile->GetPrefs(), template_url_service,
+-      g_browser_process->variations_service(),
+-      profile->GetDefaultStoragePartition()
+-          ->GetURLLoaderFactoryForBrowserProcess());
++  return nullptr;
+ }
+diff --git a/chrome/browser/profiles/profile.cc b/chrome/browser/profiles/profile.cc
+index dbd3336c4d..a7d0485cb5 100644
+--- a/chrome/browser/profiles/profile.cc
++++ b/chrome/browser/profiles/profile.cc
+@@ -330,9 +330,11 @@ const char Profile::kProfileKey[] = "__PROFILE__";
+ 
+ // static
+ void Profile::RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
++  // Drystone sends what the user types to the search engine only when they
++  // start the search. Suggestions can be turned on in the settings.
+   registry->RegisterBooleanPref(
+       prefs::kSearchSuggestEnabled,
+-      true,
++      false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+ #if BUILDFLAG(IS_ANDROID)
+   registry->RegisterStringPref(
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
+index 29466eb14c..7ea80d3744 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
+@@ -253,7 +253,8 @@ final class SigninButtonMediator
+     }
+ 
+     void updateButtonVisibility(boolean shouldShowOnPage) {
+-        mShouldShowOnPage = shouldShowOnPage;
++        // Drystone does not sign in to Google, so there is never a button.
++        mShouldShowOnPage = false;
+ 
+         // INFLATE_BUTTON is true as long as the button should exist on the current page.
+         mModel.set(SigninButtonProperties.SHOULD_SHOW_ON_PAGE, mShouldShowOnPage);
+diff --git a/components/favicon/core/large_icon_service_impl.cc b/components/favicon/core/large_icon_service_impl.cc
+index 8025c06b06..098ea36254 100644
+--- a/components/favicon/core/large_icon_service_impl.cc
++++ b/components/favicon/core/large_icon_service_impl.cc
+@@ -286,6 +286,15 @@ void LargeIconServiceImpl::
+         bool should_trim_page_url_path,
+         const net::NetworkTrafficAnnotationTag& traffic_annotation,
+         favicon_base::GoogleFaviconServerCallback callback) {
++  // Drystone does not ask Google for icons: that would tell Google which sites
++  // the user visits. Sites without a stored icon show a letter instead.
++  if (server_url_ == kGoogleServerV2Url) {
++    FinishServerRequestAsynchronously(
++        std::move(callback),
++        GoogleFaviconServerRequestStatus::FAILURE_CONNECTION_ERROR);
++    return;
++  }
++
+   if (net::NetworkChangeNotifier::IsOffline()) {
+     // By exiting early when offline, we avoid caching the failure and thus
+     // allow icon fetches later when coming back online.
+diff --git a/components/feed/core/shared_prefs/pref_names.cc b/components/feed/core/shared_prefs/pref_names.cc
+index 50f880e715..6b2684f3f4 100644
+--- a/components/feed/core/shared_prefs/pref_names.cc
++++ b/components/feed/core/shared_prefs/pref_names.cc
+@@ -24,7 +24,8 @@ const char kArticlesListVisible[] = "ntp_snippets.list_visible";
+ const char kEnableSnippetsByDse[] = "ntp_snippets_by_dse.enable";
+ 
+ void RegisterFeedSharedProfilePrefs(PrefRegistrySimple* registry) {
+-  registry->RegisterBooleanPref(kEnableSnippets, true);
++  // Drystone has no news feed: it would come from Google.
++  registry->RegisterBooleanPref(kEnableSnippets, false);
+   registry->RegisterBooleanPref(kArticlesListVisible, true);
+   registry->RegisterBooleanPref(kEnableSnippetsByDse, true);
+ }
+diff --git a/components/search_engines/template_url_prepopulate_data_resolver.cc b/components/search_engines/template_url_prepopulate_data_resolver.cc
+index 0cfff420ef..35f7b70bc9 100644
+--- a/components/search_engines/template_url_prepopulate_data_resolver.cc
++++ b/components/search_engines/template_url_prepopulate_data_resolver.cc
+@@ -22,2 +22,3 @@
+ #include "components/search_engines/template_url_prepopulate_data.h"
++#include "third_party/search_engines_data/resources/definitions/prepopulated_engines.h"
+ #include "url/gurl.h"
+@@ -69,2 +70,8 @@ Resolver::GetAllPrepopulatedEngines() const {
+ std::unique_ptr<TemplateURLData> Resolver::GetFallbackSearch() const {
++  // Drystone starts with DuckDuckGo in every country, also where the regional
++  // list does not contain it.
++  if (std::unique_ptr<TemplateURLData> engine =
++          GetEngineFromFullList(duckduckgo.id)) {
++    return engine;
++  }
+   return TemplateURLPrepopulateData::GetPrepopulatedFallbackSearch(
+diff --git a/components/signin/internal/identity_manager/primary_account_manager.cc b/components/signin/internal/identity_manager/primary_account_manager.cc
+index a8e83d9cf9..66cea64c60 100644
+--- a/components/signin/internal/identity_manager/primary_account_manager.cc
++++ b/components/signin/internal/identity_manager/primary_account_manager.cc
+@@ -345,3 +345,4 @@ void PrimaryAccountManager::RegisterProfilePrefs(PrefRegistrySimple* registry) {
+                                 /*SyncToSigninMigrationType::kUnknown=*/0);
+-  registry->RegisterBooleanPref(prefs::kSigninAllowed, true);
++  // Drystone does not sign in to Google.
++  registry->RegisterBooleanPref(prefs::kSigninAllowed, false);
+   registry->RegisterBooleanPref(prefs::kSignedInWithCredentialProvider, false);

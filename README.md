@@ -43,6 +43,9 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    Android headsets. AR on phones stays. The app is not meant to run on a headset.
 4. **Leave out rare menu languages.** The menus come in 51 languages instead of 81, and in
    English for all others. Web pages are not affected.
+5. **Start without Google.** There are no welcome screens, no Google sign-in, no news feed and
+   no suggested sites, and site icons are not requested from Google. DuckDuckGo is the search
+   engine, and suggestions while typing are off. Both can be changed in the settings.
 
 ## Not settled yet
 
