@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Drystone Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+<resources>
+    <string name="drystone_updates">Frissítések</string>
+    <string name="drystone_update_check">Frissítés keresése</string>
+    <string name="drystone_update_install">Frissítés most</string>
+    <string name="drystone_update_never_checked">Még nem volt ellenőrzés</string>
+    <string name="drystone_update_newest">A Drystone naprakész</string>
+    <string name="drystone_update_found">Elérhető a(z) %1$s verzió</string>
+    <string name="drystone_update_checking">Ellenőrzés…</string>
+    <string name="drystone_update_downloading">Letöltés…</string>
+    <string name="drystone_update_installing">Telepítés. A Drystone a végén bezárul.</string>
+    <string name="drystone_update_installed_version">Telepítve: %1$s</string>
+    <string name="drystone_update_size">Letöltés mérete: %1$s</string>
+    <string name="drystone_update_last_check">Utolsó ellenőrzés: %1$s</string>
+    <string name="drystone_update_no_answer">A GitHub nem érhető el. Ellenőrizze a kapcsolatot, majd próbálja újra.</string>
+    <string name="drystone_update_not_downloaded">A letöltés nem sikerült. Újrapróbáláskor onnan folytatódik, ahol megszakadt.</string>
+    <string name="drystone_update_not_installed">Az Android nem telepítette a frissítést. A telepített verzió nem változott.</string>
+    <string name="drystone_update_no_space">Nincs elég szabad hely a frissítéshez.</string>
+    <string name="drystone_update_allow_title">Automatikusan települjenek a frissítések?</string>
+    <string name="drystone_update_allow_text">A frissítések biztonsági réseket zárnak be. Ha engedélyezi, hogy a Drystone alkalmazásokat telepítsen, akkor magától frissül, amikor nem használja a telefont. Minden más telepítése előtt az Android továbbra is megkérdezi.</string>
+    <string name="drystone_update_allow">Engedélyezés</string>
+    <string name="drystone_update_not_now">Most nem</string>
+    <string name="drystone_update_ready_title">Frissítés telepíthető</string>
+    <string name="drystone_update_ready_text">Koppintson a(z) %1$s verzió telepítéséhez.</string>
+    <string name="drystone_update_outdated_title">Több mint egy hónapja nem volt frissítés</string>
+    <string name="drystone_update_outdated_text">Ez szokatlan, és nem biztos, hogy biztonságos. Koppintson a frissítés kereséséhez.</string>
+    <string name="drystone_update_ready_dialog">A(z) %1$s verzió napok óta telepítésre vár. A frissítések biztonsági réseket zárnak be.</string>
+    <string name="drystone_update_outdated_dialog">Ez szokatlan, és nem biztos, hogy biztonságos. Keressen frissítést.</string>
+    <string name="drystone_update_show">Frissítések megnyitása</string>
+    <string name="drystone_update_try_again">Újra</string>
+    <string name="drystone_update_gave_up">A(z) %1$s verzió telepítése nem sikerült</string>
+</resources>

@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page must not be able to send anything anywhere. -->
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Drystone signing key</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.15rem; margin-top: 2.5rem; }
+button, input { font: inherit; padding: .5rem .9rem; margin: .25rem .5rem .25rem 0; }
+input { box-sizing: border-box; max-width: 100%; margin-right: 0; }
+input[type=file] { padding-inline: 0; }
+input[type=text] { width: 100%; padding-inline: .5rem; font: .95rem/1.5 ui-monospace, monospace; }
+ol { padding-left: 1.5rem; }
+li { margin: .75rem 0; }
+code { font: .95rem ui-monospace, monospace; overflow-wrap: anywhere; }
+.password { display: block; padding: .75rem; border: 1px solid; border-radius: 4px; user-select: all; }
+[role=status] { font-weight: 600; min-height: 1.5rem; }
+</style>
+</head>
+<body>
+<h1>Drystone signing key</h1>
+<p>This page works without a network and sends nothing. Android accepts an update only if it is
+signed with this key. If all copies are lost, the app can never be updated again. If somebody
+else gets the file and the password, they can make updates that phones trust.</p>
+
+<h2>Create the key</h2>
+<button id="create">Create the key</button>
+<p id="state" role="status"></p>
+<div id="created" hidden>
+  <p>Password. Write it down on paper, or keep it in your password manager:</p>
+  <code class="password" id="password"></code>
+  <ol>
+    <li><button id="save">Save the key file</button> and copy it to two places that are not
+      online, such as two USB sticks. One alone can break. Keep the password somewhere else.
+      Check both copies at the bottom of this page before you go on.</li>
+    <li>On GitHub, open the settings of the repository, then Environments, then
+      <code>release</code>. It must already allow only the branch <code>main</code>. Add the
+      secrets there, under "Environment secrets". Secrets of the whole repository are not safe
+      enough: every branch can read them.</li>
+    <li>Add the secret <code>SIGNING_KEY</code>:
+      <button id="copy-key">Copy its value</button></li>
+    <li>Add the secret <code>SIGNING_KEY_PASSWORD</code>:
+      <button id="copy-password">Copy its value</button></li>
+    <li>Send the certificate to Claude. It is public:
+      <button id="copy-certificate">Copy the certificate</button></li>
+    <li>Delete the file from the download folder, empty the recycle bin, and clear the
+      clipboard: <button id="clear">Clear the clipboard</button><br>
+      Windows also keeps a history, which this button does not clear: press Windows+V, then
+      "Clear all".</li>
+  </ol>
+</div>
+
+<h2>Check a copy</h2>
+<p>Opens a saved key file with the password and makes a test signature with it.</p>
+<p><input type="file" id="file" accept=".txt,text/plain" aria-label="Key file"></p>
+<p><input type="text" id="typed" autocomplete="off" autocapitalize="characters" spellcheck="false"
+  placeholder="Password" aria-label="Password"></p>
+<button id="check">Check</button>
+<button id="recover" hidden>Copy the value of SIGNING_KEY</button>
+<p id="result" role="status"></p>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const RSA = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+const ITERATIONS = 600000;
+
+// DER, the format of keys and certificates.
+const bytes = (...parts) => {
+  const all = parts.map(part => part instanceof Uint8Array ? part
+    : part instanceof ArrayBuffer ? new Uint8Array(part) : Uint8Array.from([part].flat()));
+  const result = new Uint8Array(all.reduce((sum, part) => sum + part.length, 0));
+  let position = 0;
+  for (const part of all) { result.set(part, position); position += part.length; }
+  return result;
+};
+const der = (tag, ...content) => {
+  const body = bytes(...content);
+  let length = [body.length];
+  if (body.length > 127) {
+    length = [];
+    for (let rest = body.length; rest; rest >>>= 8) length.unshift(rest & 255);
+    length.unshift(128 | length.length);
+  }
+  return bytes(tag, length, body);
+};
+const sequence = (...content) => der(0x30, ...content);
+const integer = number => {
+  const result = [];
+  do { result.unshift(number & 255); number >>>= 8; } while (number);
+  if (result[0] > 127) result.unshift(0);
+  return der(2, result);
+};
+const octets = content => der(4, content);
+const NULL = der(5, []);
+const oid = text => {
+  const [first, second, ...rest] = text.split(".").map(Number);
+  const result = [first * 40 + second];
+  for (let number of rest) {
+    const digits = [number & 127];
+    while (number >>>= 7) digits.unshift(128 | number & 127);
+    result.push(...digits);
+  }
+  return der(6, result);
+};
+const text = value => new TextEncoder().encode(value);
+
+const toBase64 = data => btoa(Array.from(data, byte => String.fromCharCode(byte)).join(""));
+const fromBase64 = value => Uint8Array.from(atob(value), letter => letter.charCodeAt(0));
+const pem = (label, data) =>
+  `-----BEGIN ${label}-----\n${toBase64(data).match(/.{1,64}/g).join("\n")}\n-----END ${label}-----\n`;
+const unpem = (label, file) => {
+  const match = file.match(new RegExp(`-----BEGIN ${label}-----([A-Za-z0-9+/=\\s]+)-----END ${label}-----`));
+  if (!match) throw new Error("This is not a key file of this page.");
+  return fromBase64(match[1].replace(/\s/g, ""));
+};
+
+// 28 letters and digits without look-alikes: 140 random bits.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const newPassword = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(28)), byte => ALPHABET[byte % 32]).join("")
+    .match(/.{4}/g).join("-");
+
+async function passwordKey(password, salt) {
+  const base = await crypto.subtle.importKey("raw", text(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: ITERATIONS },
+    base, { name: "AES-CBC", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+// Everything in an encrypted key file (PKCS #8, PBES2) before the encrypted part.
+const encryptionHeader = (salt, iv) => sequence(oid("1.2.840.113549.1.5.13"), sequence(
+  sequence(oid("1.2.840.113549.1.5.12"), sequence(octets(salt), integer(ITERATIONS), integer(32),
+    sequence(oid("1.2.840.113549.2.9"), NULL))),
+  sequence(oid("2.16.840.1.101.3.4.1.42"), octets(iv))));
+
+async function encrypt(key, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(16));
+  const secret = await crypto.subtle.encrypt({ name: "AES-CBC", iv }, await passwordKey(password, salt), key);
+  return sequence(encryptionHeader(salt, iv), octets(secret));
+}
+
+async function decrypt(file, password) {
+  // The header always has the same length, so the values are always in the same places.
+  const header = encryptionHeader(new Uint8Array(16), new Uint8Array(16));
+  const other = encryptionHeader(new Uint8Array(16).fill(1), new Uint8Array(16));
+  const saltAt = header.findIndex((byte, position) => byte !== other[position]);
+  const ivAt = header.length - 16;
+  const start = file[1] & 128 ? 2 + (file[1] & 127) : 2;
+  const salt = file.slice(start + saltAt, start + saltAt + 16);
+  const iv = file.slice(start + ivAt, start + ivAt + 16);
+  let at = start + header.length;
+  if (bytes(file.slice(start, at)).join() !== encryptionHeader(salt, iv).join() || file[at] !== 4) {
+    throw new Error("This is not a key file of this page.");
+  }
+  at += file[at + 1] & 128 ? 2 + (file[at + 1] & 127) : 2;
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv },
+      await passwordKey(password, salt), file.slice(at)));
+  } catch {
+    throw new Error("The password does not fit this file.");
+  }
+}
+
+async function certificate(pair) {
+  const name = sequence(der(0x31, sequence(oid("2.5.4.3"), der(12, text("Drystone")))));
+  const algorithm = sequence(oid("1.2.840.113549.1.1.11"), NULL);
+  const serial = crypto.getRandomValues(new Uint8Array(16));
+  serial[0] = serial[0] & 127 | 64;
+  const body = sequence(der(0xa0, integer(2)), der(2, serial), algorithm, name,
+    // Android needs a certificate that never runs out during the life of the app.
+    sequence(der(23, text("260101000000Z")), der(24, text("21260101000000Z"))),
+    name, new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey)));
+  const signature = await crypto.subtle.sign(RSA, pair.privateKey, body);
+  return sequence(body, algorithm, der(3, 0, signature));
+}
+
+// The public key inside a certificate made above: the last part of its body.
+function publicKey(cert) {
+  const read = at => {
+    const long = cert[at + 1] & 128 ? cert[at + 1] & 127 : 0;
+    let length = cert[at + 1];
+    if (long) { length = 0; for (let i = 0; i < long; i++) length = length * 256 + cert[at + 2 + i]; }
+    return { start: at + 2 + long, end: at + 2 + long + length };
+  };
+  const body = read(read(0).start);
+  let at = body.start, last;
+  while (at < body.end) { last = at; at = read(at).end; }
+  return cert.slice(last, at);
+}
+
+const fingerprint = async cert => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", cert)),
+  byte => byte.toString(16).padStart(2, "0")).join("");
+
+async function openKeyFile(file, password) {
+  const encrypted = unpem("ENCRYPTED PRIVATE KEY", file);
+  const cert = unpem("CERTIFICATE", file);
+  const decrypted = await decrypt(encrypted, password);
+  // One of 256 wrong passwords gets this far, and the browser's own error has no text.
+  const key = await crypto.subtle.importKey("pkcs8", decrypted, RSA, false, ["sign"])
+    .catch(() => { throw new Error("The password does not fit this file."); });
+  const test = crypto.getRandomValues(new Uint8Array(32));
+  const signature = await crypto.subtle.sign(RSA, key, test);
+  const open = await crypto.subtle.importKey("spki", publicKey(cert), RSA, false, ["verify"]);
+  if (!await crypto.subtle.verify(RSA, open, signature, test)) {
+    throw new Error("The key and the certificate in this file do not belong together.");
+  }
+  return { encrypted, cert };
+}
+
+let made;
+
+const copy = (button, value) => button.addEventListener("click", async () => {
+  const label = button.dataset.label ??= button.textContent;
+  try {
+    await navigator.clipboard.writeText(value());
+    button.textContent = "Done";
+  } catch {
+    button.textContent = "The browser did not allow it";
+  }
+  setTimeout(() => { button.textContent = label; }, 2500);
+});
+
+$("create").addEventListener("click", async () => {
+  $("create").disabled = true;
+  $("state").textContent = "Creating…";
+  try {
+    const pair = await crypto.subtle.generateKey(
+      { ...RSA, modulusLength: 4096, publicExponent: Uint8Array.of(1, 0, 1) }, true, ["sign", "verify"]);
+    const password = newPassword();
+    const encrypted = await encrypt(await crypto.subtle.exportKey("pkcs8", pair.privateKey), password);
+    const cert = await certificate(pair);
+    const file = `Drystone signing key. Keep it secret, and keep the password somewhere else.\n\n`
+      + pem("ENCRYPTED PRIVATE KEY", encrypted) + pem("CERTIFICATE", cert);
+    // Only hand out what can really be opened again.
+    await openKeyFile(file, password);
+    made = { password, encrypted, cert, file };
+    $("password").textContent = password;
+    $("created").hidden = false;
+    $("state").textContent = `Created. Fingerprint: ${(await fingerprint(cert)).slice(0, 16)}`;
+  } catch (error) {
+    $("state").textContent = `Failed: ${error.message}`;
+    $("create").disabled = false;
+  }
+});
+
+$("save").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([made.file], { type: "text/plain" }));
+  link.download = "drystone-signing-key.txt";
+  link.click();
+  made.saved = true;
+});
+copy($("copy-key"), () => toBase64(made.encrypted));
+copy($("copy-password"), () => made.password);
+copy($("copy-certificate"), () => pem("CERTIFICATE", made.cert));
+copy($("clear"), () => " ");
+
+let recovered;
+copy($("recover"), () => toBase64(recovered.encrypted));
+$("check").addEventListener("click", async () => {
+  $("recover").hidden = true;
+  $("result").textContent = "Checking…";
+  try {
+    const [file] = $("file").files;
+    if (!file) throw new Error("Choose the key file first.");
+    recovered = await openKeyFile(await file.text(), $("typed").value.trim().toUpperCase());
+    $("result").textContent = `This copy works. Fingerprint: ${(await fingerprint(recovered.cert)).slice(0, 16)}`;
+    $("recover").hidden = false;
+  } catch (error) {
+    $("result").textContent = error.message || "This file is damaged.";
+  }
+});
+
+addEventListener("beforeunload", event => { if (made && !made.saved) event.preventDefault(); });
+</script>
+</body>
+</html>

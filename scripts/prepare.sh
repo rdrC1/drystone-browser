@@ -65,6 +65,11 @@ for arch in amd64 i386; do
   build/linux/sysroot_scripts/install-sysroot.py --arch="$arch"
 done
 
+# Our own code, which one of the patches connects to the browser.
+rm -rf drystone
+mkdir -p drystone/updater
+cp -r "$repo"/updater/{BUILD.gn,java,res} drystone/updater
+
 for patch in "$repo"/patches/*.patch; do
   echo "Applying $(basename "$patch")"
   git apply --index "$patch"

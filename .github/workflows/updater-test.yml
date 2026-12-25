@@ -1,0 +1,124 @@
+name: Test the updater
+
+# Installs good and bad updates of a small test app on several Android versions.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - updater/**
+      - scripts/**
+      - tools/signing-key.html
+      - .github/actions/emulator/**
+      - .github/workflows/updater-test.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updater-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        android: ['29', '31', '34', '37.0', '37.2']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/emulator
+        with:
+          image: system-images;android-${{ matrix.android }};default;x86_64
+      - name: Test
+        run: SCREENSHOT=page.png updater/testapp/test.py
+      - name: Details
+        if: always()
+        run: |
+          tail -5 emulator.log || true
+          adb=$ANDROID_HOME/platform-tools/adb
+          "$adb" logcat -d -b all > logcat.txt || true
+          grep -E 'DrystoneUpdater|AndroidRuntime' logcat.txt | tail -60 || true
+          echo "Crashes and restarts of Android itself:"
+          grep -aE 'Fatal signal|FATAL EXCEPTION|Watchdog|Abort message|Exit zygote|service .(surfaceflinger|zygote).* (died|exited|killed)|#0[0-9] pc' logcat.txt | tail -40 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: page-${{ matrix.android }}
+          path: |
+            page.png
+            logcat.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # The steps of a release, with a key that is thrown away.
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/test_release.py
+      - uses: ./.github/actions/emulator
+        with:
+          image: system-images;android-31;default;x86_64
+      - name: Create a key with the page, and an unsigned release
+        run: |
+          mkdir "$RUNNER_TEMP/key" files
+          node scripts/test_signing_key.mjs "$RUNNER_TEMP/key"
+          cp "$RUNNER_TEMP/key/signing-certificate.pem" .
+          keytool -genkeypair -keystore test.jks -storepass updatertest -alias test -keyalg RSA \
+            -keysize 2048 -dname CN=test -validity 9999
+          updater/testapp/build.sh files/unsigned.apk 819506000 test.jks io.github.rdrc1.drystone
+      - name: Refuse to sign with an old Java
+        run: |
+          export SIGNING_KEY=x SIGNING_KEY_PASSWORD=x
+          ! PATH="$JAVA_HOME_17_X64/bin:$PATH" scripts/sign.sh files/unsigned.apk files/old.apk
+      - name: Sign, check and install
+        run: |
+          scripts/check_apk.sh files/unsigned.apk 819506000
+          SIGNING_KEY=$(cat "$RUNNER_TEMP/key/SIGNING_KEY") \
+            SIGNING_KEY_PASSWORD=$(cat "$RUNNER_TEMP/key/SIGNING_KEY_PASSWORD") \
+            PATH="$JAVA_HOME_21_X64/bin:$PATH" \
+            scripts/sign.sh files/unsigned.apk files/Drystone.apk
+          scripts/check_apk.sh files/Drystone.apk 819506000 signed
+          if scripts/check_apk.sh files/unsigned.apk 819506000 signed; then exit 1; fi
+          scripts/release.py describe 160.0.8195.60 819506000 files
+          "$ANDROID_HOME/platform-tools/adb" install files/Drystone.apk
+      - name: Remember the checksums
+        id: sums
+        run: |
+          cd files
+          rm unsigned.apk
+          { echo 'sums<<END'; sha256sum -- *; echo END; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: files
+          retention-days: 1
+      - uses: ./.github/actions/signed
+        with:
+          sums: ${{ steps.sums.outputs.sums }}
+      - name: Replace a file, as another job could
+        run: |
+          rm -r signed
+          echo other >> files/Drystone.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: files
+          overwrite: true
+          retention-days: 1
+      - uses: ./.github/actions/signed
+        id: replaced
+        continue-on-error: true
+        with:
+          sums: ${{ steps.sums.outputs.sums }}
+      - name: The replaced file must have been refused
+        env:
+          OUTCOME: ${{ steps.replaced.outcome }}
+        run: test "$OUTCOME" = failure

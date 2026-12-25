@@ -22,6 +22,10 @@ The repository holds only our changes, not Chromium itself.
 | `scripts/finish.sh` | Builds the APK from all shares |
 | `scripts/configure.sh`, `scripts/environment.sh` | Settings both of these use |
 | `scripts/compressed_disk.sh` | Makes room for the build on a small disk |
+| `updater/` | The app's own updater, with a test app |
+| `scripts/release.py`, `scripts/sign.sh`, `scripts/publish.sh` | The steps of a release |
+| `tools/signing-key.html` | Creates and checks the signing key, without a network |
+| `.github/workflows/release.yml` | Follows new Chromium versions |
 | `.github/workflows/build.yml` | Builds the app in up to six stages, started by hand |
 | `.github/workflows/fast-build.yml` | Builds the app on 16 machines at once, started by hand |
 
@@ -46,6 +50,17 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
 5. **Start without Google.** There are no welcome screens, no Google sign-in, no news feed and
    no suggested sites, and site icons are not requested from Google. DuckDuckGo is the search
    engine, and suggestions while typing are off. Both can be changed in the settings.
+6. **Update itself.** Connects `updater/` to the browser (patch 0020).
+
+## Updates
+
+The finished app looks for a new release in this repository every six hours, downloads it over
+Wi-Fi and installs it while nobody uses the phone. On Android 12 and newer this needs one
+permission, once; on older versions Android asks each time. Android refuses every update that is
+not signed with the same key or is older than the installed version. The code is in `updater/`.
+
+A workflow looks for new stable Chromium versions every four hours, then builds, signs, tests and
+publishes them. It is not switched on yet. [docs/releasing.md](docs/releasing.md) has the details.
 
 ## Not settled yet
 

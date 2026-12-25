@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Drystone Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+<resources>
+    <string name="drystone_updates">Updates</string>
+    <string name="drystone_update_check">Check for updates</string>
+    <string name="drystone_update_install">Update now</string>
+    <string name="drystone_update_never_checked">Not checked yet</string>
+    <string name="drystone_update_newest">Drystone is up to date</string>
+    <string name="drystone_update_found">Version %1$s is available</string>
+    <string name="drystone_update_checking">Checking…</string>
+    <string name="drystone_update_downloading">Downloading…</string>
+    <string name="drystone_update_installing">Installing. Drystone closes when it is done.</string>
+    <string name="drystone_update_installed_version">Installed: %1$s</string>
+    <string name="drystone_update_size">Download: %1$s</string>
+    <string name="drystone_update_last_check">Last check: %1$s</string>
+    <string name="drystone_update_no_answer">Could not reach GitHub. Check the connection and try again.</string>
+    <string name="drystone_update_not_downloaded">The download failed. Try again to continue it.</string>
+    <string name="drystone_update_not_installed">Android did not install the update. The installed version is unchanged.</string>
+    <string name="drystone_update_no_space">There is not enough free space for the update.</string>
+    <string name="drystone_update_allow_title">Install updates automatically?</string>
+    <string name="drystone_update_allow_text">Updates close security holes. If you allow Drystone to install apps, it updates itself while you are not using the phone. Android still asks you before anything else is installed.</string>
+    <string name="drystone_update_allow">Allow</string>
+    <string name="drystone_update_not_now">Not now</string>
+    <string name="drystone_update_ready_title">Update ready</string>
+    <string name="drystone_update_ready_text">Tap to install version %1$s.</string>
+    <string name="drystone_update_outdated_title">No update for over a month</string>
+    <string name="drystone_update_outdated_text">That is unusual and may be unsafe. Tap to check for updates.</string>
+    <string name="drystone_update_ready_dialog">Version %1$s has been waiting for days. Updates close security holes.</string>
+    <string name="drystone_update_outdated_dialog">That is unusual and may be unsafe. Please check for updates.</string>
+    <string name="drystone_update_show">Show updates</string>
+    <string name="drystone_update_try_again">Try again</string>
+    <string name="drystone_update_gave_up">Version %1$s could not be installed</string>
+</resources>
