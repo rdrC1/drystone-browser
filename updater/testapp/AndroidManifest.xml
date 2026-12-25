@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A small app with the same updater as the browser, for updater/testapp/test.py. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.rdrc1.drystone.updatertest">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37" />
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <application
+        android:label="Updater test"
+        android:networkSecurityConfig="@xml/network">
+
+        <activity
+            android:name=".BrowserActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The same entries as in patches/0020-update-itself.patch, but with a local server. -->
+        <meta-data
+            android:name="io.github.rdrc1.drystone.updater.RELEASES"
+            android:value="http://10.0.2.2:8099/releases" />
+        <activity
+            android:name="io.github.rdrc1.drystone.updater.UpdateActivity"
+            android:exported="false"
+            android:label="@string/drystone_updates"
+            android:process=":updater"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <service
+            android:name="io.github.rdrc1.drystone.updater.UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:process=":updater" />
+        <receiver
+            android:name="io.github.rdrc1.drystone.updater.InstallResultReceiver"
+            android:exported="false"
+            android:process=":updater">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

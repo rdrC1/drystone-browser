@@ -1,0 +1,28 @@
+# Copyright 2026 The Drystone Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/config/android/rules.gni")
+
+android_library("java") {
+  sources = [
+    "java/io/github/rdrc1/drystone/updater/DrystoneUpdater.java",
+    "java/io/github/rdrc1/drystone/updater/InstallResultReceiver.java",
+    "java/io/github/rdrc1/drystone/updater/Release.java",
+    "java/io/github/rdrc1/drystone/updater/UpdateActivity.java",
+    "java/io/github/rdrc1/drystone/updater/UpdateJob.java",
+    "java/io/github/rdrc1/drystone/updater/UpdateNotification.java",
+    "java/io/github/rdrc1/drystone/updater/Updater.java",
+  ]
+  resources_package = "io.github.rdrc1.drystone.updater"
+  deps = [ ":java_resources" ]
+}
+
+android_resources("java_resources") {
+  sources = [
+    "res/drawable/drystone_update.xml",
+    "res/layout/drystone_updates.xml",
+    "res/values-hu/drystone_updater_strings.xml",
+    "res/values/drystone_updater_strings.xml",
+  ]
+}
