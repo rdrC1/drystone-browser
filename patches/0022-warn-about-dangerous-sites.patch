@@ -1,0 +1,428 @@
+Warn about dangerous sites from a list on the phone
+
+Chromium asks a "handler" about each page. In Google's Chrome that is Google Play services, here it
+is our own code in safe_browsing/, which looks in public lists. The switch is back, and the safety
+check shows whether there is a list and how old it is. The warning says where it comes from, and
+Google hears nothing about it.
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 5449014..e584f4f 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -155,4 +155,5 @@ if (_is_default_toolchain) {
+       ":ui_locale_string_resources",
+       "//chrome/android/webapk/libs/common:splash_resources",
++      "//drystone/safe_browsing:java_resources",
+       "//chrome/app:java_strings_grd",
+       "//chrome/browser/actor/android:java_resources",
+@@ -396,4 +397,5 @@ if (_is_default_toolchain) {
+       "//components/tabs/public/android:java",
+       "//components/visited_url_ranking/public:public_java",
++      "//drystone/safe_browsing:java",
+       "//drystone/updater:java",
+       "//google_apis/gaia/android:java",
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index 0e5add9..fa4d4ac 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -582,4 +582,9 @@ by a child template that "extends" this file.
+         </receiver>
+ 
++        <!-- Fetches Drystone's list of dangerous sites. -->
++        <service android:name="io.github.rdrc1.drystone.safebrowsing.DangerListJob"
++            android:exported="false"
++            android:permission="android.permission.BIND_JOB_SERVICE" />
++
+         <!-- Drystone's updater. Only the app with the final id can be updated: test builds
+              have an id and a signing key of their own. -->
+diff --git a/chrome/android/java/res/xml/privacy_preferences.xml b/chrome/android/java/res/xml/privacy_preferences.xml
+index fa41ca7..87bd7f6 100644
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -57,6 +57,5 @@ found in the LICENSE file.
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:key="safe_browsing"
+-        android:title="@string/prefs_safe_browsing_title"
+-        android:summary="@string/prefs_safe_browsing_summary"
++        android:title="@string/drystone_danger_list_title"
+         android:fragment="org.chromium.chrome.browser.safe_browsing.settings.SafeBrowsingSettingsFragment" />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+index ed1f702..cc3eab5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -185,7 +185,4 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+                 SafeBrowsingSettingsFragment.getSafeBrowsingSummaryString(
+                         getContext(), getProfile()));
+-        // Chromium's check needs Google. Without it this page would promise a protection that
+-        // does not work.
+-        safeBrowsingPreference.setVisible(false);
+         safeBrowsingPreference.setOnPreferenceClickListener(
+                 (preference) -> {
+@@ -668,5 +665,4 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+                     }
+ 
+-                    indexData.removeEntry(getUniqueId(PREF_SAFE_BROWSING));
+                 }
+             };
+diff --git a/chrome/browser/safe_browsing/android/BUILD.gn b/chrome/browser/safe_browsing/android/BUILD.gn
+index 9918043..fb19318 100644
+--- a/chrome/browser/safe_browsing/android/BUILD.gn
++++ b/chrome/browser/safe_browsing/android/BUILD.gn
+@@ -134,4 +134,5 @@ android_library("java") {
+     "//components/user_prefs/android:java",
+     "//content/public/android:content_java",
++    "//drystone/safe_browsing:java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+     "//third_party/androidx:androidx_browser_browser_java",
+@@ -250,4 +251,5 @@ android_resources("java_resources") {
+     "//chrome/browser/ui/android/strings:ui_strings_grd",
+     "//components/browser_ui/settings/android:java_resources",
++    "//drystone/safe_browsing:java_resources",
+   ]
+ }
+diff --git a/chrome/browser/safe_browsing/android/java/res/xml/safe_browsing_preferences.xml b/chrome/browser/safe_browsing/android/java/res/xml/safe_browsing_preferences.xml
+index e8bcf5b..db2150f 100644
+--- a/chrome/browser/safe_browsing/android/java/res/xml/safe_browsing_preferences.xml
++++ b/chrome/browser/safe_browsing/android/java/res/xml/safe_browsing_preferences.xml
+@@ -15,4 +15,15 @@ found in the LICENSE file.
+         app:allowDividerBelow="false" />
+ 
++    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
++        android:key="danger_list"
++        android:title="@string/drystone_danger_list_title"
++        android:summary="@string/drystone_danger_list_explanation"
++        android:persistent="false" />
++
++    <org.chromium.components.browser_ui.settings.TextMessagePreference
++        android:key="danger_list_status"
++        app:allowDividerAbove="false"
++        app:allowDividerBelow="false" />
++
+     <Preference
+         android:key="managed_disclaimer_text"
+diff --git a/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/SafeBrowsingBridge.java b/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/SafeBrowsingBridge.java
+index 6ff48e4..960d3a0 100644
+--- a/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/SafeBrowsingBridge.java
++++ b/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/SafeBrowsingBridge.java
+@@ -11,4 +11,6 @@ import org.jni_zero.JniType;
+ import org.jni_zero.NativeMethods;
+ 
++import io.github.rdrc1.drystone.safebrowsing.SafeBrowsing;
++
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.profiles.Profile;
+@@ -75,4 +77,5 @@ public final class SafeBrowsingBridge {
+     public void setSafeBrowsingState(@SafeBrowsingState int state) {
+         SafeBrowsingBridgeJni.get().setSafeBrowsingState(mProfile, state);
++        SafeBrowsing.setEnabled(state != SafeBrowsingState.NO_SAFE_BROWSING);
+     }
+ 
+diff --git a/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragment.java b/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragment.java
+index 89dae32..ceef750 100644
+--- a/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragment.java
++++ b/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragment.java
+@@ -11,4 +11,6 @@ import androidx.annotation.VisibleForTesting;
+ import androidx.preference.Preference;
+ 
++import io.github.rdrc1.drystone.safebrowsing.SafeBrowsing;
++
+ import org.chromium.base.IntentUtils;
+ import org.chromium.base.metrics.RecordHistogram;
+@@ -27,4 +29,5 @@ import org.chromium.chrome.browser.settings.ChromeManagedPreferenceDelegate;
+ import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
+ import org.chromium.chrome.browser.settings.search.ChromeBaseSearchIndexProvider;
++import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
+ import org.chromium.components.browser_ui.settings.ManagedPreferenceDelegate;
+ 
+@@ -38,4 +41,7 @@ public class SafeBrowsingSettingsFragment extends SafeBrowsingSettingsFragmentBa
+     public static final String ACCESS_POINT = "SafeBrowsingSettingsFragment.AccessPoint";
+ 
++    private static final String PREF_DANGER_LIST = "danger_list";
++    private static final String PREF_DANGER_LIST_STATUS = "danger_list_status";
++
+     private RadioButtonGroupSafeBrowsingPreference mSafeBrowsingPreference;
+ 
+@@ -46,4 +52,12 @@ public class SafeBrowsingSettingsFragment extends SafeBrowsingSettingsFragmentBa
+      */
+     public static String getSafeBrowsingSummaryString(Context context, Profile profile) {
++        // Drystone has a list on the phone instead of Google's service.
++        if (new SafeBrowsingBridge(profile).getSafeBrowsingState()
++                != SafeBrowsingState.NO_SAFE_BROWSING) {
++            return context.getString(
++                    SafeBrowsing.isWorking()
++                            ? R.string.drystone_danger_list_on
++                            : R.string.drystone_danger_list_not_ready);
++        }
+         @SafeBrowsingState
+         int safeBrowsingState = new SafeBrowsingBridge(profile).getSafeBrowsingState();
+@@ -56,5 +70,5 @@ public class SafeBrowsingSettingsFragment extends SafeBrowsingSettingsFragmentBa
+                     context.getString(R.string.safe_browsing_standard_protection_title);
+         } else if (safeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING) {
+-            return context.getString(R.string.prefs_safe_browsing_no_protection_summary);
++            return context.getString(R.string.drystone_danger_list_off);
+         } else {
+             assert false : "Should not be reached";
+@@ -92,4 +106,22 @@ public class SafeBrowsingSettingsFragment extends SafeBrowsingSettingsFragmentBa
+                                 mSafeBrowsingPreference));
+ 
++        // The choices of Google's service become one switch.
++        mSafeBrowsingPreference.setVisible(false);
++        ChromeSwitchPreference dangerList = findPreference(PREF_DANGER_LIST);
++        dangerList.setChecked(
++                getSafeBrowsingBridge().getSafeBrowsingState()
++                        != SafeBrowsingState.NO_SAFE_BROWSING);
++        dangerList.setOnPreferenceChangeListener(
++                (preference, on) -> {
++                    getSafeBrowsingBridge()
++                            .setSafeBrowsingState(
++                                    (boolean) on
++                                            ? SafeBrowsingState.STANDARD_PROTECTION
++                                            : SafeBrowsingState.NO_SAFE_BROWSING);
++                    return true;
++                });
++        findPreference(PREF_DANGER_LIST_STATUS)
++                .setTitle(SafeBrowsing.describe(requireContext()));
++
+         recordUserActionHistogram(UserAction.SHOWED);
+     }
+diff --git a/chrome/browser/safety_hub/android/BUILD.gn b/chrome/browser/safety_hub/android/BUILD.gn
+index 487a986..03a9ad1 100644
+--- a/chrome/browser/safety_hub/android/BUILD.gn
++++ b/chrome/browser/safety_hub/android/BUILD.gn
+@@ -113,4 +113,5 @@ android_library("java") {
+     "//components/user_prefs/android:java",
+     "//content/public/android:content_java",
++    "//drystone/safe_browsing:java",
+     "//drystone/updater:java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+diff --git a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java
+index cc652d8..3c123a5 100644
+--- a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java
++++ b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java
+@@ -5,10 +5,16 @@
+ package org.chromium.chrome.browser.safety_hub;
+ 
++import static org.chromium.chrome.browser.safety_hub.SafetyHubMetricUtils.recordDashboardInteractions;
++
+ import android.view.View;
+ 
++import io.github.rdrc1.drystone.safebrowsing.SafeBrowsing;
++
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.safe_browsing.SafeBrowsingState;
++import org.chromium.chrome.browser.safe_browsing.settings.SafeBrowsingSettingsFragment;
++import org.chromium.chrome.browser.safety_hub.SafetyHubMetricUtils.DashboardInteractions;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubModuleMediator.ModuleOption;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubModuleMediator.ModuleState;
+@@ -77,6 +83,9 @@ public class SafetyHubSafeBrowsingModuleMediator implements SafetyHubModuleMedia
+     @Override
+     public @ModuleState int getModuleState() {
+-        // Chromium's check needs Google, so it never finds anything.
+-        return ModuleState.UNAVAILABLE;
++        // Switched on is not enough: without a list, or with an old one, there is no protection.
++        if (mSafeBrowsingState != SafeBrowsingState.NO_SAFE_BROWSING && !SafeBrowsing.isWorking()) {
++            return ModuleState.UNAVAILABLE;
++        }
++        return SafetyHubUtils.getSafeBrowsingModuleState(mSafeBrowsingState);
+     }
+ 
+@@ -96,27 +105,88 @@ public class SafetyHubSafeBrowsingModuleMediator implements SafetyHubModuleMedia
+ 
+     private @Nullable String getTitle() {
+-        return mPreference.getContext().getString(R.string.drystone_safe_browsing_missing);
++        switch (mSafeBrowsingState) {
++            case SafeBrowsingState.STANDARD_PROTECTION:
++                return mPreference
++                        .getContext()
++                        .getString(
++                                SafeBrowsing.isWorking()
++                                        ? R.string.drystone_danger_list_working
++                                        : R.string.drystone_danger_list_not_working);
++            case SafeBrowsingState.ENHANCED_PROTECTION:
++                return mPreference
++                        .getContext()
++                        .getString(R.string.safety_hub_safe_browsing_enhanced_title);
++            case SafeBrowsingState.NO_SAFE_BROWSING:
++                return mPreference
++                        .getContext()
++                        .getString(R.string.drystone_danger_list_not_working);
++            default:
++                assert false : "Should not be reached.";
++                return null;
++        }
+     }
+ 
+     private @Nullable String getSummary() {
+-        return mPreference
+-                .getContext()
+-                .getString(R.string.drystone_safe_browsing_missing_explanation);
++        switch (mSafeBrowsingState) {
++            case SafeBrowsingState.STANDARD_PROTECTION:
++                return SafeBrowsing.describe(mPreference.getContext());
++            case SafeBrowsingState.ENHANCED_PROTECTION:
++                return mPreference
++                        .getContext()
++                        .getString(
++                                isManaged()
++                                        ? R.string.safety_hub_safe_browsing_enhanced_summary_managed
++                                        : R.string.safety_hub_safe_browsing_enhanced_summary);
++            case SafeBrowsingState.NO_SAFE_BROWSING:
++                return mPreference
++                        .getContext()
++                        .getString(
++                                isManaged()
++                                        ? R.string.safety_hub_safe_browsing_off_summary_managed
++                                        : R.string.drystone_danger_list_switched_off);
++            default:
++                assert false : "Should not be reached.";
++                return null;
++        }
+     }
+ 
+     private @Nullable String getPrimaryButtonText() {
++        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING && !isManaged()) {
++            return mPreference.getContext().getString(R.string.safety_hub_turn_on_button);
++        }
++
+         return null;
+     }
+ 
+     private View.@Nullable OnClickListener getPrimaryButtonListener() {
++        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING && !isManaged()) {
++            return v -> {
++                mDelegate.startSettingsForModule(SafeBrowsingSettingsFragment.class);
++                recordDashboardInteractions(DashboardInteractions.GO_TO_SAFE_BROWSING_SETTINGS);
++            };
++        }
++
+         return null;
+     }
+ 
+     private @Nullable String getSecondaryButtonText() {
+-        return null;
++        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING || isManaged()) {
++            return null;
++        }
++
++        return mPreference
++                .getContext()
++                .getString(R.string.safety_hub_go_to_security_settings_button);
+     }
+ 
+     private View.@Nullable OnClickListener getSecondaryButtonListener() {
+-        return null;
++        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING || isManaged()) {
++            return null;
++        }
++
++        return v -> {
++            mDelegate.startSettingsForModule(SafeBrowsingSettingsFragment.class);
++            recordDashboardInteractions(DashboardInteractions.GO_TO_SAFE_BROWSING_SETTINGS);
++        };
+     }
+ }
+diff --git a/components/safe_browsing/core/browser/ping_manager/ping_manager.cc b/components/safe_browsing/core/browser/ping_manager/ping_manager.cc
+index 2c95b5d..9b226e1 100644
+--- a/components/safe_browsing/core/browser/ping_manager/ping_manager.cc
++++ b/components/safe_browsing/core/browser/ping_manager/ping_manager.cc
+@@ -378,4 +378,10 @@ void PingManager::OnThreatDetailsReportURLLoaderComplete(
+ PingManager::ReportThreatDetailsResult PingManager::ReportThreatDetails(
+     std::unique_ptr<ClientSafeBrowsingReportRequest> report) {
++  // Drystone does not tell Google which warnings someone saw.
++  constexpr bool kSendReports = false;
++  if (!kSendReports) {
++    return ReportThreatDetailsResult::EMPTY_REPORT;
++  }
++
+   std::string serialized_report;
+   ReportThreatDetailsResult result =
+diff --git a/components/security_interstitials/core/safe_browsing_loud_error_ui.cc b/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
+index a154c82..82da11f 100644
+--- a/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
++++ b/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
+@@ -28,5 +28,5 @@ namespace {
+ // diagnostic page.
+ const char kSbDiagnosticUrl[] =
+-    "https://transparencyreport.google.com/safe-browsing/search?url=%s";
++    "https://github.com/rdrC1/drystone-browser/blob/main/safe_browsing/about-the-list.md";
+ 
+ // Constants for the V4 phishing string upgrades.
+@@ -286,8 +286,8 @@ void SafeBrowsingLoudErrorUI::PopulatePhishingLoadTimeData(
+   load_time_data.Set(
+       "primaryParagraph",
+-      l10n_util::GetStringUTF16(IDS_PHISHING_V4_PRIMARY_PARAGRAPH));
++      l10n_util::GetStringUTF16(IDS_DRYSTONE_DANGER_PRIMARY_PARAGRAPH));
+   load_time_data.Set(
+       "explanationParagraph",
+-      l10n_util::GetStringUTF16(IDS_PHISHING_V4_EXPLANATION_PARAGRAPH));
++      l10n_util::GetStringUTF16(IDS_DRYSTONE_DANGER_EXPLANATION_PARAGRAPH));
+   load_time_data.Set("finalParagraph", l10n_util::GetStringUTF16(
+                                            IDS_PHISHING_V4_PROCEED_PARAGRAPH));
+@@ -382,10 +382,6 @@ void SafeBrowsingLoudErrorUI::OpenDiagnostic(bool always_open_in_new_tab) {
+   controller()->metrics_helper()->RecordUserInteraction(
+       security_interstitials::MetricsHelper::SHOW_DIAGNOSTIC);
+-  std::string diagnostic = base::StringPrintf(
+-      kSbDiagnosticUrl,
+-      base::EscapeQueryParamValue(request_url().spec(), true).c_str());
+-  GURL diagnostic_url(diagnostic);
+-  diagnostic_url =
+-      google_util::AppendGoogleLocaleParam(diagnostic_url, app_locale());
++  // The makers of the list. The address of the site is not passed on.
++  GURL diagnostic_url(kSbDiagnosticUrl);
+   if (always_open_in_new_tab) {
+     controller()->OpenUrlInNewForegroundTab(diagnostic_url);
+diff --git a/components/security_interstitials_strings.grdp b/components/security_interstitials_strings.grdp
+index 690bb1b..f871654 100644
+--- a/components/security_interstitials_strings.grdp
++++ b/components/security_interstitials_strings.grdp
+@@ -279,4 +279,10 @@
+ 
+   <!-- Phishing interstitial -->
++  <message name="IDS_DRYSTONE_DANGER_PRIMARY_PARAGRAPH" desc="The first paragraph of the warning about a site on the list of dangerous sites.">
++    This site is on a public list of dangerous sites. It may try to steal your passwords or card numbers, or get you to install harmful apps. It's best to go back.
++  </message>
++  <message name="IDS_DRYSTONE_DANGER_EXPLANATION_PARAGRAPH" desc="Explains where the warning comes from.">
++    Drystone checks each page on your phone against free public lists, mostly HaGeZi's Threat Intelligence Feeds. Such lists can be wrong. If you're sure that this site is harmless, <ph name="BEGIN_LINK">&lt;a href="#" id="diagnostic-link"&gt;</ph>tell the makers of the lists<ph name="END_LINK">&lt;/a&gt;</ph>.
++  </message>
+   <message name="IDS_PHISHING_V4_PRIMARY_PARAGRAPH" desc="The primary explanatory paragraph for the phishing interstitial.">
+     Attackers on the site you tried visiting might trick you into installing software or revealing things like your passwords, phone, or credit card numbers. Chrome strongly recommends going back to safety. <ph name="BEGIN_LEARN_MORE_LINK">&lt;a href="#" id="learn-more-link"&gt;</ph>Learn more about this warning<ph name="END_LEARN_MORE_LINK">&lt;/a&gt;</ph>
+diff --git a/components/strings/components_strings_hu.xtb b/components/strings/components_strings_hu.xtb
+index 3285185..e931c22 100644
+--- a/components/strings/components_strings_hu.xtb
++++ b/components/strings/components_strings_hu.xtb
+@@ -4983,3 +4983,6 @@ További részletek:
+ <translation id="995782501881226248">YouTube</translation>
+ <translation id="997986563973421916">A Google Payről</translation>
++
++<translation id="6991599263430567119">Ez a webhely rajta van a veszélyes webhelyek egyik nyilvános listáján. Megpróbálhatja ellopni jelszavait vagy kártyaszámait, vagy rávenni Önt káros alkalmazás telepítésére. Jobb, ha visszalép.</translation>
++<translation id="7986692465395671094">A Drystone minden oldalt a telefonján vet össze ingyenes, nyilvános listákkal, főleg a HaGeZi Threat Intelligence Feeds nevűvel. Az ilyen listák tévedhetnek. Ha biztosan tudja, hogy ez a webhely ártalmatlan, <ph name="BEGIN_LINK" />szóljon a listák készítőinek<ph name="END_LINK" />.</translation>
+ </translationbundle>
+\ No newline at end of file
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+index 9f6267c..302ef70 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+@@ -20,2 +20,4 @@ import com.google.android.material.color.DynamicColors;
+ 
++import io.github.rdrc1.drystone.safebrowsing.SafeBrowsing;
++
+ import org.chromium.base.ActivityState;
+@@ -269,3 +271,3 @@ public class ProcessInitializationHandler {
+         new Thread(SafeBrowsingApiBridge::ensureSafetyNetApiInitialized).start();
+-        new Thread(SafeBrowsingApiBridge::initSafeBrowsingApi).start();
++        SafeBrowsing.start();
+ 
+diff --git a/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragmentBase.java b/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragmentBase.java
+index b4fdf70887..62e8ade0bf 100644
+--- a/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragmentBase.java
++++ b/chrome/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings/SafeBrowsingSettingsFragmentBase.java
+@@ -32,5 +32,5 @@ public abstract class SafeBrowsingSettingsFragmentBase extends ChromeBaseSetting
+     public void onCreatePreferences(@Nullable Bundle bundle, @Nullable String s) {
+         SettingsUtils.addPreferencesFromResource(this, getPreferenceResource());
+-        mPageTitle.set(getString(R.string.prefs_section_safe_browsing_title));
++        mPageTitle.set(getString(R.string.drystone_danger_list_title));
+ 
+         onCreatePreferencesInternal(bundle, s);

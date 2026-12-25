@@ -5,11 +5,20 @@ Use of this source code is governed by a BSD-style license that can be
 found in the LICENSE file.
 -->
 <resources>
-    <string name="drystone_safe_browsing_missing">No warnings about dangerous sites</string>
-    <string name="drystone_safe_browsing_missing_explanation">Chrome asks Google about dangerous sites. Drystone doesn\'t, so it can\'t warn you about them yet. Check the address before you enter a password or install a file.</string>
     <string name="drystone_limit_new_sites_title">Limit sites you don\'t know yet</string>
     <string name="drystone_limit_new_sites_summary">Makes attacks from new sites harder. Heavy pages are slower there for about a day after your first visit. A short list of large, well-known sites keeps full speed from the start. Pages without encryption always stay limited.</string>
     <string name="drystone_webgpu_title">WebGPU</string>
     <string name="drystone_webgpu_summary">A few sites need it for 3D graphics or AI. Off is safer. A change works after you close and reopen Drystone.</string>
     <string name="drystone_optimizer_known_sites_only">Full speed for sites you know, limited for the others</string>
+    <string name="drystone_danger_list_title">Warnings about dangerous sites</string>
+    <string name="drystone_danger_list_working">Basic warnings about dangerous sites</string>
+    <string name="drystone_danger_list_not_working">No warnings about dangerous sites</string>
+    <string name="drystone_danger_list_on">On, with public lists on this phone</string>
+    <string name="drystone_danger_list_off">Off</string>
+    <string name="drystone_danger_list_explanation">Compares each page with public lists on your phone. They know many dangerous sites, but miss most new ones, and know fewer than Google\'s list. No address you visit is sent to anyone.</string>
+    <string name="drystone_danger_list_good">List of %1$s. It knows many dangerous sites, but misses most new ones.</string>
+    <string name="drystone_danger_list_old">The list is from %1$s, which is too old. Connect to Wi-Fi to get a new one.</string>
+    <string name="drystone_danger_list_missing">The list isn\'t on this phone yet. It comes by itself when there is a connection.</string>
+    <string name="drystone_danger_list_not_ready">The list isn\'t ready yet</string>
+    <string name="drystone_danger_list_switched_off">Switched off. Drystone doesn\'t warn you about dangerous sites.</string>
 </resources>

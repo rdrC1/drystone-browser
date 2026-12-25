@@ -39,13 +39,3 @@ index ad075cd..77fb9d0 100644
 +        findPreference(PREF_JAVASCRIPT_OPTIMIZER).setSummary(summary);
      }
  
-diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
-index 7ef3ac1..8c679de 100644
---- a/chrome/android/BUILD.gn
-+++ b/chrome/android/BUILD.gn
-@@ -155,4 +155,5 @@ if (_is_default_toolchain) {
-       ":ui_locale_string_resources",
-       "//chrome/android/webapk/libs/common:splash_resources",
-+      "//drystone/safe_browsing:java_resources",
-       "//chrome/app:java_strings_grd",
-       "//chrome/browser/actor/android:java_resources",
