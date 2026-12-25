@@ -13,20 +13,20 @@ The repository holds only our changes, not Chromium itself.
 | --- | --- |
 | `chromium-version.txt` | The Chromium release we build |
 | `patches/` | Our changes, applied in order |
+| `icons/` | Our icons, and the script that draws them |
 | `args.gn` | Build settings |
-| `scripts/check_release.py` | Checks in seconds whether the patches fit the newest Chromium |
-| `scripts/prepare.sh` | Downloads Chromium and applies the patches |
+| `scripts/check_release.py` | Checks in a minute whether our changes fit the newest Chromium |
+| `scripts/prepare.sh` | Downloads Chromium and applies the patches and icons |
 | `scripts/build.sh` | Builds a test APK |
-| `scripts/stage.sh` | Builds for a limited time, so another job can continue |
 | `scripts/compile_share.sh` | Compiles one share of the files, for a build on many machines |
 | `scripts/finish.sh` | Builds the APK from all shares |
+| `scripts/check_codecs.py` | Proves that a built app has no H.264 or AAC codec |
 | `scripts/configure.sh`, `scripts/environment.sh` | Settings both of these use |
 | `scripts/compressed_disk.sh` | Makes room for the build on a small disk |
 | `updater/` | The app's own updater, with a test app |
 | `scripts/release.py`, `scripts/sign.sh`, `scripts/publish.sh` | The steps of a release |
 | `tools/signing-key.html` | Creates and checks the signing key, without a network |
 | `.github/workflows/release.yml` | Follows new Chromium versions |
-| `.github/workflows/build.yml` | Builds the app in up to six stages, started by hand |
 | `.github/workflows/fast-build.yml` | Builds the app on 16 machines at once, started by hand |
 
 ## Build
@@ -54,10 +54,15 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    Google's terms are gone. The browser no longer asks Google for the time, for signed-in
    accounts, for a video protection key at every start, or for lists that only serve Google
    functions. Security data from Google stays on: revoked certificates, phishing and abusive
-   ads. The check for leaked passwords is off, because it needs a key from Google.
+   ads. The check for leaked passwords is off, because it needs a key from Google. Translating
+   pages is off until someone switches it on, because it sends the text to Google.
 7. **Say Drystone in every language.** The texts of the app use its own name. Credits to the
    Chromium project stay.
-8. **Update itself.** Connects `updater/` to the browser (patch 0020).
+8. **Play H.264 and AAC with the phone's decoders.** Both formats are covered by patents, so
+   the app has no codec of its own for them. Chromium expects FFmpeg to decode AAC, so this
+   adds what was missing: `.aac` files, sounds that web pages decode themselves, and the exact
+   start and end of a sound. `patches/ffmpeg/` lets FFmpeg find the packets in `.aac` files.
+9. **Update itself.** Connects `updater/` to the browser (patch 0020).
 
 ## Updates
 
@@ -71,10 +76,6 @@ publishes them. It is not switched on yet. [docs/releasing.md](docs/releasing.md
 
 ## Not settled yet
 
-- The app contains FFmpeg's H.264 and AAC decoders and Cisco's OpenH264 encoder. Both
-  formats are covered by patents, and the licence for AAC is open. Until that is solved,
-  APKs from this repository are for testing only. The build job proves that the app
-  builds, but does not publish the APK or any compiled code for these formats.
 - Test builds use the id `io.github.rdrc1.drystone.test` and Chromium's public test key.
   They never turn into the real app and do not receive updates.
 
