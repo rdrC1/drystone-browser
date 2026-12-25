@@ -1,0 +1,68 @@
+Pitch black home screen widgets
+
+Android 12 and later.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/bookmarkswidget/BookmarkWidgetProvider.java b/chrome/android/java/src/org/chromium/chrome/browser/bookmarkswidget/BookmarkWidgetProvider.java
+index 50068d7..44196e0 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/bookmarkswidget/BookmarkWidgetProvider.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/bookmarkswidget/BookmarkWidgetProvider.java
+@@ -16,4 +16,6 @@ import android.widget.RemoteViews;
+ import com.google.android.apps.chrome.appwidget.bookmarks.BookmarkThumbnailWidgetProvider;
+ 
++import io.github.rdrc1.drystone.dark.DrystoneDark;
++
+ import org.chromium.base.ContextUtils;
+ import org.chromium.base.IntentUtils;
+@@ -125,4 +127,5 @@ public class BookmarkWidgetProvider extends AppWidgetProvider {
+             RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
+             views.setRemoteAdapter(R.id.bookmarks_list, updateIntent);
++            DrystoneDark.blackenWidgetSurface(views, R.id.bookmarks_list);
+ 
+             appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.bookmarks_list);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/searchwidget/SearchWidgetProvider.java b/chrome/android/java/src/org/chromium/chrome/browser/searchwidget/SearchWidgetProvider.java
+index 2053afb..7a1a14c 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/searchwidget/SearchWidgetProvider.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/searchwidget/SearchWidgetProvider.java
+@@ -20,4 +20,6 @@ import androidx.annotation.VisibleForTesting;
+ import androidx.core.app.ActivityOptionsCompat;
+ 
++import io.github.rdrc1.drystone.dark.DrystoneDark;
++
+ import org.chromium.base.ContextUtils;
+ import org.chromium.base.IntentUtils;
+@@ -175,4 +177,5 @@ public class SearchWidgetProvider extends AppWidgetProvider {
+                         : context.getString(R.string.search_with_product, engineName);
+         views.setCharSequence(R.id.title, "setHint", text);
++        DrystoneDark.blackenWidgetField(views, R.id.text_container);
+ 
+         return views;
+diff --git a/chrome/browser/ui/android/quickactionsearchwidget/BUILD.gn b/chrome/browser/ui/android/quickactionsearchwidget/BUILD.gn
+index 8234023..2bca13e 100644
+--- a/chrome/browser/ui/android/quickactionsearchwidget/BUILD.gn
++++ b/chrome/browser/ui/android/quickactionsearchwidget/BUILD.gn
+@@ -11,4 +11,5 @@ android_library("java") {
+     "//base:base_java",
+     "//chrome/android:chrome_app_java_resources",
++    "//drystone/dark:java",
+     "//chrome/browser/ui/android/searchactivityutils:java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+diff --git a/chrome/browser/ui/android/quickactionsearchwidget/java/src/org/chromium/chrome/browser/ui/quickactionsearchwidget/QuickActionSearchWidgetProviderDelegate.java b/chrome/browser/ui/android/quickactionsearchwidget/java/src/org/chromium/chrome/browser/ui/quickactionsearchwidget/QuickActionSearchWidgetProviderDelegate.java
+index 1cf450f..79817f4 100644
+--- a/chrome/browser/ui/android/quickactionsearchwidget/java/src/org/chromium/chrome/browser/ui/quickactionsearchwidget/QuickActionSearchWidgetProviderDelegate.java
++++ b/chrome/browser/ui/android/quickactionsearchwidget/java/src/org/chromium/chrome/browser/ui/quickactionsearchwidget/QuickActionSearchWidgetProviderDelegate.java
+@@ -17,4 +17,6 @@ import androidx.annotation.LayoutRes;
+ import androidx.annotation.VisibleForTesting;
+ 
++import io.github.rdrc1.drystone.dark.DrystoneDark;
++
+ import org.chromium.base.IntentUtils;
+ import org.chromium.build.annotations.NullMarked;
+@@ -483,4 +485,8 @@ public class QuickActionSearchWidgetProviderDelegate {
+             Context context, SearchActivityClient client, @LayoutRes int layoutRes) {
+         RemoteViews remoteViews = new RemoteViews(context.getPackageName(), layoutRes);
++        DrystoneDark.blackenWidgetSurface(remoteViews, android.R.id.background);
++        DrystoneDark.blackenWidgetSurface(remoteViews, R.id.dino_quick_action_button);
++        DrystoneDark.blackenWidgetField(
++                remoteViews, R.id.quick_action_search_widget_search_bar_container);
+ 
+         // Search Bar Intent

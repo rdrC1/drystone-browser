@@ -3,4 +3,6 @@
     <string name="drystone_pitch_black">Koromfekete</string>
     <string name="drystone_pitch_black_summary">Teljesen fekete háttér, ha a böngésző sötét</string>
     <string name="drystone_darken_websites">Világos webhelyek sötétítése (kísérleti)</string>
+    <string name="drystone_black_lines">Vékony szegélyekkel</string>
+    <string name="drystone_black_lines_summary">A menük és mezők is feketék, vékony vonallal</string>
 </resources>

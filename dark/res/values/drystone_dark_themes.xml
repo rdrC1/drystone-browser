@@ -17,6 +17,16 @@
         <item name="elevationOverlayEnabled">false</item>
     </style>
 
+    <!-- "With thin edges": raised parts are almost black too, and outlined. -->
+    <style name="ThemeOverlay.Drystone.Black.Lines" parent="">
+        <item name="colorSurfaceContainer">#000000</item>
+        <item name="colorSurfaceContainerHigh">#0A0A0A</item>
+        <item name="colorSurfaceContainerHighest">#101010</item>
+        <item name="colorSurfaceBright">#000000</item>
+        <item name="colorSurfaceVariant">#101010</item>
+        <item name="colorOutlineVariant">#333333</item>
+    </style>
+
     <!-- Settings use a higher surface as their background, and the brightest one for cards. -->
     <style name="ThemeOverlay.Drystone.Black.Settings" parent="">
         <item name="colorSurfaceContainerHigh">#000000</item>

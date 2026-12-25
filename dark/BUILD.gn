@@ -8,6 +8,7 @@ android_library("java") {
   sources = [ "java/io/github/rdrc1/drystone/dark/DrystoneDark.java" ]
   resources_package = "io.github.rdrc1.drystone.dark"
   deps = [
+    ":edge_resources",
     ":java_resources",
     "//base:base_java",
     "//build/android:build_java",
@@ -20,14 +21,22 @@ android_library("java") {
   ]
 }
 
+# Separate and without dependencies, as Chromium's widget drawables use it.
+android_resources("edge_resources") {
+  sources = [ "res/values/drystone_dark_edge.xml" ]
+}
+
 android_resources("java_resources") {
   sources = [
     "res/values-hu/drystone_dark_strings.xml",
+    "res/values-night/drystone_dark_widgets.xml",
     "res/values-v31/drystone_dark_splash.xml",
     "res/values/drystone_dark_strings.xml",
     "res/values/drystone_dark_themes.xml",
+    "res/values/drystone_dark_widgets.xml",
   ]
   deps = [
+    ":edge_resources",
     "//third_party/android_deps:material_design_java",
     "//ui/android:ui_java_resources",
   ]

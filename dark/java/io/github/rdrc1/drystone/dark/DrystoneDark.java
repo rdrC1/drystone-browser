@@ -5,16 +5,24 @@
 package io.github.rdrc1.drystone.dark;
 
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.Build;
+import android.widget.RemoteViews;
 
+import androidx.annotation.ColorRes;
+import androidx.annotation.IdRes;
+import androidx.annotation.StringRes;
 import androidx.preference.PreferenceFragmentCompat;
 
 import com.google.android.material.color.ColorResourcesOverride;
 
+import org.chromium.base.CommandLine;
 import org.chromium.base.ContextUtils;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
@@ -26,6 +34,15 @@ import java.util.Map;
 @NullMarked
 public class DrystoneDark {
     private static final String PREF = "drystone_pitch_black";
+
+    private static final String PREF_LINES = "drystone_black_lines";
+
+    /** Read by web page processes, see the patches of Blink. */
+    private static final String SWITCH = "drystone-black";
+
+    private static boolean hasLines() {
+        return ContextUtils.getAppSharedPreferences().getBoolean(PREF_LINES, true);
+    }
 
     public static boolean isChosen() {
         return ContextUtils.getAppSharedPreferences().getBoolean(PREF, false);
@@ -45,8 +62,18 @@ public class DrystoneDark {
      * @return Whether the context is black.
      */
     public static boolean apply(Context context) {
+        // Web page processes started from now on follow the setting.
+        CommandLine commandLine = CommandLine.getInstance();
+        if (isChosen()) {
+            if (!commandLine.hasSwitch(SWITCH)) commandLine.appendSwitch(SWITCH);
+        } else if (commandLine.hasSwitch(SWITCH)) {
+            commandLine.removeSwitch(SWITCH);
+        }
         if (!isWanted(context)) return false;
         context.getTheme().applyStyle(R.style.ThemeOverlay_Drystone_Black, true);
+        if (hasLines()) {
+            context.getTheme().applyStyle(R.style.ThemeOverlay_Drystone_Black_Lines, true);
+        }
         if (context.getClass().getName().endsWith("SettingsActivity")) {
             context.getTheme().applyStyle(R.style.ThemeOverlay_Drystone_Black_Settings, true);
         }
@@ -68,30 +95,91 @@ public class DrystoneDark {
         colors.put(R.color.gm3_baseline_surface_container_high_dark, 0xFF171717);
         colors.put(R.color.gm3_baseline_surface_container_highest_dark, 0xFF222222);
         colors.put(R.color.gm3_baseline_surface_bright_dark, 0xFF1A1A1A);
+        if (hasLines()) {
+            colors.put(R.color.gm3_baseline_surface_container_dark, Color.BLACK);
+            colors.put(R.color.gm3_baseline_surface_container_high_dark, 0xFF0A0A0A);
+            colors.put(R.color.gm3_baseline_surface_container_highest_dark, 0xFF101010);
+            colors.put(R.color.gm3_baseline_surface_bright_dark, Color.BLACK);
+            colors.put(R.color.drystone_edge, 0xFF333333);
+        }
         override.applyIfPossible(context, colors);
     }
 
-    /** Adds the switch to the theme settings. */
+    /** Adds the switches to the theme settings. */
     public static void addSwitch(PreferenceFragmentCompat fragment) {
+        addSwitch(
+                fragment,
+                PREF,
+                isChosen(),
+                R.string.drystone_pitch_black,
+                R.string.drystone_pitch_black_summary);
+        // Temporary, to compare the two looks.
+        addSwitch(
+                fragment,
+                PREF_LINES,
+                hasLines(),
+                R.string.drystone_black_lines,
+                R.string.drystone_black_lines_summary);
+    }
+
+    private static void addSwitch(
+            PreferenceFragmentCompat fragment,
+            String key,
+            boolean checked,
+            @StringRes int title,
+            @StringRes int summary) {
         ChromeSwitchPreference preference =
                 new ChromeSwitchPreference(fragment.getPreferenceManager().getContext(), null);
-        preference.setKey(PREF);
+        preference.setKey(key);
         preference.setPersistent(false);
-        preference.setTitle(R.string.drystone_pitch_black);
-        preference.setSummary(R.string.drystone_pitch_black_summary);
-        preference.setChecked(isChosen());
+        preference.setTitle(title);
+        preference.setSummary(summary);
+        preference.setChecked(checked);
         preference.setOnPreferenceChangeListener(
                 (changed, value) -> {
-                    boolean on = (boolean) value;
-                    ContextUtils.getAppSharedPreferences().edit().putBoolean(PREF, on).apply();
+                    ContextUtils.getAppSharedPreferences()
+                            .edit()
+                            .putBoolean(key, (boolean) value)
+                            .apply();
                     Activity activity = fragment.getActivity();
                     if (activity != null) {
-                        setSplash(activity, on);
+                        setSplash(activity, isChosen());
+                        updateWidgets(activity);
                         activity.recreate();
                     }
                     return true;
                 });
         fragment.getPreferenceScreen().addPreference(preference);
+    }
+
+    /** Colors a large area of a home screen widget. Android 12 and later. */
+    public static void blackenWidgetSurface(RemoteViews views, @IdRes int id) {
+        tintWidget(views, id, R.color.drystone_widget_bg);
+    }
+
+    /** Colors a text field of a home screen widget. Android 12 and later. */
+    public static void blackenWidgetField(RemoteViews views, @IdRes int id) {
+        tintWidget(views, id, R.color.drystone_widget_field);
+    }
+
+    private static void tintWidget(RemoteViews views, @IdRes int id, @ColorRes int color) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !isChosen()) return;
+        views.setColorStateList(id, "setBackgroundTintList", color);
+    }
+
+    /** Asks all widgets of this app to draw themselves again. */
+    private static void updateWidgets(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (manager == null) return;
+        for (AppWidgetProviderInfo info : manager.getInstalledProviders()) {
+            if (!info.provider.getPackageName().equals(context.getPackageName())) continue;
+            int[] ids = manager.getAppWidgetIds(info.provider);
+            if (ids.length == 0) continue;
+            context.sendBroadcast(
+                    new Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                            .setComponent(info.provider)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids));
+        }
     }
 
     /** The start screen is drawn before the app runs, so Android has to remember the color. */

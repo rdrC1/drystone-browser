@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets while pitch black is on. The home screen picks light or dark. -->
+<resources>
+    <color name="drystone_widget_bg">#000000</color>
+    <color name="drystone_widget_field">#171717</color>
+</resources>

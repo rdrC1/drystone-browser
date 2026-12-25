@@ -1,0 +1,95 @@
+Make darkened and own pages pitch black
+
+With pitch black, darkened websites, error pages and internal pages use true black.
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 9bf9d52..6fbca86 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -3347,4 +3347,5 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
+         switches::kEnableBenchmarking,
+         switches::kEnableDistillabilityService,
++        "drystone-black",
+         switches::kEnableNetBenchmarking,
+         switches::kExtensionAiDataCollection,
+diff --git a/chrome/renderer/chrome_render_frame_observer.cc b/chrome/renderer/chrome_render_frame_observer.cc
+index 286e699..2fbf5e4 100644
+--- a/chrome/renderer/chrome_render_frame_observer.cc
++++ b/chrome/renderer/chrome_render_frame_observer.cc
+@@ -70,4 +70,5 @@
+ #include "third_party/blink/public/platform/web_url_request.h"
+ #include "third_party/blink/public/web/web_console_message.h"
++#include "third_party/blink/public/web/web_css_origin.h"
+ #include "third_party/blink/public/web/web_document.h"
+ #include "third_party/blink/public/web/web_document_loader.h"
+@@ -340,4 +341,21 @@ void ChromeRenderFrameObserver::DidFinishLoad() {
+ 
+ void ChromeRenderFrameObserver::DidCreateNewDocument() {
++  // Drystone: pitch black for the browser's own pages, which includes error and
++  // warning pages. Websites are not touched here.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("drystone-black")) {
++    blink::WebDocument document = render_frame()->GetWebFrame()->GetDocument();
++    const GURL url = document.Url();
++    if (url.SchemeIs("chrome") || url.SchemeIs("chrome-untrusted") ||
++        url.SchemeIs("chrome-error")) {
++      document.InsertStyleSheet(
++          blink::WebString::FromUTF8(
++              "@media (prefers-color-scheme: dark) {"
++              ":root { --google-grey-900: #000; --google-grey-900-rgb: 0, 0, 0;"
++              " --color-sys-base: #000; --color-sys-surface: #000;"
++              " --color-primary-background: #000; }"
++              "html, body { background: #000 !important; } }"),
++          nullptr, blink::WebCssOrigin::kUser);
++    }
++  }
+ #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
+   DCHECK(render_frame());
+diff --git a/third_party/blink/renderer/core/css/style_engine.cc b/third_party/blink/renderer/core/css/style_engine.cc
+index f5b014e..ecb0cfa 100644
+--- a/third_party/blink/renderer/core/css/style_engine.cc
++++ b/third_party/blink/renderer/core/css/style_engine.cc
+@@ -34,4 +34,5 @@
+ 
+ #include "base/auto_reset.h"
++#include "base/command_line.h"
+ #include "base/functional/function_ref.h"
+ #include "base/rand_util.h"
+@@ -4829,4 +4830,10 @@ void StyleEngine::UpdateColorSchemeBackground(bool color_scheme_changed) {
+             ? Color::kWhite
+             : Color(0x12, 0x12, 0x12);
++    // Drystone: pitch black.
++    if (force_dark_mode_enabled_ &&
++        root_color_scheme == mojom::blink::ColorScheme::kDark &&
++        base::CommandLine::ForCurrentProcess()->HasSwitch("drystone-black")) {
++      color_scheme_background_ = Color::kBlack;
++    }
+     if (GetDocument().IsInMainFrame()) {
+       if (root_color_scheme == mojom::blink::ColorScheme::kDark) {
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.cc
+index 5567a4c..ad4e892 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.cc
+@@ -5,7 +5,9 @@
+ #include "third_party/blink/renderer/platform/graphics/dark_mode_color_filter.h"
+ 
++#include <algorithm>
+ #include <array>
+ 
+ #include "base/check.h"
++#include "base/command_line.h"
+ #include "base/notreached.h"
+ #include "cc/paint/color_filter.h"
+@@ -35,5 +37,12 @@ class LABColorFilter : public DarkModeColorFilter {
+     SkV3 rgb = {color.fR, color.fG, color.fB};
+     SkV3 lab = transformer_.SRGBToLAB(rgb);
+-    lab.x = std::min(110.0f - lab.x, 100.0f);
++    // Drystone: with pitch black, the darkest results go down to true black, and
++    // the lightest ones are held below pure white, which glares on black.
++    static const bool black =
++        base::CommandLine::ForCurrentProcess()->HasSwitch("drystone-black");
++    lab.x = std::min(110.0f - lab.x, black ? 90.0f : 100.0f);
++    if (black && lab.x < 30.0f) {
++      lab.x = std::max(0.0f, (lab.x - 10.0f) * 1.5f);
++    }
+     rgb = transformer_.LABToSRGB(lab);
+ 

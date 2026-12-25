@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The edge of menus, dialogs and sheets. Replaced while running for pitch black with lines. -->
+<resources>
+    <color name="drystone_edge">#00000000</color>
+</resources>
