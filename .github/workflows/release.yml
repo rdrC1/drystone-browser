@@ -125,6 +125,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          export ADB="$ANDROID_HOME/platform-tools/adb"
           mkdir last
           if gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir last; then
             scripts/start_test.sh signed/Drystone.apk last/Drystone.apk

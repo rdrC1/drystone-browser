@@ -432,9 +432,11 @@ def asks():
     assert not job(INSTALL) and installed() == 1
     shell(f"am start -W -n {PAGE}")
     wait("page", lambda: "1.0.0.2" in screen())
-    shell("screencap -p /sdcard/page.png")
-    adb("pull", "/sdcard/page.png",
-        os.environ.get("SCREENSHOT", str(Apps.folder / "page.png")))
+    # The emulator's graphics driver for Android 17 cannot take pictures.
+    if sdk < 37:
+        shell("screencap -p /sdcard/page.png")
+        adb("pull", "/sdcard/page.png",
+            os.environ.get("SCREENSHOT", str(Apps.folder / "page.png")))
     shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")
     print("ok: asks when it may not install alone", flush=True)
     if sdk < 31:
