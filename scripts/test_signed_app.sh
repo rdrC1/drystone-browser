@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # The last test of a release: update from the release before it, start, and look for updates.
-# Usage: scripts/test_signed_app.sh <signed APK with the final app id>
+# Usage: scripts/test_signed_app.sh <signed APK with the final app id> [release before it]
+# Without the second one, it downloads the last release.
 # Needs a running emulator, and the gh program with access to this repository.
 set -euo pipefail
 
-apk=${1:?usage: scripts/test_signed_app.sh <signed APK with the final app id>}
+apk=${1:?usage: scripts/test_signed_app.sh <signed APK with the final app id> [release before it]}
+before=${2:-}
 scripts=$(cd "$(dirname "$0")" && pwd)
 app=io.github.rdrc1.drystone
 export ADB="$ANDROID_HOME/platform-tools/adb"
 
 last=$(mktemp -d)
 trap 'rm -rf "$last"' EXIT
-if gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir "$last"; then
+if [ -n "$before" ]; then
+  "$scripts/start_test.sh" "$apk" "$before"
+  "$scripts/check_updater.sh" "$app"
+elif gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir "$last"; then
   "$scripts/start_test.sh" "$apk" "$last/Drystone.apk"
   "$scripts/check_updater.sh" "$app"
 elif [ "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq length)" = 0 ]; then
