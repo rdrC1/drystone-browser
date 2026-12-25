@@ -88,7 +88,9 @@ def wait(what, condition, seconds=90):
 
 
 def installed():
-    match = re.search(r"versionCode=(\d+)", shell(f"dumpsys package {APP}"))
+    """Version code of the installed app according to Android, or 0."""
+    match = re.search(rf"^package:{re.escape(APP)} versionCode:(\d+)",
+                      shell(f"pm list packages --show-versioncode {APP}"), re.M)
     return int(match[1]) if match else 0
 
 
@@ -177,7 +179,10 @@ def refused(name, reason):
     job(CHECK)
     time.sleep(5)
     assert not job(DOWNLOAD) and downloads() == count, "tries for ever"
-    assert installed() == before
+    after = installed()
+    if after != before:
+        details = shell(f"dumpsys package {APP}")
+        raise AssertionError(f"version {before} became {after}\n{details}")
     print(f"ok: {name}", flush=True)
 
 
@@ -252,7 +257,7 @@ def main():
 
             fresh(old)
             offer(build("stranger", 9, package="com.example.stranger"), 9)
-            refused("another app", "Installation: [1-7] .*package name")
+            refused("another app", "Installation: [1-7] .*inconsistent with")
             assert "com.example.stranger" not in shell("pm list packages")
 
             fresh(old)
