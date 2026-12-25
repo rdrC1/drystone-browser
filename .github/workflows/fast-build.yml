@@ -4,6 +4,17 @@ name: Build test APK on many machines
 # Sixteen machines each compile a share of the files, then one builds the APK from them.
 on:
   workflow_dispatch:
+  # For release.yml, which signs the APK afterwards.
+  workflow_call:
+    inputs:
+      version:
+        description: The Chromium version to build
+        type: string
+        required: true
+      code:
+        description: Android's version code of the release
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -23,6 +34,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Use the settings of the release
+        if: inputs.version
+        env:
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ inputs.code }}
+        run: scripts/release.py apply "$VERSION" "$CODE"
       - uses: ./.github/actions/setup
       - name: Compile
         run: scripts/compile_share.sh "$WORK" ${{ matrix.share }} ${{ strategy.job-total }} 95
@@ -43,6 +60,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Use the settings of the release
+        if: inputs.version
+        env:
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ inputs.code }}
+        run: scripts/release.py apply "$VERSION" "$CODE"
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -62,3 +85,13 @@ jobs:
           df -h / "$WORK"
           cd "$WORK/src/out/release/apks"
           { echo '```'; ls -l ChromePublic.apk; sha256sum ChromePublic.apk; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the APK may be published
+        if: inputs.version
+        run: scripts/check_codecs.py "$WORK"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.version
+        with:
+          name: unsigned
+          path: ${{ env.WORK }}/src/out/release/apks/ChromePublic.apk
+          compression-level: 0
+          retention-days: 3

@@ -1,0 +1,259 @@
+// Copyright 2026 The Drystone Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+package io.github.rdrc1.drystone.updater;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.format.DateUtils;
+import android.text.format.Formatter;
+import android.util.Log;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import java.io.IOException;
+
+/** Shows the state of the updates, and installs one at once if the user wants that. */
+public final class UpdateActivity extends Activity {
+    private static final String TAG = "DrystoneUpdater";
+
+    /** The open page. Only used on the main thread. */
+    private static UpdateActivity sPage;
+
+    private enum State {
+        IDLE,
+        CHECKING,
+        DOWNLOADING,
+        INSTALLING
+    }
+
+    private Updater mUpdater;
+    private State mState = State.IDLE;
+    private int mProblem;
+    private boolean mVisible;
+    private volatile boolean mStopped;
+
+    private TextView mStatus;
+    private TextView mDetails;
+    private ProgressBar mProgress;
+    private Button mAction;
+    private View mAllow;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        sPage = this;
+        mUpdater = new Updater(this);
+        setTitle(R.string.drystone_updates);
+        setContentView(R.layout.drystone_updates);
+        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
+        View page = findViewById(R.id.drystone_updates_page);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            page.setOnApplyWindowInsetsListener(
+                    (view, insets) -> {
+                        android.graphics.Insets bars =
+                                insets.getInsets(
+                                        WindowInsets.Type.systemBars()
+                                                | WindowInsets.Type.displayCutout());
+                        view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                        return WindowInsets.CONSUMED;
+                    });
+        }
+        mStatus = findViewById(R.id.drystone_updates_status);
+        mDetails = findViewById(R.id.drystone_updates_details);
+        mProgress = findViewById(R.id.drystone_updates_progress);
+        mAction = findViewById(R.id.drystone_updates_action);
+        mAllow = findViewById(R.id.drystone_updates_allow);
+        mAction.setOnClickListener(view -> act());
+        findViewById(R.id.drystone_updates_allow_button)
+                .setOnClickListener(view -> DrystoneUpdater.askAndroid(this));
+        UpdateJob.schedule(this);
+        UpdateNotification.hide(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        mVisible = true;
+        // Back from Android's settings or its question.
+        if (mState == State.INSTALLING) mState = State.IDLE;
+        show();
+    }
+
+    @Override
+    protected void onPause() {
+        mVisible = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        mStopped = true;
+        if (sPage == this) sPage = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public boolean onNavigateUp() {
+        finish();
+        return true;
+    }
+
+    /** Shows Android's question whether to install. Returns false if no page is visible. */
+    static boolean ask(Intent question) {
+        if (sPage == null || !sPage.mVisible || question == null) return false;
+        sPage.startActivity(question);
+        return true;
+    }
+
+    static void installationFailed(int status) {
+        if (sPage == null) return;
+        sPage.mState = State.IDLE;
+        sPage.mProblem =
+                status == PackageInstaller.STATUS_FAILURE_ABORTED
+                        ? 0
+                        : status == PackageInstaller.STATUS_FAILURE_STORAGE
+                                ? R.string.drystone_update_no_space
+                                : R.string.drystone_update_not_installed;
+        sPage.show();
+    }
+
+    private void act() {
+        mProblem = 0;
+        if (mUpdater.pending() == null && mUpdater.newer() != null) mUpdater.forgetFailures();
+        Release release = mUpdater.pending();
+        if (release == null) {
+            work(State.CHECKING, R.string.drystone_update_no_answer, mUpdater::check);
+        } else {
+            work(
+                    State.DOWNLOADING,
+                    R.string.drystone_update_not_downloaded,
+                    () -> {
+                        mUpdater.download(release, () -> mStopped, bytes -> progress(release, bytes));
+                        runOnUiThread(
+                                () ->
+                                        work(
+                                                State.INSTALLING,
+                                                R.string.drystone_update_not_installed,
+                                                () -> mUpdater.install(release)));
+                    });
+        }
+    }
+
+    private interface Work {
+        void run() throws IOException;
+    }
+
+    private void work(State state, int problem, Work work) {
+        if (mStopped) return;
+        mState = state;
+        mProgress.setProgress(0);
+        show();
+        new Thread(
+                        () -> {
+                            boolean failed = false;
+                            try {
+                                work.run();
+                            } catch (IOException | RuntimeException e) {
+                                Log.w(TAG, state + " failed", e);
+                                failed = true;
+                            }
+                            if (failed) {
+                                runOnUiThread(() -> finished(state, problem));
+                            } else if (state == State.CHECKING) {
+                                runOnUiThread(() -> finished(state, 0));
+                            }
+                        },
+                        "DrystoneUpdater")
+                .start();
+    }
+
+    private void finished(State state, int problem) {
+        if (mStopped || mState != state) return;
+        mState = State.IDLE;
+        mProblem = problem;
+        UpdateJob.scheduleNextStep(this, mUpdater);
+        show();
+    }
+
+    private void progress(Release release, long bytes) {
+        int percent = (int) (100 * bytes / release.size);
+        if (percent != mProgress.getProgress()) {
+            runOnUiThread(() -> mProgress.setProgress(percent));
+        }
+    }
+
+    private void show() {
+        Release release = mUpdater.pending();
+        Release newer = mUpdater.newer();
+        mProgress.setVisibility(mState == State.IDLE ? View.INVISIBLE : View.VISIBLE);
+        mProgress.setIndeterminate(mState != State.DOWNLOADING);
+        mAction.setEnabled(mState == State.IDLE);
+        mAction.setText(
+                release != null
+                        ? R.string.drystone_update_install
+                        : newer != null
+                                ? R.string.drystone_update_try_again
+                                : R.string.drystone_update_check);
+        switch (mState) {
+            case CHECKING:
+                mStatus.setText(R.string.drystone_update_checking);
+                break;
+            case DOWNLOADING:
+                mStatus.setText(R.string.drystone_update_downloading);
+                break;
+            case INSTALLING:
+                mStatus.setText(R.string.drystone_update_installing);
+                break;
+            case IDLE:
+                if (mProblem != 0) {
+                    mStatus.setText(mProblem);
+                } else if (release != null) {
+                    mStatus.setText(getString(R.string.drystone_update_found, release.versionName));
+                } else if (newer != null) {
+                    mStatus.setText(getString(R.string.drystone_update_gave_up, newer.versionName));
+                } else if (mUpdater.lastChecked() != 0) {
+                    mStatus.setText(R.string.drystone_update_newest);
+                } else {
+                    mStatus.setText(R.string.drystone_update_never_checked);
+                }
+                break;
+        }
+
+        StringBuilder details =
+                new StringBuilder(
+                        getString(
+                                R.string.drystone_update_installed_version,
+                                mUpdater.installed().versionName));
+        if (release != null && !mUpdater.isDownloaded(release)) {
+            details.append('\n')
+                    .append(
+                            getString(
+                                    R.string.drystone_update_size,
+                                    Formatter.formatShortFileSize(this, release.size)));
+        }
+        if (mUpdater.lastChecked() != 0) {
+            details.append('\n')
+                    .append(
+                            getString(
+                                    R.string.drystone_update_last_check,
+                                    DateUtils.formatDateTime(
+                                            this,
+                                            mUpdater.lastChecked(),
+                                            DateUtils.FORMAT_SHOW_DATE
+                                                    | DateUtils.FORMAT_SHOW_TIME)));
+        }
+        mDetails.setText(details);
+        mAllow.setVisibility(
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !UpdateJob.installsAlone(this)
+                        ? View.VISIBLE
+                        : View.GONE);
+    }
+}
