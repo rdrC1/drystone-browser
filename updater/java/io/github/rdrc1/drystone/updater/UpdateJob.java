@@ -36,12 +36,14 @@ public final class UpdateJob extends JobService {
     /** Chromium has a new version at least every two weeks. */
     private static final long OUTDATED_AFTER_MS = TimeUnit.DAYS.toMillis(35);
 
-    private volatile boolean mStopped;
+    private volatile boolean mDownloadStopped;
 
     /** Starts the regular checks. Does nothing if they are already planned. */
     static void schedule(Context context) {
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        if (Updater.releasesUrl(context) == null || scheduler.getPendingJob(CHECK) != null) return;
+        if (Updater.releasesUrl(context) == null) return;
+        JobInfo planned = scheduler.getPendingJob(CHECK);
+        if (planned != null && planned.getIntervalMillis() == CHECK_EVERY_MS) return;
         scheduler.schedule(
                 job(context, CHECK)
                         .setPeriodic(CHECK_EVERY_MS)
@@ -80,7 +82,7 @@ public final class UpdateJob extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters parameters) {
-        mStopped = false;
+        if (parameters.getJobId() == DOWNLOAD) mDownloadStopped = false;
         new Thread(
                         () -> {
                             boolean again = false;
@@ -101,8 +103,9 @@ public final class UpdateJob extends JobService {
 
     @Override
     public boolean onStopJob(JobParameters parameters) {
-        mStopped = true;
-        return parameters.getJobId() == DOWNLOAD;
+        if (parameters.getJobId() != DOWNLOAD) return false;
+        mDownloadStopped = true;
+        return true;
     }
 
     private void run(int id) throws IOException {
@@ -120,7 +123,7 @@ public final class UpdateJob extends JobService {
             case DOWNLOAD:
                 Release found = updater.pending();
                 if (found == null) return;
-                updater.download(found, () -> mStopped, bytes -> {});
+                updater.download(found, () -> mDownloadStopped, bytes -> {});
                 if (installsAlone(this)) {
                     scheduleNextStep(this, updater);
                 } else {
