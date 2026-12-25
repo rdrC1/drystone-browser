@@ -1,0 +1,21 @@
+name: Set up the build
+description: Makes room on the disk and downloads Chromium
+
+runs:
+  using: composite
+  steps:
+    - name: Make room on the disk
+      shell: bash
+      run: |
+        # Preinstalled tools that this build does not use.
+        sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/local/lib/android \
+          /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache
+        df -h /
+        sudo apt-get update
+        sudo apt-get install -y btrfs-progs ccache
+        scripts/compressed_disk.sh "$HOME/drystone.img" /mnt/drystone-work 36
+        echo "WORK=/mnt/drystone-work" >> "$GITHUB_ENV"
+
+    - name: Download Chromium
+      shell: bash
+      run: scripts/prepare.sh "$WORK"

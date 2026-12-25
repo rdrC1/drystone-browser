@@ -1,0 +1,64 @@
+name: Build test APK on many machines
+
+# Started by hand only, for real releases. Needs a public repository.
+# Sixteen machines each compile a share of the files, then one builds the APK from them.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-build
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Compile
+        run: scripts/compile_share.sh "$WORK" ${{ matrix.share }} ${{ strategy.job-total }} 240
+      - name: Pack
+        run: tar -cf "$WORK/share-${{ matrix.share }}.tar" -C "$WORK" ccache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: share-${{ matrix.share }}
+          path: ${{ env.WORK }}/share-${{ matrix.share }}.tar
+          compression-level: 0
+          retention-days: 1
+
+  finish:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: share-*
+          merge-multiple: true
+          path: ${{ env.WORK }}/shares
+      - name: Unpack
+        run: |
+          for share in "$WORK"/shares/*.tar; do
+            tar -xf "$share" -C "$WORK"
+            rm "$share"
+          done
+      - name: Build the APK
+        run: scripts/finish.sh "$WORK"
+      - name: Show the APK
+        run: |
+          df -h / "$WORK"
+          cd "$WORK/src/out/release/apks"
+          { echo '```'; ls -l ChromePublic.apk; sha256sum ChromePublic.apk; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
