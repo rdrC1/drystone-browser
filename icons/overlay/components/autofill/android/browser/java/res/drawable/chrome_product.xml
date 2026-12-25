@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drystone icon, written by make_icons.js. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M5,2L10,2L10,8L5,8Z" />
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M5,9L10,9L10,15L5,15Z" />
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M5,16L10,16L10,22L5,22Z" />
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M11,2A10,10 0 0 1 19.4,6.57L15.06,9.08A5,5 0 0 0 11,7Z" />
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M19.9,7.44A10,10 0 0 1 19.9,16.56L15.56,14.05A5,5 0 0 0 15.56,9.95Z" />
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M19.4,17.43A10,10 0 0 1 11,22L11,17A5,5 0 0 0 15.06,14.92Z" />
+</vector>
