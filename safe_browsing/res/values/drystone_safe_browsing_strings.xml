@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Drystone Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+<resources>
+    <string name="drystone_safe_browsing_missing">No warnings about dangerous sites</string>
+    <string name="drystone_safe_browsing_missing_explanation">Chrome asks Google about dangerous sites. Drystone doesn\'t, so it can\'t warn you about them yet. Check the address before you enter a password or install a file.</string>
+</resources>

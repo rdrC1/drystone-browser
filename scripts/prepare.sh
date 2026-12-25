@@ -65,10 +65,11 @@ for arch in amd64 i386; do
   build/linux/sysroot_scripts/install-sysroot.py --arch="$arch"
 done
 
-# Our own code, which one of the patches connects to the browser.
+# Our own code, which some of the patches connect to the browser.
 rm -rf drystone
-mkdir -p drystone/updater
+mkdir -p drystone/updater drystone/safe_browsing
 cp -r "$repo"/updater/{BUILD.gn,java,res} drystone/updater
+cp -r "$repo"/safe_browsing/{BUILD.gn,res} drystone/safe_browsing
 
 for patch in "$repo"/patches/*.patch; do
   echo "Applying $(basename "$patch")"
