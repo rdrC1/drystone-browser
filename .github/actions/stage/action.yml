@@ -17,8 +17,8 @@ runs:
           /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache
         df -h /
         command -v mkfs.btrfs || { sudo apt-get update && sudo apt-get install -y btrfs-progs; }
-        scripts/compressed_disk.sh "$HOME/fairlead.img" /mnt/fairlead-work 36
-        echo "WORK=/mnt/fairlead-work" >> "$GITHUB_ENV"
+        scripts/compressed_disk.sh "$HOME/drystone.img" /mnt/drystone-work 36
+        echo "WORK=/mnt/drystone-work" >> "$GITHUB_ENV"
 
     # Unpacked before Chromium is downloaded, so that the archive and the sources are
     # never on the disk together.

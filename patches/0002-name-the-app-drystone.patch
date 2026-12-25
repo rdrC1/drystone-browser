@@ -10,8 +10,8 @@ index cc1f2a30cb..952650c55f 100644
 -    <string name="bookmark_widget_title" translatable="false">Chromium bookmarks</string>
 -    <string name="search_widget_title" translatable="false">Chromium search</string>
 -    <string name="quick_action_search_widget_title" translatable="false">Chromium quick action search</string>
-+    <string name="app_name" translatable="false">Fairlead</string>
-+    <string name="bookmark_widget_title" translatable="false">Fairlead bookmarks</string>
-+    <string name="search_widget_title" translatable="false">Fairlead search</string>
-+    <string name="quick_action_search_widget_title" translatable="false">Fairlead quick action search</string>
++    <string name="app_name" translatable="false">Drystone</string>
++    <string name="bookmark_widget_title" translatable="false">Drystone bookmarks</string>
++    <string name="search_widget_title" translatable="false">Drystone search</string>
++    <string name="quick_action_search_widget_title" translatable="false">Drystone quick action search</string>
  </resources>

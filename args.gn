@@ -24,7 +24,7 @@ disable_fieldtrial_testing_config = true
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 
-# Test builds have an id of their own. The final id, io.github.rdrc1.fairlead, is only for
+# Test builds have an id of their own. The final id, io.github.rdrc1.drystone, is only for
 # the final signing key: these builds are signed with Chromium's test key, which anyone
 # can use, so anyone could make an "update" that a phone accepts.
-chrome_public_manifest_package = "io.github.rdrc1.fairlead.test"
+chrome_public_manifest_package = "io.github.rdrc1.drystone.test"

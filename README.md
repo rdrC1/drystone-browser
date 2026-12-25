@@ -1,4 +1,4 @@
-# Fairlead
+# Drystone
 
 The goal: a Chromium browser for Android without Google's sign-in, usage reports and tracking.
 Passwords and passkeys go to whichever password manager the phone uses.
@@ -25,8 +25,8 @@ The repository holds only our changes, not Chromium itself.
 
 You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free disk.
 
-    scripts/prepare.sh ~/fairlead-work
-    scripts/build.sh ~/fairlead-work
+    scripts/prepare.sh ~/drystone-work
+    scripts/build.sh ~/drystone-work
 
 ## Patches
 
@@ -41,7 +41,7 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
   formats are covered by patents, and the licence for AAC is open. Until that is solved,
   APKs from this repository are for testing only. The build job proves that the app
   builds, but does not publish the APK or any compiled code for these formats.
-- Test builds use the id `io.github.rdrc1.fairlead.test` and Chromium's public test key.
+- Test builds use the id `io.github.rdrc1.drystone.test` and Chromium's public test key.
   They never turn into the real app and do not receive updates.
 
 ## Licence
