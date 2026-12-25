@@ -5,7 +5,7 @@ so the safety check always said "up to date". Now it shows what our own updater 
 in test builds, which do not update themselves.
 
 diff --git a/chrome/browser/safety_hub/android/BUILD.gn b/chrome/browser/safety_hub/android/BUILD.gn
-index 980b954..7b9f0c4 100644
+index b3b4fac..8890911 100644
 --- a/chrome/browser/safety_hub/android/BUILD.gn
 +++ b/chrome/browser/safety_hub/android/BUILD.gn
 @@ -21,6 +21,7 @@ java_cpp_enum("java_enum_srcjar") {
@@ -16,7 +16,7 @@ index 980b954..7b9f0c4 100644
      "java/src/org/chromium/chrome/browser/safety_hub/MagicStackBridge.java",
      "java/src/org/chromium/chrome/browser/safety_hub/MagicStackEntry.java",
      "java/src/org/chromium/chrome/browser/safety_hub/PermissionsData.java",
-@@ -112,6 +113,7 @@ android_library("java") {
+@@ -111,6 +112,7 @@ android_library("java") {
      "//components/sync/android:sync_java",
      "//components/user_prefs/android:java",
      "//content/public/android:content_java",
@@ -125,7 +125,7 @@ index 0000000..9c66674
 +    public void destroy() {}
 +}
 diff --git a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
-index 7a58710..beec1b5 100644
+index 71a5463..bf1b452 100644
 --- a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
 +++ b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
 @@ -17,6 +17,8 @@ import android.view.MenuItem;
@@ -137,17 +137,20 @@ index 7a58710..beec1b5 100644
  import org.chromium.base.CallbackController;
  import org.chromium.base.supplier.MonotonicObservableSupplier;
  import org.chromium.base.supplier.ObservableSuppliers;
-@@ -96,9 +98,6 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
-         SafetyHubFetchService safetyHubFetchService =
-                 SafetyHubFetchServiceFactory.getForProfile(getProfile());
-         assert mDelegate != null;
+@@ -89,12 +91,6 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
+     }
+ 
+     private void setUpModuleMediators() {
+-        SafetyHubFetchService safetyHubFetchService =
+-                SafetyHubFetchServiceFactory.getForProfile(getProfile());
+-        assert mDelegate != null;
 -        SafetyHubModuleMediator updateCheckModuleMediator =
 -                new SafetyHubUpdateCheckModuleMediator(
 -                        findPreference(PREF_UPDATE), this, mDelegate, safetyHubFetchService);
          SafetyHubModuleMediator permissionsRevocationModuleMediator =
                  new SafetyHubPermissionsRevocationModuleMediator(
                          findPreference(PREF_UNUSED_PERMISSIONS),
-@@ -111,10 +110,17 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
+@@ -107,10 +103,17 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
          mModuleMediators =
                  new ArrayList<>(
                          Arrays.asList(
@@ -163,6 +166,6 @@ index 7a58710..beec1b5 100644
 +            updates.setVisible(false);
 +        }
 +
-         SafetyHubAccountPasswordsDataSource accountPasswordsDataSource =
-                 new SafetyHubAccountPasswordsDataSource(
-                         mDelegate,
+         // No password check: it needs a Google account, and passwords are in the phone's
+         // password manager.
+ 
