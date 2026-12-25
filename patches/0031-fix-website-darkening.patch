@@ -1,0 +1,161 @@
+Fix faults of website darkening
+
+Dark text on light grey turned white on light grey, dark logos on transparency
+vanished, pages asking for "only light" stayed bright, and a page without style yet could
+paint white.
+
+diff --git a/third_party/blink/renderer/core/css/style_engine.cc b/third_party/blink/renderer/core/css/style_engine.cc
+index 24c3564..f5b014e 100644
+--- a/third_party/blink/renderer/core/css/style_engine.cc
++++ b/third_party/blink/renderer/core/css/style_engine.cc
+@@ -4809,6 +4809,9 @@ void StyleEngine::UpdateColorSchemeBackground(bool color_scheme_changed) {
+     // scheme. See spec:
+     // https://drafts.csswg.org/css-color-adjust/#color-scheme-effect
++    // Drystone: with forced darkening, a page is dark before it has any style,
++    // so that loading does not flash white.
+     mojom::blink::ColorScheme root_color_scheme =
+-        mojom::blink::ColorScheme::kLight;
++        force_dark_mode_enabled_ ? mojom::blink::ColorScheme::kDark
++                                 : mojom::blink::ColorScheme::kLight;
+     if (auto* root_element = GetDocument().documentElement()) {
+       if (const ComputedStyle* style = root_element->GetComputedStyle()) {
+diff --git a/third_party/blink/renderer/core/style/computed_style.cc b/third_party/blink/renderer/core/style/computed_style.cc
+index f6f08ef..fbf1edd 100644
+--- a/third_party/blink/renderer/core/style/computed_style.cc
++++ b/third_party/blink/renderer/core/style/computed_style.cc
+@@ -3438,5 +3438,9 @@ void ComputedStyleBuilder::SetUsedColorScheme(
+   bool has_light =
+       flags & static_cast<ColorSchemeFlags>(ColorSchemeFlag::kLight);
+-  bool has_only = flags & static_cast<ColorSchemeFlags>(ColorSchemeFlag::kOnly);
++  // Drystone: a page that asks for "only light" is darkened too when the user
++  // chose to darken websites. There is a switch for each site.
++  bool has_only =
++      !force_dark &&
++      (flags & static_cast<ColorSchemeFlags>(ColorSchemeFlag::kOnly));
+   // The 'only' keyword forbids the UA from overriding the color scheme chosen
+   // by the element, which includes forced darkening.
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.cc b/third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.cc
+index 3473c32..3640cf7 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.cc
+@@ -5,4 +5,6 @@
+ #include "third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.h"
+ 
++#include <algorithm>
++
+ #include "base/check_op.h"
+ #include "third_party/blink/renderer/platform/graphics/dark_mode_settings.h"
+@@ -58,5 +60,12 @@ class InvertHighBrightnessColorsClassifier : public DarkModeColorClassifier {
+ 
+   DarkModeResult ShouldInvertColor(SkColor color) override {
+-    if (CalculateColorBrightness(color) > brightness_threshold_)
++    int brightness = CalculateColorBrightness(color);
++    if (brightness > brightness_threshold_)
++      return DarkModeResult::kApplyFilter;
++    // Drystone: dark text is made light below brightness 150, so a light grey
++    // background (150 to 205) must be darkened too. Colored ones are left.
++    int r = SkColorGetR(color), g = SkColorGetG(color), b = SkColorGetB(color);
++    int chroma = std::max({r, g, b}) - std::min({r, g, b});
++    if (brightness > 150 && chroma < 40)
+       return DarkModeResult::kApplyFilter;
+     return DarkModeResult::kDoNotApplyFilter;
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
+index 8a21901..8e2e8e9 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
+@@ -5,4 +5,5 @@
+ #include "third_party/blink/renderer/platform/graphics/dark_mode_filter.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <optional>
+@@ -86,4 +87,29 @@ sk_sp<cc::ColorFilter> GetDarkModeFilterForImageOnMainThread(
+ }
+ 
++// Drystone: true for logos and line drawings that are almost all dark grey or
++// black on a transparent background. Photos do not pass this.
++bool IsDarkOnTransparent(const SkPixmap& pixmap, const SkIRect& src) {
++  if (!pixmap.addr() || src.isEmpty() || !pixmap.bounds().contains(src))
++    return false;
++  constexpr int kSteps = 64;
++  int samples = 0, opaque = 0, dark = 0;
++  for (int i = 0; i < kSteps; ++i) {
++    for (int j = 0; j < kSteps; ++j) {
++      SkColor c = pixmap.getColor(src.x() + i * src.width() / kSteps,
++                                  src.y() + j * src.height() / kSteps);
++      ++samples;
++      if (SkColorGetA(c) < 128)
++        continue;
++      ++opaque;
++      int r = SkColorGetR(c), g = SkColorGetG(c), b = SkColorGetB(c);
++      int chroma = std::max({r, g, b}) - std::min({r, g, b});
++      if ((r * 299 + g * 587 + b * 114) / 1000 < 80 && chroma < 40)
++        ++dark;
++    }
++  }
++  return opaque > 0 && (samples - opaque) * 5 >= samples &&
++         dark * 10 >= opaque * 9;
++}
++
+ }  // namespace
+ 
+@@ -207,4 +233,10 @@ void DarkModeFilter::ApplyFilterToImage(Image* image,
+   }
+ 
++  // Drystone: an image without transparency cannot be a drawing on a transparent
++  // background, and is not decoded just to find that out.
++  if (only_dark_on_transparent_ && image->IsOpaque()) {
++    return;
++  }
++
+   // Raster-side dark mode path - Just set the dark mode on flags and dark
+   // mode will be applied at compositor side during rasterization.
+@@ -231,5 +263,7 @@ bool DarkModeFilter::ShouldApplyFilterToImage(ImageType type) const {
+   // or showing separator. Consider these images irrespective of size of the
+   // rect being drawn to. Classifying them will not be too costly.
+-  return type == ImageType::kIcon || type == ImageType::kSeparator;
++  // Drystone: larger images are looked at too, see SetOnlyDarkOnTransparent().
++  return type == ImageType::kIcon || type == ImageType::kSeparator ||
++         type == ImageType::kPhoto;
+ }
+ 
+@@ -239,4 +273,8 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
+   DCHECK(immutable_.image_filter);
+ 
++  if (only_dark_on_transparent_) {
++    return IsDarkOnTransparent(pixmap, src) ? immutable_.image_filter : nullptr;
++  }
++
+   return (immutable_.image_classifier->Classify(pixmap, src) ==
+           DarkModeResult::kApplyFilter)
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.h b/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
+index 2fe651d..07d9ca0 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
+@@ -61,4 +61,8 @@ class PLATFORM_EXPORT DarkModeFilter {
+   bool ShouldApplyFilterToImage(ImageType type) const;
+ 
++  // Drystone: for larger images, only dark drawings on a transparent background
++  // are changed, as they would vanish on a dark page. Set before each image.
++  void SetOnlyDarkOnTransparent(bool only) { only_dark_on_transparent_ = only; }
++
+   // Returns dark mode color filter based on the classification done on
+   // |pixmap|. The image cannot be classified if pixmap is empty or |src| is
+@@ -95,4 +99,6 @@ class PLATFORM_EXPORT DarkModeFilter {
+   sk_sp<cc::ColorFilter> GetImageFilter() const;
+ 
++  bool only_dark_on_transparent_ = false;
++
+   // This is read-only data and is thread-safe.
+   const ImmutableData immutable_;
+diff --git a/third_party/blink/renderer/platform/graphics/graphics_context.cc b/third_party/blink/renderer/platform/graphics/graphics_context.cc
+index bb3a797..eff39a8 100644
+--- a/third_party/blink/renderer/platform/graphics/graphics_context.cc
++++ b/third_party/blink/renderer/platform/graphics/graphics_context.cc
+@@ -256,4 +256,6 @@ DarkModeFilter* GraphicsContext::GetDarkModeFilterForImage(
+   if (!dark_mode_filter->ShouldApplyFilterToImage(auto_dark_mode.image_type))
+     return nullptr;
++  dark_mode_filter->SetOnlyDarkOnTransparent(auto_dark_mode.image_type ==
++                                             DarkModeFilter::ImageType::kPhoto);
+   return dark_mode_filter;
+ }

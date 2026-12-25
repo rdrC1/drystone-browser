@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drystone_pitch_black">Koromfekete</string>
+    <string name="drystone_pitch_black_summary">Teljesen fekete háttér, ha a böngésző sötét</string>
+    <string name="drystone_darken_websites">Világos webhelyek sötétítése (kísérleti)</string>
+</resources>
