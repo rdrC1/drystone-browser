@@ -67,7 +67,10 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    Chrome, yet the safety check said that it was on. Drystone says that it does not warn about
    dangerous sites, and has no switch for it. It also no longer tells Google the address of a
    suspicious page, or of a page where you type a password saved for another site.
-10. **Update itself.** Connects `updater/` to the browser (patch 0020).
+10. **Put the address bar at the bottom.** It is easier to reach there. The start page, the tab
+   overview, typing an address and searching in a page still have it at the top, as in Chrome.
+   The settings and a long press on the bar move it.
+11. **Update itself.** Connects `updater/` to the browser (patch 0020).
 
 ## Updates
 
