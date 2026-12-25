@@ -8,6 +8,9 @@
 # Settings: PACKAGE, START_TIMEOUT (seconds, default 1500), SETTLE (seconds, default 60),
 #   EXTRA_FLAGS (more browser switches, for example --log-net-log=...).
 # Writes a screenshot to <apk>.start.png.
+# It installs the exact file you pass in and prints its SHA-256. On x86 it then changes a few
+# instructions in the emulator's INSTALLED copy only (see below) and prints each one. The hang
+# patch touches only those two places; any other hang or crash still fails the test.
 #
 # About the emulator: an x86-64 emulator runs this APK through Google's arm64 translator,
 # with hardware acceleration (/dev/kvm) too. The translator crashes on Chromium's
@@ -95,6 +98,8 @@ PY
   ) || fail "could not locate the instruction to patch"
 fi
 
+echo "start_test: testing $apk, SHA-256 $(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$apk")"
+
 dev "am force-stop $pkg" >/dev/null || true
 $ADB uninstall "$pkg" >/dev/null 2>&1 || true
 if [ -n "$old" ]; then
@@ -105,12 +110,16 @@ $ADB install -r -g "$apk" >/dev/null || fail "APK did not install (over the olde
 if [ -n "$patch_at" ]; then
   installed=$(dev "pm path $pkg" | sed -n 's/^package://p' | head -n 1)
   [ -n "$installed" ] || fail "installed APK not found"
+  echo "start_test: NOTE: changing the installed copy in the emulator only, to work around translator faults:"
   echo "$patch_at" | while read -r at hex; do
     bytes=$(python3 -I -c 'import sys; print("".join("\\%03o" % b for b in bytes.fromhex(sys.argv[1])))' "$hex")
     dev "printf '$bytes' | dd of='$installed' bs=1 seek=$at conv=notrunc 2>/dev/null"
     got=$(dev "dd if='$installed' bs=1 skip=$at count=4 2>/dev/null | od -An -tx1" | tr -d ' \n')
     [ "$got" = "$hex" ] || fail "patching the installed copy did not work"
+    echo "start_test: NOTE:   byte $at of base.apk is now $hex"
   done || exit 1
+else
+  echo "start_test: NOTE: no patch applied, the installed copy is the file as it is"
 fi
 
 # Test switches for a slow or software-rendered emulator. Userdebug images read this file.
