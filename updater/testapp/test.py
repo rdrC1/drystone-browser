@@ -369,7 +369,9 @@ def main():
         # Without permission: nothing happens until the user says yes to Android's question.
         fresh(old, allowed=False)
         offer(new, 2)
-        find_and_download(lambda: "drystone_updater" in shell("dumpsys notification"))
+        # The list may still have notifications from the tests before, so look at the text.
+        find_and_download(lambda: downloads() and "Tap to install version 1.0.0.2"
+                          in shell("dumpsys notification --noredact"))
         assert not job(INSTALL) and installed() == 1
         shell(f"am start -W -n {PAGE}")
         wait("page", lambda: "1.0.0.2" in screen())
