@@ -1,0 +1,38 @@
+diff --git a/tools/grit/grit/node/message.py b/tools/grit/grit/node/message.py
+index 74413e10aa..7050ed61b2 100644
+--- a/tools/grit/grit/node/message.py
++++ b/tools/grit/grit/node/message.py
+@@ -18,6 +18,19 @@ from grit import util
+ _ELLIPSIS_PATTERN = re.compile(r'(?<!\.)\.\.\.(?=$|\s)')
+ _ELLIPSIS_SYMBOL = '\u2026'  # Ellipsis
+ 
++# Drystone: finds the names Chrome and Chromium in the texts of the app, also with
++# an ending of another language, but not other products such as ChromeOS.
++_BROWSER_NAME_PATTERN = re.compile(
++  r'(?<![A-Z0-9_/.])(?:Google Chrome for Testing|(?:Google )?Chrom(?:e|ium)'
++  r'(?![A-Z0-9_]|book|box|cast|://| (?:OS|Web Store|Authors)\b))'
++)
++# Czech and other languages also decline the name: "v Chromu".
++_DECLINED_NAME_PATTERN = re.compile(
++  r'(?<![A-Z0-9_/.])Chromi?(?=(?:u|a|em|om|ie|ov\w*)\b)'
++)
++# Messages that credit the Chromium project.
++_KEEP_NAMES = ('IDS_VERSION_UI_LICENSE', 'IDS_ABOUT_VERSION_CO')
++
+ # Finds whitespace at the start and end of a string which can be multiline.
+ _WHITESPACE = re.compile(
+   r'(?P<start>\s*)(?P<body>.+?)(?P<end>\s*)\Z', re.DOTALL | re.MULTILINE
+@@ -291,7 +304,12 @@ class MessageNode(base.ContentNode):
+       msg = _ELLIPSIS_PATTERN.sub(_ELLIPSIS_SYMBOL, msg)
+     # Always remove all byte order marks (\uFEFF) https://crbug.com/1033305
+     msg = msg.replace('\ufeff', '')
+-    return msg.replace('[GRITLANGCODE]', lang)
++    msg = msg.replace('[GRITLANGCODE]', lang)
++    # The texts that credit the Chromium project keep its name.
++    if any(name.startswith(_KEEP_NAMES) for name in self.GetTextualIds()):
++      return msg
++    msg = _BROWSER_NAME_PATTERN.sub('Drystone', msg)
++    return _DECLINED_NAME_PATTERN.sub('Dryston', msg)
+ 
+   def NameOrOffset(self):
+     key = 'name' if 'name' in self.attrs else 'offset'

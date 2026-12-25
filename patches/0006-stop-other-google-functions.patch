@@ -1,0 +1,324 @@
+diff --git a/chrome/android/java/res/xml/legal_information_preferences.xml b/chrome/android/java/res/xml/legal_information_preferences.xml
+index 32067c19d4..8998689617 100644
+--- a/chrome/android/java/res/xml/legal_information_preferences.xml
++++ b/chrome/android/java/res/xml/legal_information_preferences.xml
+@@ -13,15 +13,3 @@ found in the LICENSE file.
+         android:title="@string/open_source_license_title"
+         app:url="@string/open_source_license_url" />
+-    <org.chromium.chrome.browser.about_settings.HyperlinkPreference
+-        android:key="google_terms_of_service"
+-        android:title="@string/google_terms_of_service_title"
+-        app:url="@string/google_terms_of_service_url" />
+-    <org.chromium.chrome.browser.about_settings.HyperlinkPreference
+-        android:key="chrome_additional_terms_of_service"
+-        android:title="@string/chrome_additional_terms_of_service_title"
+-        app:url="@string/chrome_additional_terms_of_service_url" />
+-    <org.chromium.chrome.browser.about_settings.HyperlinkPreference
+-        android:key="privacy_policy"
+-        android:title="@string/privacy_policy_title"
+-        app:url="@string/google_privacy_policy_url" />
+ </PreferenceScreen>
+diff --git a/chrome/android/java/res/xml/main_preferences.xml b/chrome/android/java/res/xml/main_preferences.xml
+index 17f7871f0f..d4aca0a10d 100644
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -12,18 +12,7 @@ found in the LICENSE file.
+         android:key="settings_promo_card"
+         android:order="0" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+-        android:key="account_and_google_services_section"
+-        android:order="1"
+-        android:title="@string/prefs_section_account_and_google_services"/>
+     <org.chromium.chrome.browser.sync.settings.SignInPreference
+         android:key="sign_in"
+         android:order="2"/>
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="google_services"
+-        android:order="4"
+-        android:layout="@layout/account_management_account_row"
+-        android:title="@string/prefs_google_services"
+-        android:icon="@drawable/ic_google_services_48dp_with_bg"
+-        android:fragment="org.chromium.chrome.browser.sync.settings.GoogleServicesSettings"/>
+ 
+     <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+diff --git a/chrome/android/java/res/xml/privacy_preferences.xml b/chrome/android/java/res/xml/privacy_preferences.xml
+index 5c4464c45d..fa41ca7dbe 100644
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -38,4 +38,9 @@ found in the LICENSE file.
+         android:summary="@string/preload_pages_summary"
+         android:fragment="org.chromium.chrome.browser.prefetch.settings.PreloadPagesSettingsFragment" />
++    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
++        android:key="search_suggestions"
++        android:title="@string/improve_search_suggestions_title"
++        android:summary="@string/improve_search_suggestions_summary"
++        android:persistent="false" />
+     <org.chromium.chrome.browser.incognito.reauth.IncognitoReauthSettingSwitchPreference
+         android:key="incognito_lock"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+index 512f512a82..5553028953 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -98,4 +98,5 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+     private static final String PREF_SYNC_AND_SERVICES_LINK = "sync_and_services_link";
+     private static final String PREF_PRIVACY_GUIDE = "privacy_guide";
++    private static final String PREF_SEARCH_SUGGESTIONS = "search_suggestions";
+     private static final String PREF_INCOGNITO_LOCK = "incognito_lock";
+     private static final String PREF_JAVASCRIPT_OPTIMIZER = "javascript_optimizer";
+@@ -199,4 +200,6 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+                 (ChromeSwitchPreference) findPreference(PREF_PASSWORD_LEAK_DETECTION);
+         passwordLeakTogglePref.setOnPreferenceChangeListener(this);
++        // The check needs a Google key, which this build does not have.
++        passwordLeakTogglePref.setVisible(false);
+ 
+         ChromeSwitchPreference canMakePaymentPref =
+@@ -248,4 +251,10 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         Preference syncAndServicesLink = findPreference(PREF_SYNC_AND_SERVICES_LINK);
+         syncAndServicesLink.setSummary(buildFooterString());
++        // The link leads to the page about Google services, which Drystone does not have.
++        syncAndServicesLink.setVisible(false);
++
++        ChromeSwitchPreference searchSuggestionsPref =
++                (ChromeSwitchPreference) findPreference(PREF_SEARCH_SUGGESTIONS);
++        searchSuggestionsPref.setOnPreferenceChangeListener(this);
+ 
+         Preference thirdPartyCookies = findPreference(PREF_THIRD_PARTY_COOKIES);
+@@ -366,4 +375,6 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+             UserPrefs.get(getProfile())
+                     .setBoolean(Pref.PASSWORD_LEAK_DETECTION_ENABLED, (boolean) newValue);
++        } else if (PREF_SEARCH_SUGGESTIONS.equals(key)) {
++            UserPrefs.get(getProfile()).setBoolean(Pref.SEARCH_SUGGEST_ENABLED, (boolean) newValue);
+         }
+         return true;
+@@ -388,4 +399,11 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         }
+ 
++        ChromeSwitchPreference searchSuggestionsPref =
++                (ChromeSwitchPreference) findPreference(PREF_SEARCH_SUGGESTIONS);
++        if (searchSuggestionsPref != null) {
++            searchSuggestionsPref.setChecked(
++                    UserPrefs.get(getProfile()).getBoolean(Pref.SEARCH_SUGGEST_ENABLED));
++        }
++
+         ChromeSwitchPreference canMakePaymentPref =
+                 (ChromeSwitchPreference) findPreference(PREF_CAN_MAKE_PAYMENT);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+index 9f7e202b43..df26c0c6cc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -457,6 +457,4 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         signInPreference.initialize(
+                 getProfile(), profileDataCache, accountManagerFacade, signinCoordinatorSupplier);
+-        ChromeBasePreference googleServicePreference = findPreference(PREF_GOOGLE_SERVICES);
+-        googleServicePreference.setViewId(R.id.account_management_google_services_row);
+ 
+         cachePreferences();
+@@ -733,7 +731,5 @@ public class MainSettings extends ChromeBaseSettingsFragment
+ 
+     private static boolean shouldShowSignInPref(Profile profile) {
+-        SigninManager signinManager = IdentityServicesProvider.get().getSigninManager(profile);
+-        assumeNonNull(signinManager);
+-        return signinManager.isSigninSupported(/* requireUpdatedPlayServices= */ false);
++        return false;
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SearchIndexProviderRegistry.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SearchIndexProviderRegistry.java
+index bd7b054332..611a8e9670 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SearchIndexProviderRegistry.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SearchIndexProviderRegistry.java
+@@ -48,5 +48,4 @@ import org.chromium.chrome.browser.settings.startup.OnStartupSettingsFragment;
+ import org.chromium.chrome.browser.ssl.HttpsFirstModeSettingsFragment;
+ import org.chromium.chrome.browser.sync.settings.AccountManagementFragment;
+-import org.chromium.chrome.browser.sync.settings.GoogleServicesSettings;
+ import org.chromium.chrome.browser.sync.settings.ManageSyncSettings;
+ import org.chromium.chrome.browser.sync.settings.PersonalizeGoogleServicesSettings;
+@@ -131,5 +130,4 @@ public final class SearchIndexProviderRegistry {
+                     ClearBrowsingDataFragment.SEARCH_INDEX_DATA_PROVIDER,
+                     FinancialAccountsManagementFragment.SEARCH_INDEX_DATA_PROVIDER,
+-                    GoogleServicesSettings.SEARCH_INDEX_DATA_PROVIDER,
+                     HttpsFirstModeSettingsFragment.SEARCH_INDEX_DATA_PROVIDER,
+                     LanguageSettings.SEARCH_INDEX_DATA_PROVIDER,
+diff --git a/chrome/browser/component_updater/registration.cc b/chrome/browser/component_updater/registration.cc
+index 78a34df1df..1fa05f2651 100644
+--- a/chrome/browser/component_updater/registration.cc
++++ b/chrome/browser/component_updater/registration.cc
+@@ -16,8 +16,6 @@
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/buildflags.h"
+-#include "chrome/browser/component_updater/ai_embeddings_component_installer.h"
+ #include "chrome/browser/component_updater/captcha_provider_component_installer.h"
+ #include "chrome/browser/component_updater/chrome_origin_trials_component_installer.h"
+-#include "chrome/browser/component_updater/commerce_heuristics_component_installer.h"
+ #include "chrome/browser/component_updater/crl_set_component_installer.h"
+ #include "chrome/browser/component_updater/crowd_deny_component_installer.h"
+@@ -37,7 +35,4 @@
+ #include "components/autofill/core/common/autofill_payments_features.h"
+ #include "components/component_updater/component_updater_service.h"
+-#include "components/component_updater/installer_policies/actor_safety_lists_component_installer.h"
+-#include "components/component_updater/installer_policies/on_device_head_suggest_component_installer.h"
+-#include "components/component_updater/installer_policies/optimization_hints_component_installer.h"
+ #include "components/component_updater/installer_policies/safety_tips_component_installer.h"
+ #include "components/on_device_translation/buildflags/buildflags.h"
+@@ -155,10 +150,6 @@ void RegisterComponentsForUpdate() {
+ 
+   RegisterSubresourceFilterComponent(cus);
+-  RegisterOnDeviceHeadSuggestComponent(
+-      cus, g_browser_process->GetApplicationLocale());
+-  RegisterOptimizationHintsComponent(cus);
+   RegisterTrustTokenKeyCommitmentsComponentIfTrustTokensEnabled(cus);
+   RegisterPrivateVerificationTokensComponentIfEnabled(cus);
+-  RegisterActorSafetyListsComponent(cus, base::OnceClosure());
+   RegisterSSLErrorAssistantComponent(cus);
+ 
+@@ -202,6 +193,4 @@ void RegisterComponentsForUpdate() {
+ #endif  // !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
+ 
+-  RegisterCommerceHeuristicsComponent(cus);
+-
+ #if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+   // TODO(crbug.com/364795294): Support other platforms.
+@@ -217,8 +206,8 @@ void RegisterComponentsForUpdate() {
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
+-    BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID)
++    BUILDFLAG(IS_CHROMEOS)
+   RegisterAmountExtractionHeuristicRegexesComponent(cus);
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) ||
+-        // BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID)
++        // BUILDFLAG(IS_CHROMEOS)
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+@@ -236,6 +225,4 @@ void RegisterComponentsForUpdate() {
+   base::FilePath path;
+   if (base::PathService::Get(chrome::DIR_USER_DATA, &path)) {
+-    ManageAIEmbeddingsComponentRegistration(cus,
+-                                            g_browser_process->local_state());
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+     ManageComponentExtensionRegistrations(cus);
+diff --git a/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/educational_tip/HomeTipsModulesProvider.java b/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/educational_tip/HomeTipsModulesProvider.java
+index 725b03442b..cddb6a4d02 100644
+--- a/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/educational_tip/HomeTipsModulesProvider.java
++++ b/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/educational_tip/HomeTipsModulesProvider.java
+@@ -65,4 +65,6 @@ public class HomeTipsModulesProvider {
+     static Collection<Integer> getModuleTypesToRegister(
+             boolean isSetupListActive, boolean showTwoCell) {
++        // Drystone shows no cards that promote its functions.
++        if (!isSetupListActive) return Set.of();
+         if (isSetupListActive) {
+             // Register both Setup List and standard Educational Tip modules. This allows the UI to
+diff --git a/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/setup_list/SetupListManager.java b/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/setup_list/SetupListManager.java
+index c2a8a3ea58..e3ce3b831f 100644
+--- a/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/setup_list/SetupListManager.java
++++ b/chrome/browser/educational_tip/java/src/org/chromium/chrome/browser/setup_list/SetupListManager.java
+@@ -274,5 +274,6 @@ public class SetupListManager
+ 
+     private static boolean isSetupListAllowed() {
+-        return !isFirstRunTriggered();
++        // Drystone shows no cards that promote signing in and other functions.
++        return false;
+     }
+ 
+diff --git a/chrome/browser/optimization_guide/model_execution/optimization_guide_global_state.cc b/chrome/browser/optimization_guide/model_execution/optimization_guide_global_state.cc
+index 2beef84bf1..9339547907 100644
+--- a/chrome/browser/optimization_guide/model_execution/optimization_guide_global_state.cc
++++ b/chrome/browser/optimization_guide/model_execution/optimization_guide_global_state.cc
+@@ -197,4 +197,10 @@ void RegisterPredictionModelComponent(
+     proto::OptimizationTarget target,
+     base::WeakPtr<PredictionModelComponentUpdateListener> listener) {
++  // Drystone only loads the models that recognize phishing pages.
++  if (target != proto::OPTIMIZATION_TARGET_CLIENT_SIDE_PHISHING &&
++      target != proto::OPTIMIZATION_TARGET_CLIENT_SIDE_PHISHING_IMAGE_EMBEDDER) {
++    return;
++  }
++
+   auto* cus = g_browser_process->component_updater();
+   if (!cus) {
+diff --git a/chrome/common/chrome_features.cc b/chrome/common/chrome_features.cc
+index cae451ce50..0978664d39 100644
+--- a/chrome/common/chrome_features.cc
++++ b/chrome/common/chrome_features.cc
+@@ -540,6 +540,5 @@ BASE_FEATURE(kGlicMessageFirstFre, base::FEATURE_DISABLED_BY_DEFAULT);
+ // Chrome versions.
+ BASE_FEATURE(kGlic,
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS) || \
+-    BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #else
+diff --git a/components/network_time/network_time_tracker.cc b/components/network_time/network_time_tracker.cc
+index f3db3a0334..b5565af85a 100644
+--- a/components/network_time/network_time_tracker.cc
++++ b/components/network_time/network_time_tracker.cc
+@@ -72,5 +72,5 @@ namespace network_time {
+ // Network time queries are enabled on Android and all desktop platforms except
+ // Chrome OS, which uses tlsdated to set the system time.
+-#if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_ANDROID)
+ BASE_FEATURE(kNetworkTimeServiceQuerying, base::FEATURE_DISABLED_BY_DEFAULT);
+ #else
+diff --git a/components/password_manager/core/browser/password_manager.cc b/components/password_manager/core/browser/password_manager.cc
+index 30290f0ade..b3f60fbffb 100644
+--- a/components/password_manager/core/browser/password_manager.cc
++++ b/components/password_manager/core/browser/password_manager.cc
+@@ -584,5 +584,5 @@ void PasswordManager::RegisterProfilePrefs(
+                              PrefRegistry::NO_REGISTRATION_FLAGS);
+   registry->RegisterBooleanPref(
+-      prefs::kPasswordLeakDetectionEnabled, true,
++      prefs::kPasswordLeakDetectionEnabled, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterBooleanPref(
+diff --git a/components/search_engines/android/java/src/org/chromium/components/search_engines/TemplateUrlService.java b/components/search_engines/android/java/src/org/chromium/components/search_engines/TemplateUrlService.java
+index d39cfae08a..4bdbfe6494 100644
+--- a/components/search_engines/android/java/src/org/chromium/components/search_engines/TemplateUrlService.java
++++ b/components/search_engines/android/java/src/org/chromium/components/search_engines/TemplateUrlService.java
+@@ -211,6 +211,6 @@ public class TemplateUrlService {
+      */
+     public boolean doesDefaultSearchEngineHaveLogo() {
+-        return TemplateUrlServiceJni.get()
+-                .doesDefaultSearchEngineHaveLogo(mNativeTemplateUrlServiceAndroid);
++        // Drystone does not load logos from search engines.
++        return false;
+     }
+ 
+@@ -690,6 +690,4 @@ public class TemplateUrlService {
+         boolean isSearchByImageAvailable(long nativeTemplateUrlServiceAndroid);
+ 
+-        boolean doesDefaultSearchEngineHaveLogo(long nativeTemplateUrlServiceAndroid);
+-
+         boolean isDefaultSearchEngineGoogle(long nativeTemplateUrlServiceAndroid);
+ 
+diff --git a/components/signin/internal/identity_manager/gaia_cookie_manager_service.cc b/components/signin/internal/identity_manager/gaia_cookie_manager_service.cc
+index 92b4854771..e4b1eed5cd 100644
+--- a/components/signin/internal/identity_manager/gaia_cookie_manager_service.cc
++++ b/components/signin/internal/identity_manager/gaia_cookie_manager_service.cc
+@@ -901,5 +901,7 @@ void GaiaCookieManagerService::OnGaiaCookiesForListAccounts(
+   DCHECK(requests_.front().request_type() ==
+          GaiaCookieRequestType::LIST_ACCOUNTS);
+-  if (!cookies.empty() || ignore_missing_gaia_cookies_for_testing_) {
++  // Drystone never signs in to Google, so it does not ask for the accounts even
++  // when a website left Google cookies.
++  if (ignore_missing_gaia_cookies_for_testing_) {
+     StartFetchingListAccounts();
+     return;
+diff --git a/components/signin/public/base/signin_switches.cc b/components/signin/public/base/signin_switches.cc
+index 8344674a91..10ca44d01c 100644
+--- a/components/signin/public/base/signin_switches.cc
++++ b/components/signin/public/base/signin_switches.cc
+@@ -975,5 +975,5 @@ BASE_FEATURE(kSkipCheckForAccountManagementOnSignin,
+ 
+ BASE_FEATURE(kSkipListAccountsWithoutGaiaCookies,
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kSkipRefreshTokenCheckInIdentityManager,
+diff --git a/media/base/media_switches.cc b/media/base/media_switches.cc
+index 3a2ad4dfa5..f4b28e42f3 100644
+--- a/media/base/media_switches.cc
++++ b/media/base/media_switches.cc
+@@ -1351,5 +1351,5 @@ BASE_FEATURE(kMediaDrmPreprovisioning, base::FEATURE_ENABLED_BY_DEFAULT);
+ // Note: Has no effect if kMediaDrmPreprovisioning feature is disabled.
+ BASE_FEATURE(kMediaDrmPreprovisioningAtStartup,
+-             base::FEATURE_ENABLED_BY_DEFAULT);
++             base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // This feature allows for some MediaDrm functions to be executed in a separate
