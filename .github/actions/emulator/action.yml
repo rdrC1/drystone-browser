@@ -20,8 +20,11 @@ runs:
         # avdmanager and the emulator look in different places by default.
         export ANDROID_AVD_HOME="$HOME/.android/avd"
         mkdir -p "$ANDROID_AVD_HOME"
-        yes | sdkmanager --install "$IMAGE" emulator platform-tools "platforms;android-37.0" \
+        # "yes" always ends with an error here, which must not count.
+        set +o pipefail
+        yes 2> /dev/null | sdkmanager --install "$IMAGE" emulator platform-tools "platforms;android-37.0" \
           "build-tools;37.0.0" > /dev/null
+        set -o pipefail
         echo no | avdmanager create avd -n test -k "$IMAGE" -d pixel_6
         nohup emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
           -gpu swiftshader_indirect -memory 4096 -partition-size 6000 > emulator.log 2>&1 &
