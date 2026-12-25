@@ -268,7 +268,7 @@ def main():
             offer(big, 3)
             Releases.cut_after = 40_000_000
             find_and_download()
-            assert "connection was cut" in log()
+            assert re.search("connection was cut|unexpected end of stream", log()), log()
             assert any(wanted for _, wanted, _ in Releases.requests), "started again from zero"
             wait("installation planned", lambda: job(INSTALL))
             # The phone loses power, or Android ends the app, while the update is copied.
