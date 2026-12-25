@@ -3,7 +3,8 @@ Send no page data to Google
 The autofill service got a fingerprint of every form that a page contains, and the kinds of the
 fields after it was sent. The phone recognises the fields without it. "Make searches and browsing
 better" sends visited addresses. It has no switch any more and stays off. Extended preloading loads
-pages through Google's servers. That choice is gone too.
+pages through Google's servers. That choice is gone too. Standard preloading did so on Google's own
+sites; it has no address for these servers any more, and its texts no longer mention them.
 
 diff --git a/chrome/browser/policy/configuration_policy_handler_list_factory.cc b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
 index 341d7a449f..acc927f688 100644
@@ -24,15 +25,61 @@ index 341d7a449f..acc927f688 100644
    handlers->AddHandler(
        std::make_unique<
 diff --git a/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml b/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml
-index 18e7bfb81b..bb080bad25 100644
+index 18e7bfb81b..9931e605d0 100644
 --- a/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml
 +++ b/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml
+@@ -25,5 +25,5 @@ found in the LICENSE file.
+         android:layout_height="wrap_content"
+         app:primaryText="@string/preload_pages_standard_preloading_title"
+-        app:descriptionText="@string/preload_pages_standard_preloading_summary" />
++        app:descriptionText="@string/preload_pages_standard_preloading_bullet_one" />
+ 
+     <org.chromium.components.browser_ui.widget.RadioButtonWithDescriptionAndAuxButton
 @@ -31,4 +31,5 @@ found in the LICENSE file.
          android:layout_width="match_parent"
          android:layout_height="wrap_content"
 +        android:visibility="gone"
          app:primaryText="@string/preload_pages_extended_preloading_title"
          app:descriptionText="@string/preload_pages_extended_preloading_summary" />
+diff --git a/chrome/browser/prefetch/android/java/res/xml/standard_preloading_preferences.xml b/chrome/browser/prefetch/android/java/res/xml/standard_preloading_preferences.xml
+index 73c838eb79..8eafeb1a74 100644
+--- a/chrome/browser/prefetch/android/java/res/xml/standard_preloading_preferences.xml
++++ b/chrome/browser/prefetch/android/java/res/xml/standard_preloading_preferences.xml
+@@ -22,11 +22,3 @@ found in the LICENSE file.
+         android:summary="@string/preload_pages_standard_preloading_bullet_two"
+         app:allowDividerBelow="false" />
+-    <org.chromium.components.browser_ui.settings.TextMessagePreference
+-        android:key="bullet_three"
+-        android:summary="@string/preload_pages_standard_preloading_bullet_three"
+-        app:allowDividerBelow="false" />
+-    <org.chromium.components.browser_ui.settings.TextMessagePreference
+-        android:key="bullet_four"
+-        android:summary="@string/preload_pages_standard_preloading_bullet_four"
+-        app:allowDividerBelow="false" />
+ </PreferenceScreen>
+diff --git a/chrome/browser/preloading/prefetch/prefetch_service/chrome_prefetch_service_delegate.cc b/chrome/browser/preloading/prefetch/prefetch_service/chrome_prefetch_service_delegate.cc
+index e2e06ca2de..0af7ddd702 100644
+--- a/chrome/browser/preloading/prefetch/prefetch_service/chrome_prefetch_service_delegate.cc
++++ b/chrome/browser/preloading/prefetch/prefetch_service/chrome_prefetch_service_delegate.cc
+@@ -41,5 +41,5 @@ std::string ChromePrefetchServiceDelegate::GetAcceptLanguageHeader() {
+ 
+ GURL ChromePrefetchServiceDelegate::GetDefaultPrefetchProxyHost() {
+-  return GURL("https://tunnel.googlezip.net/");
++  return GURL();
+ }
+ 
+@@ -49,9 +49,9 @@ std::string ChromePrefetchServiceDelegate::GetAPIKey() {
+ 
+ GURL ChromePrefetchServiceDelegate::GetDefaultDNSCanaryCheckURL() {
+-  return GURL("http://dns-tunnel-check.googlezip.net/connect");
++  return GURL();
+ }
+ 
+ GURL ChromePrefetchServiceDelegate::GetDefaultTLSCanaryCheckURL() {
+-  return GURL("http://tls-tunnel-check.googlezip.net/connect");
++  return GURL();
+ }
+ 
 diff --git a/chrome/browser/preloading/preloading_prefs.cc b/chrome/browser/preloading/preloading_prefs.cc
 index e798a3b3e5..84d1a42098 100644
 --- a/chrome/browser/preloading/preloading_prefs.cc
