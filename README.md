@@ -38,6 +38,11 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    Android, but it is off by default and refuses when the manager is Google's. This
    turns it on for every manager. Google Password Manager also has to approve the
    browser before it answers passkey requests.
+2. **Name the app Drystone.**
+3. **Leave out headset code.** Chromium's APK always contains about 20 MB of libraries for
+   Android headsets. AR on phones stays. The app is not meant to run on a headset.
+4. **Leave out rare menu languages.** The menus come in 51 languages instead of 81, and in
+   English for all others. Web pages are not affected.
 
 ## Not settled yet
 

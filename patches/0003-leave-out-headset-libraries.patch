@@ -1,0 +1,32 @@
+diff --git a/chrome/android/modules/xr/xr_module.gni b/chrome/android/modules/xr/xr_module.gni
+index 392db811ca..15e09a9cb0 100644
+--- a/chrome/android/modules/xr/xr_module.gni
++++ b/chrome/android/modules/xr/xr_module.gni
+@@ -11,23 +11,16 @@ if (target_cpu == "x64") {
+   _xr_jni_abi = "arm64-v8a"
+ }
+ 
++# Drystone: only AR on phones (ARCore) stays. The libraries for Android
++# headsets, about 20 MB, are left out.
+ xr_module_desc = {
+   name = "xr"
+   android_manifest =
+       "//chrome/android/modules/xr/internal/java/AndroidManifest.xml"
+-  java_deps = [
+-    "//chrome/android/modules/xr:java",
+-    "//third_party/android_deps:com_google_ar_impress_java",
+-    "//third_party/android_sdk:android_xr_extensions_java",
+-    "//third_party/androidx:androidx_xr_arcore_arcore_openxr_java",
+-    "//third_party/androidx:androidx_xr_runtime_runtime_openxr_java",
+-    "//third_party/arcore-android-sdk-client:com_google_ar_core_java",
+-  ]
++  java_deps =
++      [ "//third_party/arcore-android-sdk-client:com_google_ar_core_java" ]
+   uses_split = "chrome"
+   loadable_modules_64_bit = [
+-    "$root_out_dir/obj/third_party/androidx/androidx_xr_arcore_arcore_openxr_java/jni/$_xr_jni_abi/libandroidx.xr.arcore.openxr.so",
+-    "$root_out_dir/obj/third_party/androidx/androidx_xr_runtime_runtime_openxr_java/jni/$_xr_jni_abi/libandroidx.xr.runtime.openxr.so",
+-    "$root_out_dir/obj/third_party/android_deps/com_google_ar_impress_java/jni/$_xr_jni_abi/libimpress_api_jni.so",
+     "$root_out_dir/obj/third_party/arcore-android-sdk-client/com_google_ar_core_java/jni/$_xr_jni_abi/libarcore_sdk_jni.so",
+     "$root_out_dir/obj/third_party/arcore-android-sdk-client/com_google_ar_core_java/jni/$_xr_jni_abi/libarcore_sdk_c.so",
+   ]
