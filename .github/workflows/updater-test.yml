@@ -63,6 +63,8 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/test_release.py
+      # As in a rehearsal of a release: everything has to work without the preinstalled tools.
+      - uses: ./.github/actions/make-room
       # Before the emulator, which would install them too.
       - run: scripts/install_build_tools.sh
       - uses: ./.github/actions/emulator

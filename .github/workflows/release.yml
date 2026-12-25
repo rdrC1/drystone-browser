@@ -58,6 +58,7 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.version }}
       code: ${{ needs.plan.outputs.code }}
+      upload: true
 
   # The only job that sees the key. It runs nothing but our own scripts and Android's tools.
   sign:
@@ -125,19 +126,7 @@ jobs:
       - name: Update from the last release and start
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          export ADB="$ANDROID_HOME/platform-tools/adb"
-          mkdir last
-          if gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir last; then
-            scripts/start_test.sh signed/Drystone.apk last/Drystone.apk
-            scripts/check_updater.sh io.github.rdrc1.drystone
-          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq length)" = 0 ]; then
-            scripts/start_test.sh signed/Drystone.apk
-            scripts/check_updater.sh io.github.rdrc1.drystone none
-          else
-            echo "Cannot download the last release." >&2
-            exit 1
-          fi
+        run: scripts/test_signed_app.sh signed/Drystone.apk
 
   publish:
     needs: [plan, sign, test]
