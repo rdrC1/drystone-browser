@@ -15,4 +15,5 @@ status=0
 autoninja -C out/release chrome_public_apk || status=$?
 ccache --show-stats
 [ "$status" = 0 ] || exit "$status"
+"$scripts/check_codecs.py" "$work"
 ls -l out/release/apks/ChromePublic.apk

@@ -18,13 +18,18 @@ minutes=${4:?$usage}
 cd "$work/src"
 
 # Every share has four parts. Neighbours in the sorted list cost about the same, so dealing
-# them out in turn makes all parts equally big. Anyone can download the shares of a public
-# repository, so they must not contain compiled H.264 or AAC code: scripts/finish.sh
-# compiles that.
+# them out in turn makes all parts equally big.
 siso query inputs -C out/release chrome_public_apk > out/release/inputs.txt
-grep '\.o$' out/release/inputs.txt |
-  grep -vE '(^|/)obj/third_party/(ffmpeg|openh264)/' | sort > out/release/objects.txt
+grep '\.o$' out/release/inputs.txt | sort > out/release/objects.txt
 echo "$(wc -l < out/release/objects.txt) files in $shares shares"
+# Anyone can download the shares of a public repository, so they must not contain the
+# codecs that scripts/check_codecs.py looks for in the finished app.
+if grep -E \
+  '/third_party/openh264/|/ffmpeg_internal/(autorename_libavcodec_\w*)?(h264[^5]|aacdec|aacps|aacsbr)' \
+  out/release/objects.txt; then
+  echo "These settings compile H.264 or AAC codecs into the app." >&2
+  exit 1
+fi
 
 # Compiles one part. Returns 1 once the time is up.
 compile() {
@@ -60,8 +65,3 @@ compile_all() {
 
 compile_all
 ccache --show-stats
-if find out/release -path '*/obj/third_party/ffmpeg/*.o' -o \
-  -path '*/obj/third_party/openh264/*.o' | grep .; then
-  echo "This share contains compiled H.264 or AAC code, so it must not be saved." >&2
-  exit 1
-fi
