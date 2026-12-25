@@ -183,9 +183,11 @@ def refused(name, reason):
 
 def main():
     global sdk
-    adb("root")
-    time.sleep(3)
-    adb("wait-for-device")
+    def rooted():
+        adb("root", check=False)
+        adb("wait-for-device")
+        return shell("id -u", check=False).strip() == "0"
+    wait("adb as root", rooted)
     sdk = int(shell("getprop ro.build.version.sdk"))
     print(f"Android with API level {sdk}", flush=True)
     server = http.server.ThreadingHTTPServer(("", 8099), Server)
