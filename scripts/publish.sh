@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Publishes a signed and tested release. Runs on GitHub, in the checkout the release is built from.
 # Usage: scripts/publish.sh <Chromium version> <tag> <folder with the files>
+# The files must have been checked before.
 set -euo pipefail
 
 usage="usage: scripts/publish.sh <Chromium version> <tag> <folder with the files>"
@@ -25,14 +26,14 @@ fi
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 echo "$version" > chromium-version.txt
-git add chromium-version.txt
-git diff --cached --quiet || git commit -m "Move to Chromium $version"
+grep -qxF "$tag" releases.txt || echo "$tag" >> releases.txt
+git add chromium-version.txt releases.txt
+git commit -m "Release $tag"
 git tag "$tag"
 git push origin "refs/tags/$tag"
 
 # A draft first: the updater never sees a release without its files, and once it is
 # published, GitHub does not let anyone change it.
-(cd "$folder" && sha256sum Drystone.apk Drystone.apk.gz > SHA256SUMS)
 gh release create "$tag" --draft --verify-tag --title "Drystone $tag" \
   --notes "Based on Chromium $version. Installed copies update themselves. For a first installation, download Drystone.apk." \
   "$folder"/{Drystone.apk,Drystone.apk.gz,SHA256SUMS,update.json}

@@ -32,17 +32,22 @@ else gets the file and the password, they can make updates that phones trust.</p
   <p>Password. Write it down on paper, or keep it in your password manager:</p>
   <code class="password" id="password"></code>
   <ol>
-    <li><button id="save">Save the key file</button> and copy it to a USB stick. Keep the
-      password somewhere else.</li>
-    <li>On GitHub, add the secret <code>SIGNING_KEY</code>:
+    <li><button id="save">Save the key file</button> and copy it to two places that are not
+      online, such as two USB sticks. One alone can break. Keep the password somewhere else.</li>
+    <li>On GitHub, open the settings of the repository, then Environments, then
+      <code>release</code>. It must already allow only the branch <code>main</code>. Add the
+      secrets there, under "Environment secrets". Secrets of the whole repository are not safe
+      enough: every branch can read them.</li>
+    <li>Add the secret <code>SIGNING_KEY</code>:
       <button id="copy-key">Copy its value</button></li>
     <li>Add the secret <code>SIGNING_KEY_PASSWORD</code>:
       <button id="copy-password">Copy its value</button></li>
     <li>Send the certificate to Claude. It is public:
       <button id="copy-certificate">Copy the certificate</button></li>
-    <li>Check your copy on the USB stick below. Then delete the file from the download folder and
-      clear the clipboard:
-      <button id="clear">Clear the clipboard</button></li>
+    <li>Check both copies below. Then delete the file from the download folder and clear the
+      clipboard: <button id="clear">Clear the clipboard</button><br>
+      Windows also keeps a history, which this button does not clear: press Windows+V, then
+      "Clear all".</li>
   </ol>
 </div>
 

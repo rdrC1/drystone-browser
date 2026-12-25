@@ -59,12 +59,14 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
       code: ${{ needs.plan.outputs.code }}
 
-  # The only job that sees the key. It runs nothing but our own script and Android's tools.
+  # The only job that sees the key. It runs nothing but our own scripts and Android's tools.
   sign:
     needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,19 +75,31 @@ jobs:
         with:
           name: unsigned
           path: unsigned
-      - name: Sign
+      - name: Check the APK
         env:
           CODE: ${{ needs.plan.outputs.code }}
+        run: scripts/check_apk.sh unsigned/ChromePublic.apk "$CODE"
+      - name: Sign
+        env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           mkdir signed
-          scripts/sign.sh unsigned/ChromePublic.apk signed/Drystone.apk "$CODE"
-      - name: Describe the release for the updater
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" \
+            scripts/sign.sh unsigned/ChromePublic.apk signed/Drystone.apk
+      - name: Check the signature, and describe the release for the updater
         env:
           TAG: ${{ needs.plan.outputs.tag }}
           CODE: ${{ needs.plan.outputs.code }}
-        run: scripts/release.py describe "$TAG" "$CODE" signed
+        run: |
+          scripts/check_apk.sh signed/Drystone.apk "$CODE" signed
+          scripts/release.py describe "$TAG" "$CODE" signed
+      # Any job of this run could replace the files on their way to the next jobs, but not this.
+      - name: Remember the checksums
+        id: sums
+        run: |
+          cd signed
+          { echo 'sums<<END'; sha256sum -- *; echo END; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed
@@ -101,10 +115,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/signed
         with:
-          name: signed
-          path: signed
+          sums: ${{ needs.sign.outputs.sums }}
       - uses: ./.github/actions/emulator
         with:
           image: system-images;android-31;google_apis;x86_64
@@ -115,8 +128,10 @@ jobs:
           mkdir last
           if gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir last; then
             scripts/start_test.sh signed/Drystone.apk last/Drystone.apk
+            scripts/check_updater.sh io.github.rdrc1.drystone
           elif [ "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq length)" = 0 ]; then
             scripts/start_test.sh signed/Drystone.apk
+            scripts/check_updater.sh io.github.rdrc1.drystone none
           else
             echo "Cannot download the last release." >&2
             exit 1
@@ -132,10 +147,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/signed
         with:
-          name: signed
-          path: signed
+          sums: ${{ needs.sign.outputs.sums }}
+      - name: Check the signature again
+        env:
+          CODE: ${{ needs.plan.outputs.code }}
+        run: scripts/check_apk.sh signed/Drystone.apk "$CODE" signed
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -160,4 +178,4 @@ jobs:
             --description "An automatic release stopped" --color B60205
           gh issue create --repo "$GITHUB_REPOSITORY" --label release-failed \
             --title "Release ${TAG:-(unknown)} failed" \
-            --body "The log shows how far it got. Commit $GITHUB_SHA, [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Each release is tried twice. To allow more attempts, close these issues."
+            --body "The log shows how far it got. Commit $GITHUB_SHA, [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Each release is tried twice, then once a day. To try again sooner, close these issues."

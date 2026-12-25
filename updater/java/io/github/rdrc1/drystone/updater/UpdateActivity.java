@@ -127,6 +127,7 @@ public final class UpdateActivity extends Activity {
 
     private void act() {
         mProblem = 0;
+        if (mUpdater.pending() == null && mUpdater.newer() != null) mUpdater.forgetFailures();
         Release release = mUpdater.pending();
         if (release == null) {
             work(State.CHECKING, R.string.drystone_update_no_answer, mUpdater::check);
@@ -160,7 +161,7 @@ public final class UpdateActivity extends Activity {
                             boolean failed = false;
                             try {
                                 work.run();
-                            } catch (IOException e) {
+                            } catch (IOException | RuntimeException e) {
                                 Log.w(TAG, state + " failed", e);
                                 failed = true;
                             }
@@ -191,13 +192,16 @@ public final class UpdateActivity extends Activity {
 
     private void show() {
         Release release = mUpdater.pending();
+        Release newer = mUpdater.newer();
         mProgress.setVisibility(mState == State.IDLE ? View.INVISIBLE : View.VISIBLE);
         mProgress.setIndeterminate(mState != State.DOWNLOADING);
         mAction.setEnabled(mState == State.IDLE);
         mAction.setText(
-                release == null
-                        ? R.string.drystone_update_check
-                        : R.string.drystone_update_install);
+                release != null
+                        ? R.string.drystone_update_install
+                        : newer != null
+                                ? R.string.drystone_update_try_again
+                                : R.string.drystone_update_check);
         switch (mState) {
             case CHECKING:
                 mStatus.setText(R.string.drystone_update_checking);
@@ -213,6 +217,8 @@ public final class UpdateActivity extends Activity {
                     mStatus.setText(mProblem);
                 } else if (release != null) {
                     mStatus.setText(getString(R.string.drystone_update_found, release.versionName));
+                } else if (newer != null) {
+                    mStatus.setText(getString(R.string.drystone_update_gave_up, newer.versionName));
                 } else if (mUpdater.lastChecked() != 0) {
                     mStatus.setText(R.string.drystone_update_newest);
                 } else {

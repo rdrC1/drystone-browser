@@ -41,8 +41,10 @@ import java.util.zip.ZipException;
  * same key as the installed app and does not have a lower version code. The checksum here only
  * finds broken downloads early.
  *
- * <p>All of this runs in a process of its own and uses nothing from the browser. If a version of
- * the browser crashes at the start, it can still be replaced by a repaired one.
+ * <p>All of this runs in a process of its own and does not use the browser's native code. If a
+ * version of the browser crashes at the start, it can usually still be replaced by a repaired one.
+ * Only Chromium's Application class also runs in this process, so every release is tested for
+ * whether its updater works, see scripts/check_updater.sh.
  *
  * <p>The methods that use the network or the disk must not be called on the main thread.
  */
@@ -57,7 +59,7 @@ final class Updater {
     private static final int MAX_FAILURES = 3;
 
     private static final String PREF_RELEASE = "release";
-    private static final String PREF_FOUND = "found";
+    private static final String PREF_WAITING_SINCE = "waiting_since";
     private static final String PREF_CHECKED = "checked";
     private static final String PREF_FAILURES = "failures";
     private static final String PREF_FAILED_VERSION = "failed_version";
@@ -94,22 +96,32 @@ final class Updater {
         }
     }
 
-    /** The update found by the last check, or null if there is none or it does not install. */
-    Release pending() {
+    /** The release found by the last check if it is newer than the installed one, or null. */
+    Release newer() {
         String json = mPrefs.getString(PREF_RELEASE, null);
         if (json == null) return null;
         try {
             Release release = new Release(json);
-            if (release.versionCode <= installed().getLongVersionCode()) return null;
-            return failures(release) >= MAX_FAILURES ? null : release;
+            return release.versionCode > installed().getLongVersionCode() ? release : null;
         } catch (JSONException e) {
             return null;
         }
     }
 
-    /** When {@link #pending} was found. */
-    long pendingSince() {
-        return mPrefs.getLong(PREF_FOUND, 0);
+    /** Like {@link #newer}, but null if we gave up on that release. */
+    Release pending() {
+        Release release = newer();
+        return release == null || failures(release) >= MAX_FAILURES ? null : release;
+    }
+
+    /** Since when there has been a newer release than the installed one, whichever it was. */
+    long waitingSince() {
+        return mPrefs.getLong(PREF_WAITING_SINCE, 0);
+    }
+
+    /** Tries a release again that we gave up on. */
+    void forgetFailures() {
+        mPrefs.edit().remove(PREF_FAILED_VERSION).remove(PREF_FAILURES).commit();
     }
 
     /** Time of the last check that worked, or 0. */
@@ -127,11 +139,11 @@ final class Updater {
         }
         SharedPreferences.Editor editor = mPrefs.edit();
         editor.putLong(PREF_CHECKED, System.currentTimeMillis());
-        Release known = pending();
-        if (known == null || known.versionCode != release.versionCode) {
-            editor.putLong(PREF_FOUND, System.currentTimeMillis());
-        }
+        // Not for every new release, or frequent releases would keep the reminder away.
+        if (newer() == null) editor.putLong(PREF_WAITING_SINCE, System.currentTimeMillis());
         editor.putString(PREF_RELEASE, release.toString()).commit();
+        // scripts/check_updater.sh waits for this line.
+        Log.i(TAG, "Newest release: " + release.versionCode);
     }
 
     private String fetchManifest() throws IOException {
@@ -221,17 +233,19 @@ final class Updater {
             if (answer == HttpURLConnection.HTTP_OK) {
                 have = 0;
             } else if (answer != HttpURLConnection.HTTP_PARTIAL) {
-                // 416: what we have does not fit the file on GitHub.
-                if (answer == 416) part.delete();
+                // 416: the file on GitHub ends before the announced size.
+                if (answer == 416) throw wrongSize(release, part);
                 throw new IOException("Answer " + answer);
             }
+            long rest = connection.getContentLengthLong();
+            if (rest != -1 && have + rest != release.size) throw wrongSize(release, part);
             try (InputStream in = connection.getInputStream();
                     FileOutputStream out = new FileOutputStream(part, have > 0)) {
                 byte[] buffer = new byte[64 * 1024];
                 for (int n; (n = in.read(buffer)) != -1; ) {
                     if (stop.getAsBoolean()) throw new IOException("Stopped");
                     have += n;
-                    if (have > release.size) throw new IOException("Longer than announced");
+                    if (have > release.size) throw wrongSize(release, part);
                     out.write(buffer, 0, n);
                     progress.accept(have);
                 }
@@ -241,6 +255,12 @@ final class Updater {
         } finally {
             connection.disconnect();
         }
+    }
+
+    private IOException wrongSize(Release release, File part) {
+        part.delete();
+        countFailure(release);
+        return new IOException("The download does not have the announced size");
     }
 
     private static String sha256(File file) throws IOException {

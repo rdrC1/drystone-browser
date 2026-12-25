@@ -20,6 +20,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) {
             UpdateNotification.hide(context);
+            Reminder.write(context, null);
             UpdateJob.schedule(context);
             PendingResult result = goAsync();
             new Thread(

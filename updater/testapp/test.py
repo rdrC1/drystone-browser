@@ -119,13 +119,13 @@ def press(text):
     shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
 
 
-def fresh(apk, allowed=True):
+def fresh(apk, allowed=True, notifications=True):
     """Installs the app anew, as after a download by hand, and closes it again."""
     Releases.files = {}
     adb("uninstall", APP, check=False)
     adb("install", str(apk))
     # Older versions of Android do not know these permissions.
-    for permission in ("POST_NOTIFICATIONS", "ACCESS_LOCAL_NETWORK"):
+    for permission in ["ACCESS_LOCAL_NETWORK"] + ["POST_NOTIFICATIONS"] * notifications:
         shell(f"pm grant {APP} android.permission.{permission}", check=False)
     shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES {'allow' if allowed else 'deny'}")
     adb("logcat", "-c")
@@ -136,6 +136,25 @@ def fresh(apk, allowed=True):
         press("Not now")
     shell("input keyevent HOME")
     time.sleep(3)
+
+
+def later(days):
+    """Moves the clock of the emulator, counted from the real time."""
+    shell("settings put global auto_time 0")
+    shell(f"date @{int(time.time() + days * 86400)}")
+
+
+def start():
+    shell(f"am force-stop {APP}")
+    shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
+    time.sleep(2)
+
+
+def page():
+    """Opens the page with the updates and returns what it says."""
+    shell(f"am start -W -n {PAGE}")
+    time.sleep(2)
+    return screen()
 
 
 def offer(apk, code, **changes):
@@ -234,6 +253,7 @@ def main():
             find_and_download()
             assert job(INSTALL)
             wait("silent update", lambda: installed() == 2)
+            subprocess.run([HERE / "../../scripts/check_updater.sh", APP, "2"], check=True)
             wait("checks go on", lambda: str(CHECK) in shell(f"dumpsys jobscheduler {APP}"))
             wait("files removed", lambda: not shell(
                 f"ls /data/user/0/{APP}/no_backup/updates").strip())
@@ -250,6 +270,9 @@ def main():
             refused_apk = build("forged", 9, key="other")
             offer(refused_apk, 9)
             refused("wrong signature", "Installation: [1-7] .*(signature|UPDATE_INCOMPATIBLE)")
+            text = page()
+            assert "could not be installed" in text and "up to date" not in text, text
+            print("ok: the page says that an update failed", flush=True)
 
             fresh(new)
             offer(old, 9)
@@ -293,6 +316,43 @@ def main():
         find_and_download(lambda: "failed 3 times" in log())
         assert "Installation:" not in log() and installed() == 1
         print("ok: damaged download", flush=True)
+
+        for difference in (-10, 10):
+            fresh(old)
+            offer(new, 2)
+            size = len(Releases.files["Drystone.apk.gz"]) + difference
+            offer(new, 2, size=size)
+            find_and_download(lambda: "failed 3 times" in log())
+            count = downloads()
+            job(CHECK)
+            time.sleep(5)
+            assert downloads() == count and installed() == 1
+        print("ok: file longer or shorter than announced", flush=True)
+
+        # Nobody allowed anything, and new releases come faster than the reminder.
+        fresh(old, allowed=False, notifications=False)
+        offer(new, 2)
+        find_and_download(lambda: "Newest release: 2" in log())
+        later(2)
+        offer(new, 3)
+        find_and_download(lambda: "Newest release: 3" in log())
+        start()
+        assert "Update ready" not in screen()
+        later(4)
+        job(CHECK)
+        wait("reminder in the browser", lambda: start() or "Update ready" in screen())
+        press("Not now")
+        start()
+        assert "Update ready" not in screen(), "reminds every time"
+        later(36)
+        offer(new, 4)
+        job(CHECK)
+        wait("warning in the browser",
+             lambda: start() or "No update for over a month" in screen())
+        press("Show updates")
+        wait("page", lambda: "1.0.0.1" in screen())
+        later(0)
+        print("ok: warns in the browser when updates do not arrive", flush=True)
 
         for name, text in {"nonsense": b"<html>", "path": None, "size": None}.items():
             fresh(old)

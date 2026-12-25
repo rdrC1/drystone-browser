@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - updater/**
+      - scripts/**
+      - tools/signing-key.html
       - .github/actions/emulator/**
       - .github/workflows/updater-test.yml
 
@@ -51,3 +53,39 @@ jobs:
             logcat.txt
           if-no-files-found: ignore
           retention-days: 3
+
+  # The steps of a release, with a key that is thrown away.
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/test_release.py
+      - uses: ./.github/actions/emulator
+        with:
+          image: system-images;android-31;default;x86_64
+      - name: Create a key with the page, and an unsigned release
+        run: |
+          mkdir "$RUNNER_TEMP/key" files
+          node scripts/test_signing_key.mjs "$RUNNER_TEMP/key"
+          cp "$RUNNER_TEMP/key/signing-certificate.pem" .
+          keytool -genkeypair -keystore test.jks -storepass updatertest -alias test -keyalg RSA \
+            -keysize 2048 -dname CN=test -validity 9999
+          updater/testapp/build.sh files/unsigned.apk 819506000 test.jks io.github.rdrc1.drystone
+      - name: Refuse to sign with an old Java
+        run: |
+          export SIGNING_KEY=x SIGNING_KEY_PASSWORD=x
+          ! PATH="$JAVA_HOME_17_X64/bin:$PATH" scripts/sign.sh files/unsigned.apk files/old.apk
+      - name: Sign, check and install
+        run: |
+          scripts/check_apk.sh files/unsigned.apk 819506000
+          SIGNING_KEY=$(cat "$RUNNER_TEMP/key/SIGNING_KEY") \
+            SIGNING_KEY_PASSWORD=$(cat "$RUNNER_TEMP/key/SIGNING_KEY_PASSWORD") \
+            PATH="$JAVA_HOME_21_X64/bin:$PATH" \
+            scripts/sign.sh files/unsigned.apk files/Drystone.apk
+          scripts/check_apk.sh files/Drystone.apk 819506000 signed
+          if scripts/check_apk.sh files/unsigned.apk 819506000 signed; then exit 1; fi
+          scripts/release.py describe 160.0.8195.60 819506000 files
+          "$ANDROID_HOME/platform-tools/adb" install files/Drystone.apk

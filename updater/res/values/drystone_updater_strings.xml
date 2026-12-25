@@ -29,4 +29,9 @@ found in the LICENSE file.
     <string name="drystone_update_ready_text">Tap to install version %1$s.</string>
     <string name="drystone_update_outdated_title">No update for over a month</string>
     <string name="drystone_update_outdated_text">That is unusual and may be unsafe. Tap to check for updates.</string>
+    <string name="drystone_update_ready_dialog">Version %1$s has been waiting for days. Updates close security holes.</string>
+    <string name="drystone_update_outdated_dialog">That is unusual and may be unsafe. Please check for updates.</string>
+    <string name="drystone_update_show">Show updates</string>
+    <string name="drystone_update_try_again">Try again</string>
+    <string name="drystone_update_gave_up">Version %1$s could not be installed</string>
 </resources>

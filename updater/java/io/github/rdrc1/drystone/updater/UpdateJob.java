@@ -88,7 +88,7 @@ public final class UpdateJob extends JobService {
                             boolean again = false;
                             try {
                                 run(parameters.getJobId());
-                            } catch (IOException e) {
+                            } catch (IOException | RuntimeException e) {
                                 Log.w(TAG, "Job " + parameters.getJobId() + " failed", e);
                                 // Android refuses to repeat jobs that wait for an unused phone.
                                 // The next check plans those again.
@@ -157,12 +157,25 @@ public final class UpdateJob extends JobService {
     }
 
     private void remind(Updater updater) {
-        long now = System.currentTimeMillis();
         Release release = updater.pending();
-        if (release != null && now - updater.pendingSince() > REMIND_AFTER_MS) {
-            UpdateNotification.showReady(this, release);
-        } else if (release == null && now - updater.installed().lastUpdateTime > OUTDATED_AFTER_MS) {
+        boolean waiting =
+                release != null
+                        && System.currentTimeMillis() - updater.waitingSince() > REMIND_AFTER_MS;
+        // The browser shows it as well, because notifications may be switched off.
+        Reminder.write(this, waiting ? release.versionName : null);
+        if (isOutdated(this)) {
             UpdateNotification.showOutdated(this);
+        } else if (waiting) {
+            UpdateNotification.showReady(this, release);
         }
+    }
+
+    /**
+     * Whether the last update was too long ago. It does not matter why, or whether a newer release
+     * is known, because someone who controls the releases could announce ones that never install.
+     */
+    static boolean isOutdated(Context context) {
+        long updated = new Updater(context).installed().lastUpdateTime;
+        return System.currentTimeMillis() - updated > OUTDATED_AFTER_MS;
     }
 }

@@ -8,6 +8,7 @@
 """
 
 import argparse
+import datetime
 import gzip
 import hashlib
 import json
@@ -23,6 +24,8 @@ import check_release
 REPO = check_release.REPO
 TEST_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone.test"'
 FINAL_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone"'
+# Every release there ever was, also deleted ones: their version codes are used up.
+HISTORY = REPO / "releases.txt"
 # A change in one of these changes the app.
 SOURCES = ["args.gn", "patches", "scripts/prepare.sh", "updater/BUILD.gn", "updater/java",
            "updater/res"]
@@ -73,15 +76,17 @@ def run(*command):
     return subprocess.run(command, cwd=REPO, check=True, capture_output=True, text=True).stdout
 
 
-def attempt_allowed(tag, commit):
-    """Every release gets two attempts. After that, someone has to look at it."""
+def attempt_allowed(tag, commit, now=None):
+    """Every release gets two attempts at once, and then one a day."""
     issues = json.loads(run("gh", "api", "-X", "GET", "repos/{owner}/{repo}/issues",
                             "-f", "state=open", "-f", "labels=release-failed",
                             "-f", "per_page=100"))
     failures = [issue for issue in issues if issue["title"] == failure_title(tag)
                 and commit in (issue["body"] or "")
                 and issue["user"]["login"] == "github-actions[bot]"]
-    return len(failures) < 2
+    times = sorted(datetime.datetime.fromisoformat(issue["created_at"]) for issue in failures)
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return len(times) < 2 or now - times[-1] > datetime.timedelta(hours=20)
 
 
 def failure_title(tag):
@@ -91,8 +96,8 @@ def failure_title(tag):
 def plan():
     # Published releases only. A draft is left over from an attempt that failed.
     releases = json.loads(run("gh", "api", "repos/{owner}/{repo}/releases?per_page=100"))
-    releases = [r for r in releases if not r["draft"] and parse_tag(r["tag_name"])]
-    tags = [r["tag_name"] for r in releases]
+    tags = {r["tag_name"] for r in releases if not r["draft"]} | set(HISTORY.read_text().split())
+    tags = [tag for tag in tags if parse_tag(tag)]
     changed = False
     if tags:
         last = max(tags, key=lambda tag: version_code(*parse_tag(tag)))
@@ -105,8 +110,7 @@ def plan():
     tag = tag_name(*result)
     commit = run("git", "rev-parse", "HEAD").strip()
     if not attempt_allowed(tag, commit):
-        print(f"{tag} failed twice with these changes. Not trying again until they change or "
-              "the issues are closed.")
+        print(f"{tag} failed twice with these changes. The next attempt is a day after the last.")
         return output(needed="false")
     print(f"Next release: {tag}")
     output(needed="true", version=result[0], tag=tag, code=version_code(*result))
@@ -144,6 +148,9 @@ def describe(tag, code, folder):
             shutil.copyfileobj(source, target, 1 << 20)
     with packed.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
+    with apk.open("rb") as file:
+        apk_digest = hashlib.file_digest(file, "sha256").hexdigest()
+    (folder / "SHA256SUMS").write_text(f"{apk_digest}  {apk.name}\n{digest}  {packed.name}\n")
     (folder / "update.json").write_text(json.dumps({
         "versionCode": code,
         "versionName": tag,
