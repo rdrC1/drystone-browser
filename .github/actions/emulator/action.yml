@@ -26,8 +26,10 @@ runs:
           "build-tools;37.0.0" > /dev/null
         set -o pipefail
         echo no | avdmanager create avd -n test -k "$IMAGE" -d pixel_6
+        # Android 17 crashes in the emulator's graphics driver when it saves pictures of closed
+        # apps, unless this feature is off.
         nohup emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-          -gpu swiftshader_indirect -memory 4096 -partition-size 6000 > emulator.log 2>&1 &
+          -gpu swiftshader_indirect -feature -ReadColorBufferDma -memory 4096 -partition-size 6000 > emulator.log 2>&1 &
         sleep 15
         kill -0 $! || { cat emulator.log; exit 1; }
         timeout 600 adb wait-for-device shell \
