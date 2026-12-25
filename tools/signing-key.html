@@ -13,7 +13,11 @@ body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto
 h1 { font-size: 1.5rem; }
 h2 { font-size: 1.15rem; margin-top: 2.5rem; }
 button, input { font: inherit; padding: .5rem .9rem; margin: .25rem .5rem .25rem 0; }
-input[type=text] { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+input { box-sizing: border-box; max-width: 100%; margin-right: 0; }
+input[type=file] { padding-inline: 0; }
+input[type=text] { width: 100%; padding-inline: .5rem; font: .95rem/1.5 ui-monospace, monospace; }
+ol { padding-left: 1.5rem; }
+li { margin: .75rem 0; }
 code { font: .95rem ui-monospace, monospace; overflow-wrap: anywhere; }
 .password { display: block; padding: .75rem; border: 1px solid; border-radius: 4px; user-select: all; }
 [role=status] { font-weight: 600; min-height: 1.5rem; }
@@ -33,7 +37,8 @@ else gets the file and the password, they can make updates that phones trust.</p
   <code class="password" id="password"></code>
   <ol>
     <li><button id="save">Save the key file</button> and copy it to two places that are not
-      online, such as two USB sticks. One alone can break. Keep the password somewhere else.</li>
+      online, such as two USB sticks. One alone can break. Keep the password somewhere else.
+      Check both copies at the bottom of this page before you go on.</li>
     <li>On GitHub, open the settings of the repository, then Environments, then
       <code>release</code>. It must already allow only the branch <code>main</code>. Add the
       secrets there, under "Environment secrets". Secrets of the whole repository are not safe
@@ -44,7 +49,7 @@ else gets the file and the password, they can make updates that phones trust.</p
       <button id="copy-password">Copy its value</button></li>
     <li>Send the certificate to Claude. It is public:
       <button id="copy-certificate">Copy the certificate</button></li>
-    <li>Check both copies below. Then delete the file from the download folder and clear the
+    <li>Delete the file from the download folder, empty the recycle bin, and clear the
       clipboard: <button id="clear">Clear the clipboard</button><br>
       Windows also keeps a history, which this button does not clear: press Windows+V, then
       "Clear all".</li>
@@ -196,7 +201,10 @@ const fingerprint = async cert => Array.from(new Uint8Array(await crypto.subtle.
 async function openKeyFile(file, password) {
   const encrypted = unpem("ENCRYPTED PRIVATE KEY", file);
   const cert = unpem("CERTIFICATE", file);
-  const key = await crypto.subtle.importKey("pkcs8", await decrypt(encrypted, password), RSA, false, ["sign"]);
+  const decrypted = await decrypt(encrypted, password);
+  // One of 256 wrong passwords gets this far, and the browser's own error has no text.
+  const key = await crypto.subtle.importKey("pkcs8", decrypted, RSA, false, ["sign"])
+    .catch(() => { throw new Error("The password does not fit this file."); });
   const test = crypto.getRandomValues(new Uint8Array(32));
   const signature = await crypto.subtle.sign(RSA, key, test);
   const open = await crypto.subtle.importKey("spki", publicKey(cert), RSA, false, ["verify"]);
@@ -266,7 +274,7 @@ $("check").addEventListener("click", async () => {
     $("result").textContent = `This copy works. Fingerprint: ${(await fingerprint(recovered.cert)).slice(0, 16)}`;
     $("recover").hidden = false;
   } catch (error) {
-    $("result").textContent = error.message;
+    $("result").textContent = error.message || "This file is damaged.";
   }
 });
 

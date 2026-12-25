@@ -15,14 +15,22 @@ globalThis.document = {
 };
 globalThis.addEventListener = () => {};
 
-const keyPage = new Function(`${code}; return { result: () => made, openKeyFile, toBase64, pem };`)();
+const keyPage = new Function(`${code}; return { result: () => made, openKeyFile, encrypt, toBase64, pem };`)();
 await elements.create.click();
 const made = keyPage.result();
 if (!made) throw new Error(elements.state.textContent);
 
-let refused = false;
-await keyPage.openKeyFile(made.file, "WRONG").catch(() => { refused = true; });
-if (!refused) throw new Error("A wrong password was accepted.");
+const mustRefuse = async (what, file, password) => {
+  const error = await keyPage.openKeyFile(file, password).then(() => null, reason => reason);
+  if (error?.message !== "The password does not fit this file.") {
+    throw new Error(`${what}: ${error ? `unclear message "${error.message}"` : "accepted"}`);
+  }
+};
+await mustRefuse("Wrong password", made.file, "WRONG");
+// Some wrong passwords seem to work, but give nonsense instead of a key.
+const nonsense = await keyPage.encrypt(new Uint8Array(100), made.password);
+await mustRefuse("Nonsense", keyPage.pem("ENCRYPTED PRIVATE KEY", nonsense)
+  + keyPage.pem("CERTIFICATE", made.cert), made.password);
 
 writeFileSync(`${folder}/SIGNING_KEY`, keyPage.toBase64(made.encrypted));
 writeFileSync(`${folder}/SIGNING_KEY_PASSWORD`, made.password);
