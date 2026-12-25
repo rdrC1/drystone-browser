@@ -34,7 +34,7 @@ jobs:
         with:
           image: system-images;android-${{ matrix.android }};default;x86_64
       - name: Test
-        run: SCREENSHOT=page.png updater/testapp/test.py
+        run: SCREENSHOTS=. updater/testapp/test.py
       - name: Details
         if: always()
         run: |
@@ -49,7 +49,7 @@ jobs:
         with:
           name: page-${{ matrix.android }}
           path: |
-            page.png
+            page-dark-*.png
             logcat.txt
           if-no-files-found: ignore
           retention-days: 3

@@ -5,8 +5,11 @@
 package io.github.rdrc1.drystone.updater;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.format.DateUtils;
@@ -23,6 +26,9 @@ import java.io.IOException;
 /** Shows the state of the updates, and installs one at once if the user wants that. */
 public final class UpdateActivity extends Activity {
     private static final String TAG = "DrystoneUpdater";
+
+    /** Whether the browser is dark. It has a setting of its own for that. */
+    static final String EXTRA_DARK = "dark";
 
     /** The open page. Only used on the main thread. */
     private static UpdateActivity sPage;
@@ -48,12 +54,24 @@ public final class UpdateActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        boolean dark = getIntent().getBooleanExtra(EXTRA_DARK, isDark(this));
+        setTheme(dark ? R.style.DrystoneUpdatesDark : R.style.DrystoneUpdatesLight);
         super.onCreate(state);
         sPage = this;
         mUpdater = new Updater(this);
         setTitle(R.string.drystone_updates);
         setContentView(R.layout.drystone_updates);
-        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
+        if (getActionBar() != null) {
+            getActionBar().setDisplayHomeAsUpEnabled(true);
+            getActionBar().setElevation(0);
+            getActionBar()
+                    .setBackgroundDrawable(
+                            new ColorDrawable(
+                                    getColor(
+                                            dark
+                                                    ? R.color.drystone_updates_background_dark
+                                                    : R.color.drystone_updates_background_light)));
+        }
         View page = findViewById(R.id.drystone_updates_page);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             page.setOnApplyWindowInsetsListener(
@@ -76,6 +94,11 @@ public final class UpdateActivity extends Activity {
                 .setOnClickListener(view -> DrystoneUpdater.askAndroid(this));
         UpdateJob.schedule(this);
         UpdateNotification.hide(this);
+    }
+
+    static boolean isDark(Context context) {
+        int mode = context.getResources().getConfiguration().uiMode;
+        return (mode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
     @Override
@@ -196,6 +219,7 @@ public final class UpdateActivity extends Activity {
         mProgress.setVisibility(mState == State.IDLE ? View.INVISIBLE : View.VISIBLE);
         mProgress.setIndeterminate(mState != State.DOWNLOADING);
         mAction.setEnabled(mState == State.IDLE);
+        mAction.setAlpha(mState == State.IDLE ? 1 : 0.4f);
         mAction.setText(
                 release != null
                         ? R.string.drystone_update_install

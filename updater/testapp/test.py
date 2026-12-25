@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -480,6 +481,25 @@ def bad_descriptions():
     print("ok: bad descriptions", flush=True)
 
 
+def looks_like_the_browser():
+    """The page is as light or dark as the browser, which can differ from Android."""
+    folder = pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder))
+    for dark in "false", "true":
+        shell(f"am force-stop {APP}")
+        shell(f"am start -W -n {PAGE} --ez dark {dark}")
+        wait("page", lambda: "1.0.0.2" in screen())
+        shell("screencap -p /sdcard/page.png; screencap /sdcard/page.raw")
+        adb("pull", "/sdcard/page.png", str(folder / f"page-dark-{dark}.png"))
+        adb("pull", "/sdcard/page.raw", str(Apps.folder / "page.raw"))
+        raw = (Apps.folder / "page.raw").read_bytes()
+        width, height = struct.unpack("<II", raw[:8])
+        # One pixel of the empty part at the bottom.
+        start = len(raw) - 4 * width * height + 4 * (width * (height * 3 // 4) + width // 2)
+        brightness = sum(raw[start:start + 3]) / 3
+        assert (brightness < 80) if dark == "true" else (brightness > 200), (dark, brightness)
+    print("ok: the page is as light or dark as the browser", flush=True)
+
+
 def asks():
     """Without permission, nothing happens until the user says yes to Android's question."""
     fresh(Apps.old(), allowed=False)
@@ -492,9 +512,7 @@ def asks():
     wait("page", lambda: "1.0.0.2" in screen())
     # The emulator's graphics driver for Android 17 cannot take pictures.
     if sdk < 37:
-        shell("screencap -p /sdcard/page.png")
-        adb("pull", "/sdcard/page.png",
-            os.environ.get("SCREENSHOT", str(Apps.folder / "page.png")))
+        looks_like_the_browser()
     shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")
     print("ok: asks when it may not install alone", flush=True)
     if sdk < 31:

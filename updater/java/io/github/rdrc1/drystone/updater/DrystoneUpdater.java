@@ -45,7 +45,9 @@ public final class DrystoneUpdater {
 
     /** Opens the page with the state of the updates. */
     public static void open(Context context) {
-        context.startActivity(new Intent(context, UpdateActivity.class));
+        context.startActivity(
+                new Intent(context, UpdateActivity.class)
+                        .putExtra(UpdateActivity.EXTRA_DARK, UpdateActivity.isDark(context)));
     }
 
     /**

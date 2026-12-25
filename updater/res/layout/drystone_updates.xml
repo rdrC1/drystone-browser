@@ -13,48 +13,67 @@ found in the LICENSE file.
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="16dp">
 
-        <TextView
-            android:id="@+id/drystone_updates_status"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:accessibilityLiveRegion="polite"
-            android:textAppearance="?android:attr/textAppearanceLarge" />
+            android:background="@drawable/drystone_updates_card"
+            android:orientation="vertical"
+            android:padding="20dp">
 
-        <ProgressBar
-            android:id="@+id/drystone_updates_progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginVertical="8dp" />
+            <TextView
+                android:id="@+id/drystone_updates_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:textAppearance="?android:attr/textAppearanceLarge"
+                android:textColor="?android:attr/textColorPrimary" />
 
-        <TextView
-            android:id="@+id/drystone_updates_details"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:lineSpacingExtra="4dp"
-            android:textAppearance="?android:attr/textAppearanceSmall" />
+            <TextView
+                android:id="@+id/drystone_updates_details"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="4dp"
+                android:textAppearance="?android:attr/textAppearanceSmall"
+                android:textColor="?android:attr/textColorSecondary" />
 
-        <Button
-            android:id="@+id/drystone_updates_action"
-            style="?android:attr/buttonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
+            <ProgressBar
+                android:id="@+id/drystone_updates_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+
+            <Button
+                android:id="@+id/drystone_updates_action"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/drystone_updates_button"
+                android:minHeight="48dp"
+                android:paddingHorizontal="24dp"
+                android:stateListAnimator="@null"
+                android:textAllCaps="false"
+                android:textColor="?android:attr/textColorPrimaryInverse" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/drystone_updates_allow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
-            android:orientation="vertical">
+            android:layout_marginTop="12dp"
+            android:background="@drawable/drystone_updates_card"
+            android:orientation="vertical"
+            android:padding="20dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/drystone_update_allow_title"
-                android:textAppearance="?android:attr/textAppearanceMedium" />
+                android:textAppearance="?android:attr/textAppearanceMedium"
+                android:textColor="?android:attr/textColorPrimary" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -62,15 +81,21 @@ found in the LICENSE file.
                 android:layout_marginTop="8dp"
                 android:lineSpacingExtra="4dp"
                 android:text="@string/drystone_update_allow_text"
-                android:textAppearance="?android:attr/textAppearanceSmall" />
+                android:textAppearance="?android:attr/textAppearanceSmall"
+                android:textColor="?android:attr/textColorSecondary" />
 
             <Button
                 android:id="@+id/drystone_updates_allow_button"
-                style="?android:attr/buttonStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/drystone_update_allow" />
+                android:layout_marginTop="16dp"
+                android:background="@drawable/drystone_updates_button"
+                android:minHeight="48dp"
+                android:paddingHorizontal="24dp"
+                android:stateListAnimator="@null"
+                android:text="@string/drystone_update_allow"
+                android:textAllCaps="false"
+                android:textColor="?android:attr/textColorPrimaryInverse" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

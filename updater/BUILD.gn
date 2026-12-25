@@ -22,8 +22,12 @@ android_library("java") {
 android_resources("java_resources") {
   sources = [
     "res/drawable/drystone_update.xml",
+    "res/drawable/drystone_updates_button.xml",
+    "res/drawable/drystone_updates_card.xml",
     "res/layout/drystone_updates.xml",
     "res/values-hu/drystone_updater_strings.xml",
+    "res/values-v31/drystone_updater_colors.xml",
     "res/values/drystone_updater_strings.xml",
+    "res/values/drystone_updater_styles.xml",
   ]
 }
