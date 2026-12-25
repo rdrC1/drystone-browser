@@ -1,0 +1,108 @@
+Send no page data to Google
+
+The autofill service got a fingerprint of every form that a page contains, and the kinds of the
+fields after it was sent. The phone recognises the fields without it. "Make searches and browsing
+better" sends visited addresses. It has no switch any more and stays off. Extended preloading loads
+pages through Google's servers. That choice is gone too.
+
+diff --git a/chrome/browser/policy/configuration_policy_handler_list_factory.cc b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
+index 341d7a449f..acc927f688 100644
+--- a/chrome/browser/policy/configuration_policy_handler_list_factory.cc
++++ b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
+@@ -2695,13 +2695,4 @@ std::unique_ptr<ConfigurationPolicyHandlerList> BuildHandlerList(
+       std::make_unique<URLBlocklistPolicyHandler>(key::kURLBlocklist));
+ 
+-  handlers->AddHandler(std::make_unique<SimpleDeprecatingPolicyHandler>(
+-      std::make_unique<SimplePolicyHandler>(
+-          key::kUrlKeyedAnonymizedDataCollectionEnabled,
+-          unified_consent::prefs::kUrlKeyedAnonymizedDataCollectionEnabled,
+-          base::Value::Type::BOOLEAN),
+-      std::make_unique<BooleanDisablingPolicyHandler>(
+-          key::kUrlKeyedMetricsAllowed,
+-          unified_consent::prefs::kUrlKeyedAnonymizedDataCollectionEnabled)));
+-
+   handlers->AddHandler(
+       std::make_unique<
+diff --git a/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml b/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml
+index 18e7bfb81b..bb080bad25 100644
+--- a/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml
++++ b/chrome/browser/prefetch/android/java/res/layout/radio_button_group_preload_pages_preference.xml
+@@ -31,4 +31,5 @@ found in the LICENSE file.
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
++        android:visibility="gone"
+         app:primaryText="@string/preload_pages_extended_preloading_title"
+         app:descriptionText="@string/preload_pages_extended_preloading_summary" />
+diff --git a/chrome/browser/preloading/preloading_prefs.cc b/chrome/browser/preloading/preloading_prefs.cc
+index e798a3b3e5..84d1a42098 100644
+--- a/chrome/browser/preloading/preloading_prefs.cc
++++ b/chrome/browser/preloading/preloading_prefs.cc
+@@ -26,6 +26,6 @@ PreloadPagesState GetPreloadPagesState(const PrefService& prefs) {
+           prefs.GetInteger(prefs::kNetworkPredictionOptions));
+   switch (network_prediction_options) {
++    // Extended preloading goes through Google's servers.
+     case NetworkPredictionOptions::kExtended:
+-      return PreloadPagesState::kExtendedPreloading;
+     case NetworkPredictionOptions::kStandard:
+     case NetworkPredictionOptions::kWifiOnlyDeprecated:
+diff --git a/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/NavbarVisibilityDelegate.java b/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/NavbarVisibilityDelegate.java
+index 0256858e0d..a6b5825aac 100644
+--- a/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/NavbarVisibilityDelegate.java
++++ b/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/NavbarVisibilityDelegate.java
+@@ -18,5 +18,5 @@ class NavbarVisibilityDelegate {
+ 
+     NavbarVisibilityDelegate(int totalSteps) {
+-        assert totalSteps >= 3 : "At least the Welcome, MSBB and Done cards are displayed";
++        assert totalSteps >= 2 : "At least the Welcome and Done cards are displayed";
+         mTotalSteps = totalSteps;
+     }
+@@ -37,5 +37,7 @@ class NavbarVisibilityDelegate {
+ 
+     int getFinishButtonVisibility(int currentStepIdx) {
+-        return isSecondToLastCard(currentStepIdx) ? View.VISIBLE : View.GONE;
++        return isCardBetweenFirstAndLast(currentStepIdx) && isSecondToLastCard(currentStepIdx)
++                ? View.VISIBLE
++                : View.GONE;
+     }
+ 
+diff --git a/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/PrivacyGuidePagerAdapter.java b/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/PrivacyGuidePagerAdapter.java
+index 422c88bd32..b94e043b5e 100644
+--- a/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/PrivacyGuidePagerAdapter.java
++++ b/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/PrivacyGuidePagerAdapter.java
+@@ -54,5 +54,4 @@ public class PrivacyGuidePagerAdapter extends FragmentStateAdapter {
+                 Arrays.asList(
+                         PrivacyGuideFragment.FragmentType.WELCOME,
+-                        PrivacyGuideFragment.FragmentType.MSBB,
+                         PrivacyGuideFragment.FragmentType.DONE));
+ 
+diff --git a/components/autofill/core/common/autofill_debug_features.cc b/components/autofill/core/common/autofill_debug_features.cc
+index 6acf5c60ef..c4da98e086 100644
+--- a/components/autofill/core/common/autofill_debug_features.cc
++++ b/components/autofill/core/common/autofill_debug_features.cc
+@@ -141,5 +141,5 @@ BASE_FEATURE_PARAM(std::string,
+ // "upload" resources.
+ // i.e., https://other.autofill.server:port/tbproxy/af/
+-BASE_FEATURE(kAutofillServerCommunication, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kAutofillServerCommunication, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // When set to a non-zero value, the value is attached as an experiment ID to
+diff --git a/components/unified_consent/unified_consent_service.cc b/components/unified_consent/unified_consent_service.cc
+index 9544444172..c3aa818341 100644
+--- a/components/unified_consent/unified_consent_service.cc
++++ b/components/unified_consent/unified_consent_service.cc
+@@ -177,4 +177,7 @@ UnifiedConsentService::UnifiedConsentService(
+ #endif
+ 
++  // Drystone never sends visited addresses to Google.
++  pref_service_->ClearPref(prefs::kUrlKeyedAnonymizedDataCollectionEnabled);
++
+   pref_service_->AddObserver(this);
+   identity_manager_->AddObserver(this);
+@@ -203,6 +206,5 @@ void UnifiedConsentService::SetUrlKeyedAnonymizedDataCollectionEnabled(
+ #endif
+ 
+-  pref_service_->SetBoolean(prefs::kUrlKeyedAnonymizedDataCollectionEnabled,
+-                            enabled);
++  // Stays off, whatever asks for it.
+ }
+ 

@@ -70,7 +70,11 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
 10. **Put the address bar at the bottom.** It is easier to reach there. The start page, the tab
    overview, typing an address and searching in a page still have it at the top, as in Chrome.
    The settings and a long press on the bar move it.
-11. **Update itself.** Connects `updater/` to the browser (patch 0020).
+11. **Send no page data to Google.** Chromium describes every form on a page to Google's autofill
+   service, also on sign-in pages. The phone recognises the fields without it. The setting that
+   sends visited addresses to Google stays off and has no switch, and pages are never preloaded
+   through Google's servers.
+12. **Update itself.** Connects `updater/` to the browser (patch 0020).
 
 ## Updates
 
