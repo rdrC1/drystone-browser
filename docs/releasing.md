@@ -5,7 +5,9 @@
 `release.yml` runs every four hours.
 
 1. **Plan.** `scripts/release.py plan` compares the newest stable Chromium and our own changes
-   with the last release. If the patches do not fit the new version, everything stops here.
+   with the last release. Versions that Google serves to less than 5% of phones do not count: they
+   can lack fixes that the current one has. If the patches do not fit the new version, everything
+   stops here.
 2. **Build.** 16 machines compile, one joins the result. `scripts/check_codecs.py` stops the
    release if the app contains FFmpeg's H.264 or AAC decoders or OpenH264.
 3. **Sign.** The only job that can read the key. It compiles nothing and runs only our own scripts

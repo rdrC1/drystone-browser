@@ -21,8 +21,12 @@ import urllib.error
 import urllib.request
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-RELEASES = ("https://chromiumdash.appspot.com/fetch_releases"
-            "?channel=Stable&platform=Android&num=50")
+# Which versions Google serves to phones right now, and to what share of them.
+RELEASES = ("https://versionhistory.googleapis.com/v1/chrome/platforms/android/channels/stable"
+            "/versions/all/releases?filter=endtime=none")
+# Google gives the next major version to 0.25% of phones a week or two early. Fixes for the version
+# that everybody else has can still be missing there, and phones never go back to an older one.
+MIN_SHARE = 0.05
 CHROMIUM = "https://chromium.googlesource.com/chromium/src/+/refs/tags/{}/"
 MOVED = pathlib.Path(
     "chrome/browser/ui/android/theme/java/res/drawable/chrome_logo_24dp.xml")
@@ -48,7 +52,11 @@ def as_numbers(version):
 
 
 def newest_stable():
-    return max((r["version"] for r in json.loads(fetch(RELEASES))), key=as_numbers)
+    versions = [r["version"] for r in json.loads(fetch(RELEASES))["releases"]
+                if r.get("fraction", 0) >= MIN_SHARE]
+    if not versions:
+        raise ValueError("no stable version is on enough phones")
+    return max(versions, key=as_numbers)
 
 
 def main():
