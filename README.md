@@ -18,8 +18,12 @@ The repository holds only our changes, not Chromium itself.
 | `scripts/prepare.sh` | Downloads Chromium and applies the patches |
 | `scripts/build.sh` | Builds a test APK |
 | `scripts/stage.sh` | Builds for a limited time, so another job can continue |
+| `scripts/compile_share.sh` | Compiles one share of the files, for a build on many machines |
+| `scripts/finish.sh` | Builds the APK from all shares |
+| `scripts/configure.sh`, `scripts/environment.sh` | Settings both of these use |
 | `scripts/compressed_disk.sh` | Makes room for the build on a small disk |
 | `.github/workflows/build.yml` | Builds the app in up to six stages, started by hand |
+| `.github/workflows/fast-build.yml` | Builds the app on 16 machines at once, started by hand |
 
 ## Build
 
