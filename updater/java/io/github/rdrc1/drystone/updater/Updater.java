@@ -114,14 +114,10 @@ final class Updater {
         return release == null || failures(release) >= MAX_FAILURES ? null : release;
     }
 
-    /** Since when there has been a newer release than the installed one, whichever it was. */
-    long waitingSince() {
-        return mPrefs.getLong(PREF_WAITING_SINCE, 0);
-    }
-
     /** Tries a release again that we gave up on. */
     void forgetFailures() {
         mPrefs.edit().remove(PREF_FAILED_VERSION).remove(PREF_FAILURES).commit();
+        tellBrowser();
     }
 
     /** Time of the last check that worked, or 0. */
@@ -142,6 +138,7 @@ final class Updater {
         // Not for every new release, or frequent releases would keep the reminder away.
         if (newer() == null) editor.putLong(PREF_WAITING_SINCE, System.currentTimeMillis());
         editor.putString(PREF_RELEASE, release.toString()).commit();
+        tellBrowser();
         // scripts/check_updater.sh waits for this line.
         Log.i(TAG, "Newest release: " + release.versionCode);
     }
@@ -385,7 +382,24 @@ final class Updater {
                 .putLong(PREF_FAILED_VERSION, release.versionCode)
                 .putInt(PREF_FAILURES, failures)
                 .commit();
+        tellBrowser();
         Log.w(TAG, "Version " + release.versionCode + " failed " + failures + " times");
+    }
+
+    private void tellBrowser() {
+        String json = mPrefs.getString(PREF_RELEASE, null);
+        if (json == null) return;
+        try {
+            Release newest = new Release(json);
+            UpdateStatus.write(
+                    mContext,
+                    newest,
+                    failures(newest) >= MAX_FAILURES,
+                    lastChecked(),
+                    mPrefs.getLong(PREF_WAITING_SINCE, 0));
+        } catch (JSONException e) {
+            Log.w(TAG, "Cannot read the last answer", e);
+        }
     }
 
     private void deleteFilesExcept(File keep) {

@@ -219,10 +219,8 @@ public final class UpdateActivity extends Activity {
                     mStatus.setText(getString(R.string.drystone_update_found, release.versionName));
                 } else if (newer != null) {
                     mStatus.setText(getString(R.string.drystone_update_gave_up, newer.versionName));
-                } else if (mUpdater.lastChecked() != 0) {
-                    mStatus.setText(R.string.drystone_update_newest);
                 } else {
-                    mStatus.setText(R.string.drystone_update_never_checked);
+                    mStatus.setText(UpdateStatus.read(this).title);
                 }
                 break;
         }

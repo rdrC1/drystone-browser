@@ -9,10 +9,10 @@ android_library("java") {
     "java/io/github/rdrc1/drystone/updater/DrystoneUpdater.java",
     "java/io/github/rdrc1/drystone/updater/InstallResultReceiver.java",
     "java/io/github/rdrc1/drystone/updater/Release.java",
-    "java/io/github/rdrc1/drystone/updater/Reminder.java",
     "java/io/github/rdrc1/drystone/updater/UpdateActivity.java",
     "java/io/github/rdrc1/drystone/updater/UpdateJob.java",
     "java/io/github/rdrc1/drystone/updater/UpdateNotification.java",
+    "java/io/github/rdrc1/drystone/updater/UpdateStatus.java",
     "java/io/github/rdrc1/drystone/updater/Updater.java",
   ]
   resources_package = "io.github.rdrc1.drystone.updater"

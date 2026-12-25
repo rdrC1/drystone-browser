@@ -1,0 +1,168 @@
+Show the real state of the updates in the safety check
+
+Chromium asks Google's update server whether there is a newer version. Drystone never contacts it,
+so the safety check always said "up to date". Now it shows what our own updater knows, and nothing
+in test builds, which do not update themselves.
+
+diff --git a/chrome/browser/safety_hub/android/BUILD.gn b/chrome/browser/safety_hub/android/BUILD.gn
+index 980b954..7b9f0c4 100644
+--- a/chrome/browser/safety_hub/android/BUILD.gn
++++ b/chrome/browser/safety_hub/android/BUILD.gn
+@@ -21,6 +21,7 @@ java_cpp_enum("java_enum_srcjar") {
+ 
+ android_library("java") {
+   sources = [
++    "java/src/org/chromium/chrome/browser/safety_hub/DrystoneUpdateModuleMediator.java",
+     "java/src/org/chromium/chrome/browser/safety_hub/MagicStackBridge.java",
+     "java/src/org/chromium/chrome/browser/safety_hub/MagicStackEntry.java",
+     "java/src/org/chromium/chrome/browser/safety_hub/PermissionsData.java",
+@@ -112,6 +113,7 @@ android_library("java") {
+     "//components/sync/android:sync_java",
+     "//components/user_prefs/android:java",
+     "//content/public/android:content_java",
++    "//drystone/updater:java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+     "//third_party/androidx:androidx_appcompat_appcompat_resources_java",
+     "//third_party/androidx:androidx_browser_browser_java",
+diff --git a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/DrystoneUpdateModuleMediator.java b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/DrystoneUpdateModuleMediator.java
+new file mode 100644
+index 0000000..9c66674
+--- /dev/null
++++ b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/DrystoneUpdateModuleMediator.java
+@@ -0,0 +1,94 @@
++// Copyright 2026 The Drystone Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.safety_hub;
++
++import android.content.Context;
++
++import io.github.rdrc1.drystone.updater.DrystoneUpdater;
++import io.github.rdrc1.drystone.updater.UpdateStatus;
++
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.ui.modelutil.PropertyModel;
++import org.chromium.ui.modelutil.PropertyModelChangeProcessor;
++
++/**
++ * Shows what Drystone's own updater knows. Chromium's module asks Google's update server, which
++ * Drystone never contacts, and says "up to date" when it has no answer.
++ */
++@NullMarked
++class DrystoneUpdateModuleMediator implements SafetyHubModuleMediator {
++    private final SafetyHubExpandablePreference mPreference;
++    private final Context mContext;
++    private UpdateStatus mStatus;
++    private PropertyModel mModel;
++
++    DrystoneUpdateModuleMediator(SafetyHubExpandablePreference preference) {
++        mPreference = preference;
++        mContext = preference.getContext();
++        mStatus = DrystoneUpdater.getStatus(mContext);
++    }
++
++    @Override
++    public void setUpModule() {
++        mModel =
++                new PropertyModel.Builder(SafetyHubModuleProperties.ALL_KEYS)
++                        .with(SafetyHubModuleProperties.IS_VISIBLE, true)
++                        .build();
++        PropertyModelChangeProcessor.create(
++                mModel, mPreference, SafetyHubModuleViewBinder::bindProperties);
++    }
++
++    @Override
++    public void updateModule() {
++        mStatus = DrystoneUpdater.getStatus(mContext);
++        mModel.set(SafetyHubModuleProperties.TITLE, mStatus.title);
++        mModel.set(SafetyHubModuleProperties.SUMMARY, mStatus.summary);
++        // The filled button is for problems only.
++        boolean problem = getModuleState() == ModuleState.WARNING;
++        String button = DrystoneUpdater.getButtonText(mContext);
++        mModel.set(SafetyHubModuleProperties.PRIMARY_BUTTON_TEXT, problem ? button : null);
++        mModel.set(SafetyHubModuleProperties.SECONDARY_BUTTON_TEXT, problem ? null : button);
++        mModel.set(
++                SafetyHubModuleProperties.PRIMARY_BUTTON_LISTENER,
++                view -> DrystoneUpdater.open(mContext));
++        mModel.set(
++                SafetyHubModuleProperties.SECONDARY_BUTTON_LISTENER,
++                view -> DrystoneUpdater.open(mContext));
++        mModel.set(SafetyHubModuleProperties.ORDER, getOrder());
++        mModel.set(SafetyHubModuleProperties.ICON, getIcon(mContext));
++    }
++
++    @Override
++    public @ModuleState int getModuleState() {
++        switch (mStatus.state) {
++            case CURRENT:
++                return ModuleState.SAFE;
++            case WAITING:
++                return ModuleState.INFO;
++            case UNKNOWN:
++                return ModuleState.UNAVAILABLE;
++            default:
++                return ModuleState.WARNING;
++        }
++    }
++
++    @Override
++    public @ModuleOption int getOption() {
++        return ModuleOption.UPDATE_CHECK;
++    }
++
++    @Override
++    public boolean isManaged() {
++        return false;
++    }
++
++    @Override
++    public void setExpandState(boolean expanded) {
++        mModel.set(SafetyHubModuleProperties.IS_EXPANDED, expanded);
++    }
++
++    @Override
++    public void destroy() {}
++}
+diff --git a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
+index 7a58710..beec1b5 100644
+--- a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
++++ b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubFragment.java
+@@ -17,6 +17,8 @@ import android.view.MenuItem;
+ import androidx.annotation.VisibleForTesting;
+ import androidx.fragment.app.Fragment;
+ 
++import io.github.rdrc1.drystone.updater.DrystoneUpdater;
++
+ import org.chromium.base.CallbackController;
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+@@ -96,9 +98,6 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
+         SafetyHubFetchService safetyHubFetchService =
+                 SafetyHubFetchServiceFactory.getForProfile(getProfile());
+         assert mDelegate != null;
+-        SafetyHubModuleMediator updateCheckModuleMediator =
+-                new SafetyHubUpdateCheckModuleMediator(
+-                        findPreference(PREF_UPDATE), this, mDelegate, safetyHubFetchService);
+         SafetyHubModuleMediator permissionsRevocationModuleMediator =
+                 new SafetyHubPermissionsRevocationModuleMediator(
+                         findPreference(PREF_UNUSED_PERMISSIONS),
+@@ -111,10 +110,17 @@ public class SafetyHubFragment extends SafetyHubBaseFragment
+         mModuleMediators =
+                 new ArrayList<>(
+                         Arrays.asList(
+-                                updateCheckModuleMediator,
+                                 permissionsRevocationModuleMediator,
+                                 safeBrowsingModuleMediator));
+ 
++        SafetyHubExpandablePreference updates = findPreference(PREF_UPDATE);
++        if (DrystoneUpdater.isAvailable(updates.getContext())) {
++            mModuleMediators.add(0, new DrystoneUpdateModuleMediator(updates));
++        } else {
++            // Nobody knows whether a test build is up to date.
++            updates.setVisible(false);
++        }
++
+         SafetyHubAccountPasswordsDataSource accountPasswordsDataSource =
+                 new SafetyHubAccountPasswordsDataSource(
+                         mDelegate,

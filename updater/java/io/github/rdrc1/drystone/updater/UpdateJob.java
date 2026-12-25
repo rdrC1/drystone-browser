@@ -32,7 +32,6 @@ public final class UpdateJob extends JobService {
     static final int INSTALL = 1_900_000_003;
 
     private static final long CHECK_EVERY_MS = TimeUnit.HOURS.toMillis(6);
-    private static final long REMIND_AFTER_MS = TimeUnit.DAYS.toMillis(3);
     /** Chromium has a new version at least every two weeks. */
     private static final long OUTDATED_AFTER_MS = TimeUnit.DAYS.toMillis(35);
 
@@ -157,15 +156,11 @@ public final class UpdateJob extends JobService {
     }
 
     private void remind(Updater updater) {
+        // The browser shows both as well, because notifications may be switched off.
         Release release = updater.pending();
-        boolean waiting =
-                release != null
-                        && System.currentTimeMillis() - updater.waitingSince() > REMIND_AFTER_MS;
-        // The browser shows it as well, because notifications may be switched off.
-        Reminder.write(this, waiting ? release.versionName : null);
         if (isOutdated(this)) {
             UpdateNotification.showOutdated(this);
-        } else if (waiting) {
+        } else if (release != null && UpdateStatus.read(this).overdue != null) {
             UpdateNotification.showReady(this, release);
         }
     }

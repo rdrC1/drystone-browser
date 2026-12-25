@@ -5,16 +5,25 @@ import android.os.Bundle;
 import android.widget.Button;
 
 import io.github.rdrc1.drystone.updater.DrystoneUpdater;
+import io.github.rdrc1.drystone.updater.UpdateStatus;
 
 /** Stands in for the browser. */
 public final class BrowserActivity extends Activity {
+    private Button mButton;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Button button = new Button(this);
-        button.setText("Open updates");
-        button.setOnClickListener(view -> DrystoneUpdater.open(this));
-        setContentView(button);
+        mButton = new Button(this);
+        mButton.setOnClickListener(view -> DrystoneUpdater.open(this));
+        setContentView(mButton);
         DrystoneUpdater.onBrowserStarted(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        UpdateStatus status = DrystoneUpdater.getStatus(this);
+        mButton.setText("Status " + status.state + ": " + status.title + ". " + status.summary);
     }
 }

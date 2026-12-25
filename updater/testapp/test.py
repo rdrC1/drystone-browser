@@ -158,6 +158,24 @@ def start():
     time.sleep(2)
 
 
+def status():
+    """What the browser says about the updates."""
+    def find():
+        shell(f"am force-stop {APP}")
+        shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
+        time.sleep(1)
+        text = screen()
+        # A warning may cover it.
+        if "Not now" in text:
+            press("Not now")
+            time.sleep(1)
+            text = screen()
+        return re.search(r'text="Status ([A-Z]+): ([^"]*)"', text)
+    state, text = wait("status", find).groups()
+    shell("input keyevent HOME")
+    return state, text
+
+
 def page():
     """Opens the page with the updates and returns what it says."""
     shell(f"am start -W -n {PAGE}")
@@ -284,6 +302,7 @@ def silent_update():
     check_again()
     assert downloads() == count and installed() == 2
     print("ok: no update to the same version", flush=True)
+    assert status()[0] == "CURRENT", status()
 
 
 def updater_works(code):
@@ -309,7 +328,8 @@ def wrong_signature():
     refused("wrong signature", "Installation: [1-7] .*(signature|UPDATE_INCOMPATIBLE)")
     text = page()
     assert "could not be installed" in text and "up to date" not in text, words(text)
-    print("ok: the page says that an update failed", flush=True)
+    assert status()[0] == "FAILED", status()
+    print("ok: page and browser say that an update failed", flush=True)
 
 
 def older_version():
@@ -396,6 +416,35 @@ def warnings():
     print("ok: reminds in the browser of a waiting update", flush=True)
 
 
+def honest_status():
+    """The browser only says that it is up to date if that is known."""
+    fresh(Apps.old())
+    assert status()[0] == "UNKNOWN", status()
+    Releases.files = {"update.json": b"<html>"}
+    check_again()
+    assert status()[0] == "UNKNOWN", status()
+    offer(Apps.old(), 1)
+    check_again()
+    assert status()[0] == "CURRENT", status()
+    later(4)
+    assert status()[0] == "UNKNOWN", status()
+    text = page()
+    assert "up to date" not in text, words(text)
+    later(-1)
+    assert status()[0] == "UNKNOWN", status()
+    later(36)
+    assert status()[0] == "OUTDATED", status()
+    text = page()
+    assert "up to date" not in text, words(text)
+    later(0)
+    shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES deny")
+    offer(Apps.new(), 2)
+    check_again()
+    state, text = status()
+    assert state == "WAITING" and "1.0.0.2" in text, (state, text)
+    print("ok: the browser says what is known about the updates", flush=True)
+
+
 def outdated():
     """The warning about old versions comes, even if there is a newer release every day."""
     fresh(Apps.old(), allowed=False, notifications=False)
@@ -447,8 +496,8 @@ def asks():
 
 
 SILENT = [silent_update, wrong_signature, older_version, another_app, wrong_size, interruptions]
-ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, bad_descriptions,
-          asks]
+ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
+          bad_descriptions, asks]
 
 
 def main():
