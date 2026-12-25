@@ -168,6 +168,11 @@ jobs:
         run: |
           gh label create release-failed --repo "$GITHUB_REPOSITORY" --force \
             --description "An automatic release stopped" --color B60205
+          # The issues of a release count its attempts. Without a tag, one is enough.
+          if [ -z "$TAG" ] && [ "$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=open \
+            -f labels=release-failed --jq '[.[] | select(.title == "Release (unknown) failed")] | length')" != 0 ]; then
+            exit 0
+          fi
           gh issue create --repo "$GITHUB_REPOSITORY" --label release-failed \
             --title "Release ${TAG:-(unknown)} failed" \
             --body "The log shows how far it got. Commit $GITHUB_SHA, [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Each release is tried twice, then once a day. To try again sooner, close these issues."
