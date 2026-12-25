@@ -1,0 +1,140 @@
+Update itself
+
+Adds the updater in updater/ to the app: its entries in the manifest, the regular checks, a row on
+the "About" page, and a build setting for the version code. Releases need one of their own, because
+two of them can be based on the same Chromium.
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index f2f3e80..6775d97 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -398,6 +398,7 @@ if (_is_default_toolchain) {
+       "//components/sync_preferences/cross_device_pref_tracker/android:java",
+       "//components/tabs/public/android:java",
+       "//components/visited_url_ranking/public:public_java",
++      "//drystone/updater:java",
+       "//google_apis/gaia/android:java",
+ 
+       # TODO(ssid): Decouple dependency on internal library.
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+index 6a44a91..952d8b3 100644
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -30,6 +30,9 @@ declare_args() {
+   } else if (android_channel != "default") {
+     chrome_public_manifest_package += "." + android_channel
+   }
++
++  # Version code of a Drystone release, or empty for Chromium's own.
++  drystone_version_code = ""
+ }
+ 
+ chrome_public_test_manifest_package = "org.chromium.chrome.tests"
+@@ -168,6 +171,10 @@ template("chrome_common_apk_or_module_tmpl") {
+     _version_code = chrome_version_code
+   }
+ 
++  if (drystone_version_code != "") {
++    _version_code = drystone_version_code
++  }
++
+   if (defined(invoker.version_code)) {
+     _version_code = invoker.version_code
+   }
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index d168258..2e5d1b8 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -67,6 +67,7 @@ by a child template that "extends" this file.
+ 
+     <!--  Needed for allowing downloaded APKs to be installed. -->
+     <uses-permission-sdk-23 android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
++    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
+ 
+     <uses-permission android:name="android.permission.CAMERA" />
+     <uses-permission android:name="android.permission.CAPTURE_KEYBOARD" />
+@@ -580,6 +581,30 @@ by a child template that "extends" this file.
+             </intent-filter>
+         </receiver>
+ 
++        <!-- Drystone's updater. Only the app with the final id can be updated: test builds
++             have an id and a signing key of their own. -->
++        {% if manifest_package == "io.github.rdrc1.drystone" %}
++        <meta-data
++            android:name="io.github.rdrc1.drystone.updater.RELEASES"
++            android:value="https://github.com/rdrC1/drystone-browser/releases" />
++        {% endif %}
++        <activity android:name="io.github.rdrc1.drystone.updater.UpdateActivity"
++            android:exported="false"
++            android:label="@string/drystone_updates"
++            android:process=":updater"
++            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
++        <service android:name="io.github.rdrc1.drystone.updater.UpdateJob"
++            android:exported="false"
++            android:permission="android.permission.BIND_JOB_SERVICE"
++            android:process=":updater" />
++        <receiver android:name="io.github.rdrc1.drystone.updater.InstallResultReceiver"
++            android:exported="false"
++            android:process=":updater">
++            <intent-filter>
++                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
++            </intent-filter>
++        </receiver>
++
+         <!-- Upgrade related -->
+         <receiver android:name="org.chromium.chrome.browser.upgrade.PackageReplacedBroadcastReceiver"
+             android:exported="false">
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 6ac6f52..7f38413 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -53,6 +53,8 @@ import androidx.lifecycle.Lifecycle;
+ import androidx.lifecycle.LifecycleObserver;
+ import androidx.lifecycle.LifecycleRegistry;
+ 
++import io.github.rdrc1.drystone.updater.DrystoneUpdater;
++
+ import org.chromium.base.ActivityState;
+ import org.chromium.base.ApkInfo;
+ import org.chromium.base.ApplicationStatus;
+@@ -4306,6 +4308,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+         LauncherShortcutActivity.updateDynamicLauncherShortcuts(profile);
+ 
++        DrystoneUpdater.onBrowserStarted(this);
++
+         ChromeSurveyController.initialize(
+                 mTabModelSelector, getLifecycleDispatcher(), activity, messageDispatcher, profile);
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java
+index 70db74f..9bf316e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java
+@@ -14,6 +14,8 @@ import android.text.format.DateUtils;
+ 
+ import androidx.preference.Preference;
+ 
++import io.github.rdrc1.drystone.updater.DrystoneUpdater;
++
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
+@@ -82,6 +84,18 @@ public class AboutChromeSettings extends ChromeBaseSettingsFragment
+         calendar.setTimeInMillis(System.currentTimeMillis());
+         int currentYear = calendar.get(Calendar.YEAR);
+         p.setSummary(getString(R.string.legal_information_summary, currentYear));
++
++        if (DrystoneUpdater.isAvailable(getActivity())) {
++            Preference updates = new Preference(getPreferenceManager().getContext());
++            updates.setKey("drystone_updates");
++            updates.setTitle(DrystoneUpdater.getTitle(getActivity()));
++            updates.setOnPreferenceClickListener(
++                    preference -> {
++                        DrystoneUpdater.open(getActivity());
++                        return true;
++                    });
++            getPreferenceScreen().addPreference(updates);
++        }
+     }
+ 
+     @Override

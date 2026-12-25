@@ -1,0 +1,29 @@
+name: Start an emulator
+description: Installs and starts an Android emulator
+
+inputs:
+  image:
+    description: System image, as sdkmanager names it
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+        yes | sdkmanager --install "$IMAGE" emulator platform-tools "platforms;android-37.0" \
+          "build-tools;37.0.0" > /dev/null
+        echo no | avdmanager create avd -n test -k "$IMAGE" -d pixel_6
+        nohup emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+          -gpu swiftshader_indirect -memory 4096 -partition-size 6000 > emulator.log 2>&1 &
+        timeout 600 adb wait-for-device shell \
+          'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+        adb shell settings put global window_animation_scale 0
+        adb shell settings put global transition_animation_scale 0
+        adb shell input keyevent 82

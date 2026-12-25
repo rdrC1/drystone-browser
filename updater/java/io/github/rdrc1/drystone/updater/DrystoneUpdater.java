@@ -24,6 +24,11 @@ public final class DrystoneUpdater {
         return Updater.releasesUrl(context) != null;
     }
 
+    /** Title of the page with the state of the updates. */
+    public static String getTitle(Context context) {
+        return context.getString(R.string.drystone_updates);
+    }
+
     /** Opens the page with the state of the updates. */
     public static void open(Context context) {
         context.startActivity(new Intent(context, UpdateActivity.class));
