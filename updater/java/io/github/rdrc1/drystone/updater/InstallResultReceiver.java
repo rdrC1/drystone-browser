@@ -14,6 +14,10 @@ import android.util.Log;
 public final class InstallResultReceiver extends BroadcastReceiver {
     static final String EXTRA_VERSION = "io.github.rdrc1.drystone.updater.VERSION";
 
+    /** In Android's answer since version 16 QPR2. */
+    private static final String EXTRA_DEVELOPER_REFUSED =
+            "android.content.pm.extra.DEVELOPER_VERIFICATION_FAILURE_REASON";
+
     private static final String TAG = "DrystoneUpdater";
 
     @Override
@@ -24,7 +28,9 @@ public final class InstallResultReceiver extends BroadcastReceiver {
             PendingResult result = goAsync();
             new Thread(
                             () -> {
-                                new Updater(context).cleanUp();
+                                Updater updated = new Updater(context);
+                                updated.cleanUp();
+                                if (updated.wasByHand()) showWayBack(context);
                                 result.finish();
                             },
                             "DrystoneUpdater")
@@ -49,6 +55,24 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                 }
                 break;
             case PackageInstaller.STATUS_FAILURE_ABORTED:
+                // Android uses this for a "no" of the user to its own question, for a developer
+                // that it does not accept, and for Google Play Protect, which may ask about each
+                // file that it has not seen yet.
+                if (message != null
+                        && message.contains("INSTALL_FAILED_VERIFICATION")
+                        && !intent.hasExtra(EXTRA_DEVELOPER_REFUSED)) {
+                    long version = intent.getLongExtra(EXTRA_VERSION, 0);
+                    updater.installStopped(version);
+                    Release stopped = updater.pending();
+                    // A newer version may have been found in the meantime.
+                    if (stopped != null
+                            && stopped.versionCode == version
+                            && !UpdateActivity.isVisible()) {
+                        UpdateNotification.showStopped(context, stopped);
+                    }
+                }
+                UpdateActivity.installationFailed(status);
+                break;
             case PackageInstaller.STATUS_FAILURE_BLOCKED:
             case PackageInstaller.STATUS_FAILURE_STORAGE:
                 // The update itself is fine, so it can be tried again.
@@ -59,5 +83,15 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                 UpdateActivity.installationFailed(status);
                 break;
         }
+    }
+
+    /**
+     * Shows the way back to the browser, which Android ended for the update. Android 17 opens it
+     * again by itself, older versions do not let an app do that. The browser removes this again.
+     */
+    private static void showWayBack(Context context) {
+        Intent browser =
+                context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+        if (browser != null) UpdateNotification.showDone(context, browser);
     }
 }

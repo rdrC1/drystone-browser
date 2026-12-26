@@ -20,6 +20,9 @@ public final class DrystoneUpdater {
     private static final String PREF_ASKED = "asked";
     private static final String PREF_WARNED = "warned";
     private static final long WARN_EVERY_MS = TimeUnit.DAYS.toMillis(7);
+    private static final String PREF_OFFERED = "offered";
+    private static final String PREF_OFFERED_VERSION = "offered_version";
+    private static final long OFFER_EVERY_MS = TimeUnit.DAYS.toMillis(1);
 
     private DrystoneUpdater() {}
 
@@ -45,8 +48,13 @@ public final class DrystoneUpdater {
 
     /** Opens the page with the state of the updates. */
     public static void open(Context context) {
+        open(context, false);
+    }
+
+    private static void open(Context context, boolean install) {
         context.startActivity(
                 new Intent(context, UpdateActivity.class)
+                        .putExtra(UpdateActivity.EXTRA_INSTALL, install)
                         .putExtra(UpdateActivity.EXTRA_DARK, UpdateActivity.isDark(context))
                         .putExtra(UpdateActivity.EXTRA_BLACK, isBlackChosen(context)));
     }
@@ -62,38 +70,31 @@ public final class DrystoneUpdater {
     }
 
     /**
-     * Starts the regular checks. Asks once for the permission to install updates alone, and warns
-     * if updates do not arrive. The updater also sends notifications, but on Android 13 and newer
+     * Starts the checks, offers an update that is waiting, and asks once for the permission to
+     * install updates alone. The updater also sends notifications, but on Android 13 and newer
      * nobody sees those without another permission.
      */
     public static void onBrowserStarted(Activity activity) {
         if (!isAvailable(activity)) return;
+        UpdateNotification.hide(activity);
+        // Some phones end the regular checks when the app is swiped away.
         UpdateJob.schedule(activity);
+        if (UpdateStatus.isCheckDue(activity)) UpdateJob.checkSoon(activity);
         // Not the file the updater writes to, because it runs in another process.
         SharedPreferences prefs =
                 activity.getSharedPreferences("drystone_updater_browser", Context.MODE_PRIVATE);
-        long now = System.currentTimeMillis();
-        long sinceWarning = now - prefs.getLong(PREF_WARNED, 0);
-        String waiting = UpdateStatus.read(activity).overdue;
-        // Negative after the clock was set back.
-        if (sinceWarning > WARN_EVERY_MS || sinceWarning < 0) {
-            if (UpdateJob.isOutdated(activity)) {
-                prefs.edit().putLong(PREF_WARNED, now).apply();
-                warn(
-                        activity,
-                        activity.getString(R.string.drystone_update_outdated_title),
-                        activity.getString(R.string.drystone_update_outdated_dialog));
-                return;
-            }
-            if (waiting != null) {
-                prefs.edit().putLong(PREF_WARNED, now).apply();
-                warn(
-                        activity,
-                        activity.getString(R.string.drystone_update_ready_title),
-                        activity.getString(R.string.drystone_update_ready_dialog, waiting));
-                return;
-            }
+        UpdateStatus status = UpdateStatus.read(activity);
+        if (UpdateJob.isOutdated(activity) && isTime(prefs, PREF_WARNED, WARN_EVERY_MS)) {
+            new AlertDialog.Builder(activity)
+                    .setTitle(R.string.drystone_update_outdated_title)
+                    .setMessage(R.string.drystone_update_outdated_dialog)
+                    .setPositiveButton(
+                            R.string.drystone_update_show, (dialog, which) -> open(activity))
+                    .setNegativeButton(R.string.drystone_update_not_now, null)
+                    .show();
+            return;
         }
+        if (offer(activity, prefs, status)) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
                 || UpdateJob.installsAlone(activity)
                 || prefs.getBoolean(PREF_ASKED, false)) {
@@ -109,14 +110,45 @@ public final class DrystoneUpdater {
                 .show();
     }
 
-    private static void warn(Activity activity, String title, String text) {
+    /** Offers an update, but not to someone who only wants to open a link. */
+    private static boolean offer(Activity activity, SharedPreferences prefs, UpdateStatus status) {
+        boolean opened = Intent.ACTION_MAIN.equals(activity.getIntent().getAction());
+        String version = opened && status.downloaded != null ? status.downloaded : status.overdue;
+        if (version == null) return false;
+        // Once a day at most, but at once for the next version.
+        if (!isTime(prefs, PREF_OFFERED, OFFER_EVERY_MS)
+                && version.equals(prefs.getString(PREF_OFFERED_VERSION, null))) {
+            return false;
+        }
+        prefs.edit()
+                .putString(PREF_OFFERED_VERSION, version)
+                .putLong(PREF_OFFERED, System.currentTimeMillis())
+                .apply();
+        boolean install = status.downloaded != null;
         new AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setMessage(text)
+                .setTitle(R.string.drystone_update_ready_title)
+                .setMessage(
+                        activity.getString(
+                                install
+                                        ? R.string.drystone_update_offer
+                                        : R.string.drystone_update_ready_dialog,
+                                version))
                 .setPositiveButton(
-                        R.string.drystone_update_show, (dialog, which) -> open(activity))
+                        install ? R.string.drystone_update_install : R.string.drystone_update_show,
+                        (dialog, which) -> open(activity, install))
                 .setNegativeButton(R.string.drystone_update_not_now, null)
                 .show();
+        return true;
+    }
+
+    /** Whether something was last done so long ago that it may be done again, and notes it. */
+    private static boolean isTime(SharedPreferences prefs, String key, long every) {
+        long now = System.currentTimeMillis();
+        long since = now - prefs.getLong(key, 0);
+        // Negative after the clock was set back.
+        if (since >= 0 && since < every) return false;
+        prefs.edit().putLong(key, now).apply();
+        return true;
     }
 
     static void askAndroid(Activity activity) {

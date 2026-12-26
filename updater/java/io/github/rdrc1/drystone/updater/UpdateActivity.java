@@ -35,6 +35,9 @@ public final class UpdateActivity extends Activity {
     /** Whether the browser uses pitch black when it is dark. */
     static final String EXTRA_BLACK = "black";
 
+    /** Whether the user has already said yes to the update. */
+    static final String EXTRA_INSTALL = "install";
+
     private static final String PREF_BLACK = "black";
 
     /** The open page. Only used on the main thread. */
@@ -100,6 +103,20 @@ public final class UpdateActivity extends Activity {
                 .setOnClickListener(view -> DrystoneUpdater.askAndroid(this));
         UpdateJob.schedule(this);
         UpdateNotification.hide(this);
+        if (getIntent().getBooleanExtra(EXTRA_INSTALL, false)) {
+            if (mUpdater.newer() == null) {
+                // Android opens this page again after the update, on top of the browser.
+                finish();
+            } else if (state == null && isPendingDownloaded()) {
+                act();
+            }
+        }
+    }
+
+    /** A newer version may have been found since the browser made its offer. */
+    private boolean isPendingDownloaded() {
+        Release release = mUpdater.pending();
+        return release != null && mUpdater.isDownloaded(release);
     }
 
     static boolean isDark(Context context) {
@@ -124,6 +141,8 @@ public final class UpdateActivity extends Activity {
     protected void onResume() {
         super.onResume();
         mVisible = true;
+        // This page says the same and more.
+        UpdateNotification.hide(this);
         // Back from Android's settings or its question.
         if (mState == State.INSTALLING) mState = State.IDLE;
         show();
@@ -150,9 +169,13 @@ public final class UpdateActivity extends Activity {
 
     /** Shows Android's question whether to install. Returns false if no page is visible. */
     static boolean ask(Intent question) {
-        if (sPage == null || !sPage.mVisible || question == null) return false;
+        if (!isVisible() || question == null) return false;
         sPage.startActivity(question);
         return true;
+    }
+
+    static boolean isVisible() {
+        return sPage != null && sPage.mVisible;
     }
 
     static void installationFailed(int status) {
@@ -184,7 +207,7 @@ public final class UpdateActivity extends Activity {
                                         work(
                                                 State.INSTALLING,
                                                 R.string.drystone_update_not_installed,
-                                                () -> mUpdater.install(release)));
+                                                () -> mUpdater.install(release, true)));
                     });
         }
     }
@@ -290,6 +313,9 @@ public final class UpdateActivity extends Activity {
                                             mUpdater.lastChecked(),
                                             DateUtils.FORMAT_SHOW_DATE
                                                     | DateUtils.FORMAT_SHOW_TIME)));
+        }
+        if (mState == State.IDLE && release != null && mUpdater.wasStopped(release)) {
+            details.append("\n\n").append(getString(R.string.drystone_update_stopped_details));
         }
         mDetails.setText(details);
         mAllow.setVisibility(

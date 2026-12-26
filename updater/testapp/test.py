@@ -86,7 +86,7 @@ def wait(what, condition, seconds=90):
             return result
         time.sleep(1)
     print(adb("logcat", "-d", "-t", "300"))
-    raise AssertionError(f"Did not happen: {what}")
+    raise AssertionError(f"Did not happen: {what}. Screen: {words(screen())}")
 
 
 def installed():
@@ -116,7 +116,9 @@ def log():
 
 def screen():
     shell("uiautomator dump /sdcard/screen.xml", check=False)
-    return shell("cat /sdcard/screen.xml", check=False)
+    # A text with quotation marks comes in single quotes.
+    return re.sub(r"='([^']*)'", lambda value: '="' + value[1].replace('"', "&quot;") + '"',
+                  shell("cat /sdcard/screen.xml", check=False))
 
 
 def words(text):
@@ -167,6 +169,21 @@ def start():
     shell(f"am force-stop {APP}")
     shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
     time.sleep(2)
+
+
+def launch():
+    """Opens the app like a tap on its icon, after it was swiped away or stopped."""
+    shell(f"am force-stop {APP}")
+    shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+          f" -n {APP}/{APP}.BrowserActivity")
+    time.sleep(2)
+
+
+def in_front():
+    """The activity that the user sees."""
+    match = re.search(r"ResumedActivity[:=] *ActivityRecord\{\S+ u0 (\S+)",
+                      shell("dumpsys activity activities"))
+    return match[1] if match else ""
 
 
 def status():
@@ -534,9 +551,95 @@ def asks():
         print("ok: installs after Android's question", flush=True)
 
 
-SILENT = [silent_update, wrong_signature, older_version, another_app, wrong_size, interruptions]
+def stopped():
+    """Google Play Protect may stop an update at night. The emulator does not have it, so this
+    sends the answer that Android gives then."""
+    fresh(Apps.old())
+    offer(Apps.new(), 2)
+    find_and_download()
+    shell(f"am broadcast -n {APP}/io.github.rdrc1.drystone.updater.InstallResultReceiver"
+          " --ei android.content.pm.extra.STATUS 3 --es android.content.pm.extra.STATUS_MESSAGE"
+          " 'INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed'"
+          " --el io.github.rdrc1.drystone.updater.VERSION 2")
+    def notified():
+        return "Play Protect stopped version 1.0.0.2" in shell("dumpsys notification --noredact")
+    wait("notification", notified)
+    job(INSTALL)
+    time.sleep(10)
+    assert installed() == 1, "asks again at once"
+    assert "Play Protect did not allow" in page(), words(screen())
+    if sdk < 37:
+        shell("screencap -p /sdcard/page.png")
+        adb("pull", "/sdcard/page.png",
+            str(pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder)) / "page-stopped.png"))
+    # Notifications may be switched off, so the browser says it too.
+    state, text = status()
+    assert state == "WAITING" and "Play Protect did not allow" in text, (state, text)
+    later(1)
+    check_again()
+    wait("next try", lambda: job(INSTALL) and False or installed() == 2)
+    print("ok: tells why an update was stopped, and tries again the next day", flush=True)
+
+
+def offered():
+    """Someone who always stops the app gets the update when opening it."""
+    fresh(Apps.old())
+    offer(Apps.new(), 2)
+    if sdk < 31:
+        find_and_download(lambda: downloads() and "Tap to install version 1.0.0.2"
+                          in shell("dumpsys notification --noredact"))
+    else:
+        find_and_download()
+    shell(f"am force-stop {APP}")
+    shell(f"am start -W -a android.intent.action.VIEW -n {APP}/{APP}.BrowserActivity")
+    time.sleep(2)
+    assert "is downloaded" not in screen(), "covers a link"
+    launch()
+    assert "Version 1.0.0.2 is downloaded" in screen(), words(screen())
+    press("Not now")
+    launch()
+    assert "is downloaded" not in screen(), "asks every time"
+
+    later(1)
+    count = descriptions()
+    launch()
+    assert "Version 1.0.0.2 is downloaded" in screen(), words(screen())
+    if sdk < 37:
+        shell("screencap -p /sdcard/page.png")
+        adb("pull", "/sdcard/page.png",
+            str(pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder)) / "page-offer.png"))
+    wait("checks run again", lambda: job(CHECK, run=False) and descriptions() > count)
+    print("ok: offers the update on opening, but not every time or over a link", flush=True)
+
+    press("Update now")
+    if sdk < 31:
+        press("Install|Update")
+    if sdk >= 37:
+        # Android itself opens the app again. It takes a picture for that, at which it crashes in
+        # the emulator, so this only looks at what it wanted to do.
+        wait("Android opens the app again", lambda: re.search(
+            rf"START u0 {{act=android.intent.action.MAIN [^}}]*cmp={re.escape(APP)}/.BrowserActivity}}"
+            r".*com.android.systemui.*result code=0",
+            adb("logcat", "-d", "-s", "ActivityTaskManager")))
+        print("ok: Android opens the app after the update", flush=True)
+        return
+    wait("update", lambda: installed() == 2)
+    time.sleep(10)
+    front = in_front()
+    told = "Tap to go back to your tabs" in shell("dumpsys notification --noredact")
+    print(f"After the update: {front} in front, notification: {told}", flush=True)
+    assert "BrowserActivity" in front or told
+    shell("input keyevent HOME")
+    shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+          f" -f 0x10200000 -n {APP}/{APP}.BrowserActivity")
+    wait("browser", lambda: "BrowserActivity" in in_front())
+    print("ok: goes on with the browser after the update", flush=True)
+
+
+SILENT = [silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
+          interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
-          bad_descriptions, asks]
+          bad_descriptions, asks, offered]
 
 
 def main():

@@ -13,7 +13,7 @@ found in the LICENSE file.
     <string name="drystone_update_found">Elérhető a(z) %1$s verzió</string>
     <string name="drystone_update_checking">Ellenőrzés…</string>
     <string name="drystone_update_downloading">Letöltés…</string>
-    <string name="drystone_update_installing">Telepítés. A Drystone a végén bezárul.</string>
+    <string name="drystone_update_installing">Telepítés. A Drystone a végén bezárul. Amikor újra megnyitja, a lapjai visszajönnek.</string>
     <string name="drystone_update_installed_version">Telepítve: %1$s</string>
     <string name="drystone_update_size">Letöltés mérete: %1$s</string>
     <string name="drystone_update_last_check">Utolsó ellenőrzés: %1$s</string>
@@ -27,6 +27,11 @@ found in the LICENSE file.
     <string name="drystone_update_not_now">Most nem</string>
     <string name="drystone_update_ready_title">Frissítés telepíthető</string>
     <string name="drystone_update_ready_text">Koppintson a(z) %1$s verzió telepítéséhez.</string>
+    <string name="drystone_update_offer">A(z) %1$s verzió letöltve. A telepítés néhány másodpercig tart. A Drystone közben bezárul, a lapjai utána visszajönnek. Az inkognitólapok és az el nem küldött szövegek elveszhetnek.</string>
+    <string name="drystone_update_done_text">Koppintson ide, hogy visszatérjen a lapjaihoz.</string>
+    <string name="drystone_update_stopped_title">A frissítés még nem települt</string>
+    <string name="drystone_update_stopped_text">A Google Play Protect leállította a(z) %1$s verziót. Koppintson a részletekért.</string>
+    <string name="drystone_update_stopped_details">A Google Play Protect nem engedte a telepítést, vagy senki sem válaszolt a kérdésére. Olyan alkalmazásoknál kérdez, amelyeket még nem látott. Ha a „Frissítés most” gombra koppint, újra kérdezhet.</string>
     <string name="drystone_update_outdated_title">Több mint egy hónapja nem volt frissítés</string>
     <string name="drystone_update_outdated_text">Ez szokatlan, és nem biztos, hogy biztonságos. Koppintson a frissítés kereséséhez.</string>
     <string name="drystone_update_ready_dialog">A(z) %1$s verzió napok óta telepítésre vár. A frissítések biztonsági réseket zárnak be.</string>
