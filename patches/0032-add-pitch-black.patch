@@ -6,12 +6,10 @@ diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
 index 6775d97..e4d74ee 100644
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
-@@ -399,4 +399,5 @@ if (_is_default_toolchain) {
-       "//components/tabs/public/android:java",
-       "//components/visited_url_ranking/public:public_java",
-+      "//drystone/dark:java",
-       "//drystone/safe_browsing:java",
+@@ -401,2 +401,3 @@ if (_is_default_toolchain) {
        "//drystone/updater:java",
++      "//drystone/dark:java",
+       "//google_apis/gaia/android:java",
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
 index 9097764..841ace8 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java

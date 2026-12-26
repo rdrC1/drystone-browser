@@ -1,0 +1,243 @@
+Do not promise or use Google's check for dangerous sites
+
+Chromium's Safe Browsing on Android asks Google Play services. Only Google's own Chrome has the
+connection to them, so nothing was checked here, but the safety check said "Safe Browsing is on".
+Now it says that there are no warnings, and the switch is gone.
+
+What did work is off: the addresses of suspicious pages, and of pages where a saved password is
+typed on another site, were sent to Google.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+index 96173c7..ed1f702 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -185,4 +185,7 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+                 SafeBrowsingSettingsFragment.getSafeBrowsingSummaryString(
+                         getContext(), getProfile()));
++        // Chromium's check needs Google. Without it this page would promise a protection that
++        // does not work.
++        safeBrowsingPreference.setVisible(false);
+         safeBrowsingPreference.setOnPreferenceClickListener(
+                 (preference) -> {
+@@ -665,7 +668,5 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+                     }
+ 
+-                    // The summary in 'Safe Browsing' is a template string. Removes it.
+-                    indexData.updateEntrySummaryForKey(
+-                            frag, PREF_SAFE_BROWSING, /* summaryId= */ 0);
++                    indexData.removeEntry(getUniqueId(PREF_SAFE_BROWSING));
+                 }
+             };
+diff --git a/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/StepDisplayHandlerImpl.java b/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/StepDisplayHandlerImpl.java
+index b10c41f..5afe9e5 100644
+--- a/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/StepDisplayHandlerImpl.java
++++ b/chrome/browser/privacy_guide/android/java/src/org/chromium/chrome/browser/privacy_guide/StepDisplayHandlerImpl.java
+@@ -9,5 +9,4 @@ import static org.chromium.chrome.browser.privacy_guide.PrivacyGuideUtils.canUpd
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.profiles.Profile;
+-import org.chromium.chrome.browser.safe_browsing.SafeBrowsingState;
+ import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
+ import org.chromium.components.content_settings.ContentSettingsType;
+@@ -29,6 +28,6 @@ class StepDisplayHandlerImpl implements StepDisplayHandler {
+     @Override
+     public boolean shouldDisplaySafeBrowsing() {
+-        return PrivacyGuideUtils.getSafeBrowsingState(mProfile)
+-                != SafeBrowsingState.NO_SAFE_BROWSING;
++        // Chromium's check needs Google, so there is nothing to choose.
++        return false;
+     }
+ 
+diff --git a/chrome/browser/safe_browsing/password_protection/chrome_password_protection_service.cc b/chrome/browser/safe_browsing/password_protection/chrome_password_protection_service.cc
+index 7eab4fd..4ffd444 100644
+--- a/chrome/browser/safe_browsing/password_protection/chrome_password_protection_service.cc
++++ b/chrome/browser/safe_browsing/password_protection/chrome_password_protection_service.cc
+@@ -1709,5 +1709,7 @@ TriggerManager* ChromePasswordProtectionService::GetTriggerManager() {
+ 
+ bool ChromePasswordProtectionService::IsSafeBrowsingEnabled() {
+-  return ::safe_browsing::IsSafeBrowsingEnabled(*GetPrefs());
++  // This class would send the address of a page to Google whenever a saved
++  // password is typed on another site.
++  return false;
+ }
+ 
+diff --git a/chrome/browser/safety_hub/android/BUILD.gn b/chrome/browser/safety_hub/android/BUILD.gn
+index b3b4fac..9ba8b22 100644
+--- a/chrome/browser/safety_hub/android/BUILD.gn
++++ b/chrome/browser/safety_hub/android/BUILD.gn
+@@ -329,4 +329,5 @@ android_resources("java_resources") {
+     "//chrome/browser/ui/android/strings:ui_strings_grd",
+     "//components/browser_ui/settings/android:java_resources",
++    "//drystone/safe_browsing:java_resources",
+   ]
+ }
+diff --git a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java
+index 58e4a28..cc652d8 100644
+--- a/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java
++++ b/chrome/browser/safety_hub/android/java/src/org/chromium/chrome/browser/safety_hub/SafetyHubSafeBrowsingModuleMediator.java
+@@ -5,6 +5,4 @@
+ package org.chromium.chrome.browser.safety_hub;
+ 
+-import static org.chromium.chrome.browser.safety_hub.SafetyHubMetricUtils.recordDashboardInteractions;
+-
+ import android.view.View;
+ 
+@@ -13,6 +11,4 @@ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.safe_browsing.SafeBrowsingState;
+-import org.chromium.chrome.browser.safe_browsing.settings.SafeBrowsingSettingsFragment;
+-import org.chromium.chrome.browser.safety_hub.SafetyHubMetricUtils.DashboardInteractions;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubModuleMediator.ModuleOption;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubModuleMediator.ModuleState;
+@@ -81,5 +77,6 @@ public class SafetyHubSafeBrowsingModuleMediator implements SafetyHubModuleMedia
+     @Override
+     public @ModuleState int getModuleState() {
+-        return SafetyHubUtils.getSafeBrowsingModuleState(mSafeBrowsingState);
++        // Chromium's check needs Google, so it never finds anything.
++        return ModuleState.UNAVAILABLE;
+     }
+ 
+@@ -99,90 +96,27 @@ public class SafetyHubSafeBrowsingModuleMediator implements SafetyHubModuleMedia
+ 
+     private @Nullable String getTitle() {
+-        switch (mSafeBrowsingState) {
+-            case SafeBrowsingState.STANDARD_PROTECTION:
+-                return mPreference
+-                        .getContext()
+-                        .getString(R.string.safety_hub_safe_browsing_on_title);
+-            case SafeBrowsingState.ENHANCED_PROTECTION:
+-                return mPreference
+-                        .getContext()
+-                        .getString(R.string.safety_hub_safe_browsing_enhanced_title);
+-            case SafeBrowsingState.NO_SAFE_BROWSING:
+-                return mPreference
+-                        .getContext()
+-                        .getString(R.string.prefs_safe_browsing_no_protection_summary);
+-            default:
+-                assert false : "Should not be reached.";
+-                return null;
+-        }
++        return mPreference.getContext().getString(R.string.drystone_safe_browsing_missing);
+     }
+ 
+     private @Nullable String getSummary() {
+-        switch (mSafeBrowsingState) {
+-            case SafeBrowsingState.STANDARD_PROTECTION:
+-                return mPreference
+-                        .getContext()
+-                        .getString(
+-                                isManaged()
+-                                        ? R.string.safety_hub_safe_browsing_on_summary_managed
+-                                        : R.string.safety_hub_safe_browsing_on_summary);
+-            case SafeBrowsingState.ENHANCED_PROTECTION:
+-                return mPreference
+-                        .getContext()
+-                        .getString(
+-                                isManaged()
+-                                        ? R.string.safety_hub_safe_browsing_enhanced_summary_managed
+-                                        : R.string.safety_hub_safe_browsing_enhanced_summary);
+-            case SafeBrowsingState.NO_SAFE_BROWSING:
+-                return mPreference
+-                        .getContext()
+-                        .getString(
+-                                isManaged()
+-                                        ? R.string.safety_hub_safe_browsing_off_summary_managed
+-                                        : R.string.safety_hub_safe_browsing_off_summary);
+-            default:
+-                assert false : "Should not be reached.";
+-                return null;
+-        }
++        return mPreference
++                .getContext()
++                .getString(R.string.drystone_safe_browsing_missing_explanation);
+     }
+ 
+     private @Nullable String getPrimaryButtonText() {
+-        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING && !isManaged()) {
+-            return mPreference.getContext().getString(R.string.safety_hub_turn_on_button);
+-        }
+-
+         return null;
+     }
+ 
+     private View.@Nullable OnClickListener getPrimaryButtonListener() {
+-        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING && !isManaged()) {
+-            return v -> {
+-                mDelegate.startSettingsForModule(SafeBrowsingSettingsFragment.class);
+-                recordDashboardInteractions(DashboardInteractions.GO_TO_SAFE_BROWSING_SETTINGS);
+-            };
+-        }
+-
+         return null;
+     }
+ 
+     private @Nullable String getSecondaryButtonText() {
+-        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING || isManaged()) {
+-            return null;
+-        }
+-
+-        return mPreference
+-                .getContext()
+-                .getString(R.string.safety_hub_go_to_security_settings_button);
++        return null;
+     }
+ 
+     private View.@Nullable OnClickListener getSecondaryButtonListener() {
+-        if (mSafeBrowsingState == SafeBrowsingState.NO_SAFE_BROWSING || isManaged()) {
+-            return null;
+-        }
+-
+-        return v -> {
+-            mDelegate.startSettingsForModule(SafeBrowsingSettingsFragment.class);
+-            recordDashboardInteractions(DashboardInteractions.GO_TO_SAFE_BROWSING_SETTINGS);
+-        };
++        return null;
+     }
+ }
+diff --git a/components/safe_browsing/core/common/features.cc b/components/safe_browsing/core/common/features.cc
+index e82d4e5..09864f5 100644
+--- a/components/safe_browsing/core/common/features.cc
++++ b/components/safe_browsing/core/common/features.cc
+@@ -195,5 +195,6 @@ constexpr base::FeatureParam<int> kCsdKeyboardLockUniformPageMaxColorRange{
+     /*default_value=*/10};
+ 
+-BASE_FEATURE(kClientSideDetectionKillswitch, base::FEATURE_DISABLED_BY_DEFAULT);
++// Drystone does not send the addresses of suspicious pages to Google.
++BASE_FEATURE(kClientSideDetectionKillswitch, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kClientSideDetectionLocalResourceCheckFix,
+diff --git a/components/safe_browsing/core/common/safe_browsing_prefs.cc b/components/safe_browsing/core/common/safe_browsing_prefs.cc
+index 71ef1f8..01486ff 100644
+--- a/components/safe_browsing/core/common/safe_browsing_prefs.cc
++++ b/components/safe_browsing/core/common/safe_browsing_prefs.cc
+@@ -256,8 +256,6 @@ bool IsSafeBrowsingEnabled(const PrefService& prefs) {
+ 
+ bool IsEnhancedProtectionEnabled(const PrefService& prefs) {
+-  // SafeBrowsingEnabled is checked too due to devices being out
+-  // of sync or not on a version that includes SafeBrowsingEnhanced pref.
+-  return prefs.GetBoolean(prefs::kSafeBrowsingEnhanced) &&
+-         IsSafeBrowsingEnabled(prefs);
++  // Enhanced protection sends visited addresses and page contents to Google.
++  return false;
+ }
+ 
+@@ -283,7 +281,6 @@ bool IsExtendedReportingEnabled(const PrefService& prefs) {
+     return IsEnhancedProtectionEnabled(prefs);
+   }
+-  return (IsSafeBrowsingEnabled(prefs) &&
+-          prefs.GetBoolean(prefs::kSafeBrowsingScoutReportingEnabled)) ||
+-         IsEnhancedProtectionEnabled(prefs);
++  // No reports about dangerous sites to Google.
++  return false;
+ }
+ 
+diff --git a/components/segmentation_platform/public/features.cc b/components/segmentation_platform/public/features.cc
+index 6c4e914..0523e05 100644
+--- a/components/segmentation_platform/public/features.cc
++++ b/components/segmentation_platform/public/features.cc
+@@ -200,5 +200,5 @@ constexpr base::FeatureParam<int> kMaxDefaultBrowserMagicStackIosImpressions{
+     /*default_value=*/6};
+ 
+-BASE_FEATURE(kAndroidTipsNotifications, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kAndroidTipsNotifications, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kAndroidTipsNotificationsV2, base::FEATURE_DISABLED_BY_DEFAULT);

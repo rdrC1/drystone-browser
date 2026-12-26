@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,13 @@ def job(number, run=True):
     return "Running job" in shell(f"cmd jobscheduler run -f {APP} {number}", check=False)
 
 
+def clear_log():
+    """Android sometimes refuses this for a moment."""
+    def clear():
+        return subprocess.run([ADB, "logcat", "-c"], capture_output=True).returncode == 0
+    wait("empty log", clear, seconds=20)
+
+
 def log():
     return adb("logcat", "-d", "-s", "DrystoneUpdater")
 
@@ -131,12 +139,15 @@ def fresh(apk, allowed=True, notifications=True):
     Releases.cut_after = None
     later(0)
     adb("uninstall", APP, check=False)
+    # A second after a task is gone, Android kills all processes with the app's name. That would
+    # also hit the new installation, and its start would never end.
+    time.sleep(2)
     adb("install", str(apk))
     # Older versions of Android do not know these permissions.
     for permission in ["ACCESS_LOCAL_NETWORK"] + ["POST_NOTIFICATIONS"] * notifications:
         shell(f"pm grant {APP} android.permission.{permission}", check=False)
     shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES {'allow' if allowed else 'deny'}")
-    adb("logcat", "-c")
+    clear_log()
     Releases.requests.clear()
     shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
     wait("regular check planned", lambda: str(CHECK) in shell(f"dumpsys jobscheduler {APP}"))
@@ -156,6 +167,24 @@ def start():
     shell(f"am force-stop {APP}")
     shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
     time.sleep(2)
+
+
+def status():
+    """What the browser says about the updates."""
+    def find():
+        shell(f"am force-stop {APP}")
+        shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
+        time.sleep(1)
+        text = screen()
+        # A warning may cover it.
+        if "not now" in text.lower():
+            press("Not now")
+            time.sleep(1)
+            text = screen()
+        return re.search(r'text="Status ([A-Z]+): ([^"]*)"', text)
+    state, text = wait("status", find).groups()
+    shell("input keyevent HOME")
+    return state, text
 
 
 def page():
@@ -284,6 +313,7 @@ def silent_update():
     check_again()
     assert downloads() == count and installed() == 2
     print("ok: no update to the same version", flush=True)
+    assert status()[0] == "CURRENT", status()
 
 
 def updater_works(code):
@@ -309,7 +339,8 @@ def wrong_signature():
     refused("wrong signature", "Installation: [1-7] .*(signature|UPDATE_INCOMPATIBLE)")
     text = page()
     assert "could not be installed" in text and "up to date" not in text, words(text)
-    print("ok: the page says that an update failed", flush=True)
+    assert status()[0] == "FAILED", status()
+    print("ok: page and browser say that an update failed", flush=True)
 
 
 def older_version():
@@ -396,6 +427,37 @@ def warnings():
     print("ok: reminds in the browser of a waiting update", flush=True)
 
 
+def honest_status():
+    """The browser only says that it is up to date if that is known."""
+    fresh(Apps.old())
+    assert status()[0] == "UNKNOWN", status()
+    Releases.files = {"update.json": b"<html>"}
+    check_again()
+    assert status()[0] == "UNKNOWN", status()
+    offer(Apps.old(), 1)
+    check_again()
+    assert status()[0] == "CURRENT", status()
+    # Moving the clock can start the regular check, which must not succeed now.
+    Releases.files = {}
+    later(4)
+    assert status()[0] == "UNKNOWN", status()
+    text = page()
+    assert "up to date" not in text, words(text)
+    later(-1)
+    assert status()[0] == "UNKNOWN", status()
+    later(36)
+    assert status()[0] == "OUTDATED", status()
+    text = page()
+    assert "up to date" not in text, words(text)
+    later(0)
+    shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES deny")
+    offer(Apps.new(), 2)
+    check_again()
+    state, text = status()
+    assert state == "WAITING" and "1.0.0.2" in text, (state, text)
+    print("ok: the browser says what is known about the updates", flush=True)
+
+
 def outdated():
     """The warning about old versions comes, even if there is a newer release every day."""
     fresh(Apps.old(), allowed=False, notifications=False)
@@ -422,6 +484,25 @@ def bad_descriptions():
     print("ok: bad descriptions", flush=True)
 
 
+def looks_like_the_browser():
+    """The page is as light or dark as the browser, which can differ from Android."""
+    folder = pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder))
+    for dark in "false", "true":
+        shell(f"am force-stop {APP}")
+        shell(f"am start -W -n {PAGE} --ez dark {dark}")
+        wait("page", lambda: "1.0.0.2" in screen())
+        shell("screencap -p /sdcard/page.png; screencap /sdcard/page.raw")
+        adb("pull", "/sdcard/page.png", str(folder / f"page-dark-{dark}.png"))
+        adb("pull", "/sdcard/page.raw", str(Apps.folder / "page.raw"))
+        raw = (Apps.folder / "page.raw").read_bytes()
+        width, height = struct.unpack("<II", raw[:8])
+        # One pixel of the empty part at the bottom.
+        start = len(raw) - 4 * width * height + 4 * (width * (height * 3 // 4) + width // 2)
+        brightness = sum(raw[start:start + 3]) / 3
+        assert (brightness < 80) if dark == "true" else (brightness > 200), (dark, brightness)
+    print("ok: the page is as light or dark as the browser", flush=True)
+
+
 def asks():
     """Without permission, nothing happens until the user says yes to Android's question."""
     fresh(Apps.old(), allowed=False)
@@ -434,9 +515,7 @@ def asks():
     wait("page", lambda: "1.0.0.2" in screen())
     # The emulator's graphics driver for Android 17 cannot take pictures.
     if sdk < 37:
-        shell("screencap -p /sdcard/page.png")
-        adb("pull", "/sdcard/page.png",
-            os.environ.get("SCREENSHOT", str(Apps.folder / "page.png")))
+        looks_like_the_browser()
     shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")
     print("ok: asks when it may not install alone", flush=True)
     if sdk < 31:
@@ -447,8 +526,8 @@ def asks():
 
 
 SILENT = [silent_update, wrong_signature, older_version, another_app, wrong_size, interruptions]
-ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, bad_descriptions,
-          asks]
+ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
+          bad_descriptions, asks]
 
 
 def main():

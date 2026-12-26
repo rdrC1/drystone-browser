@@ -1,0 +1,46 @@
+Put the address bar at the bottom
+
+It is easier to reach there. Settings > Address bar and a long press on the bar still move it to
+the top. Whoever has chosen a place already keeps it.
+
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
+index 1f79e585dd..d9d9572028 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
+@@ -49,8 +49,8 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+     private @HighlightedOption int mHighlightedOption;
+ 
+-    // We choose this as a "default return value" because top omnibox is the default today. Choose
+-    // TOP_SETTINGS because TOP_LONG_PRESS causes an animation (see ToolbarPositionController).
++    // Drystone's address bar is at the bottom unless someone moves it. BOTTOM_SETTINGS, because
++    // BOTTOM_LONG_PRESS causes an animation (see ToolbarPositionController).
+     private static final @ToolbarPositionAndSource int DEFAULT_POSITION_AND_SOURCE =
+-            ToolbarPositionAndSource.TOP_SETTINGS;
++            ToolbarPositionAndSource.BOTTOM_SETTINGS;
+ 
+     public AddressBarPreference(Context context, AttributeSet attrs) {
+@@ -97,5 +97,5 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+      * Returns whether the toolbar is user-configured to show on top. If no value has been set
+      * explicitly by the user a default param is used. The value of the default param is
+-     * configurable for experimental purposes but defaults to top.
++     * configurable for experimental purposes but defaults to bottom.
+      */
+     public static boolean isToolbarConfiguredToShowOnTop() {
+@@ -137,4 +137,10 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+                 return existingPositionAndSource;
+             }
++            // ... nobody chose a place yet, local state only holds the default of an older version:
++            if (!sharedPreferencesManager.contains(ChromePreferenceKeys.TOOLBAR_TOP_ANCHORED)) {
++                localPrefService.setBoolean(
++                        Pref.IS_OMNIBOX_IN_BOTTOM_POSITION, existingPositionAsBool);
++                return existingPositionAndSource;
++            }
+             // ... the prefs don't agree. Use local state as source of truth:
+             @ToolbarPositionAndSource int positionAndSource = fromLocalState(existingLocalState);
+@@ -257,5 +263,5 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+     private static @ToolbarPositionAndSource int fromLocalState(boolean isInBottomPosition) {
+         if (isInBottomPosition) return ToolbarPositionAndSource.BOTTOM_SETTINGS;
+-        return DEFAULT_POSITION_AND_SOURCE;
++        return ToolbarPositionAndSource.TOP_SETTINGS;
+     }
+ }

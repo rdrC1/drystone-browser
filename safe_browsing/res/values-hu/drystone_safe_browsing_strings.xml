@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Drystone Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+<resources>
+    <string name="drystone_safe_browsing_missing">Nincs figyelmeztetés veszélyes webhelyekre</string>
+    <string name="drystone_safe_browsing_missing_explanation">A Chrome a Google-t kérdezi a veszélyes webhelyekről. A Drystone nem, ezért még nem tud figyelmeztetni rájuk. Nézze meg a címet, mielőtt jelszót ír be vagy fájlt telepít.</string>
+</resources>

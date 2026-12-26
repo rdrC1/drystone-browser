@@ -34,5 +34,6 @@ await mustRefuse("Nonsense", keyPage.pem("ENCRYPTED PRIVATE KEY", nonsense)
 
 writeFileSync(`${folder}/SIGNING_KEY`, keyPage.toBase64(made.encrypted));
 writeFileSync(`${folder}/SIGNING_KEY_PASSWORD`, made.password);
+writeFileSync(`${folder}/key-file`, made.file);
 writeFileSync(`${folder}/signing-certificate.pem`, keyPage.pem("CERTIFICATE", made.cert));
 console.log(elements.state.textContent);

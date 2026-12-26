@@ -34,7 +34,7 @@ jobs:
         with:
           image: system-images;android-${{ matrix.android }};default;x86_64
       - name: Test
-        run: SCREENSHOT=page.png updater/testapp/test.py
+        run: SCREENSHOTS=. updater/testapp/test.py
       - name: Details
         if: always()
         run: |
@@ -49,7 +49,7 @@ jobs:
         with:
           name: page-${{ matrix.android }}
           path: |
-            page.png
+            page-dark-*.png
             logcat.txt
           if-no-files-found: ignore
           retention-days: 3
@@ -63,6 +63,10 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/test_release.py
+      # As in a rehearsal of a release: everything has to work without the preinstalled tools.
+      - uses: ./.github/actions/make-room
+      # Before the emulator, which would install them too.
+      - run: scripts/install_build_tools.sh
       - uses: ./.github/actions/emulator
         with:
           image: system-images;android-31;default;x86_64
@@ -78,6 +82,11 @@ jobs:
         run: |
           export SIGNING_KEY=x SIGNING_KEY_PASSWORD=x
           ! PATH="$JAVA_HOME_17_X64/bin:$PATH" scripts/sign.sh files/unsigned.apk files/old.apk
+      - name: Find mistakes in the secrets
+        run: |
+          mv signing-certificate.pem "$RUNNER_TEMP"
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" scripts/test_check_key.sh files/unsigned.apk 819506000
+          mv "$RUNNER_TEMP/signing-certificate.pem" .
       - name: Sign, check and install
         run: |
           scripts/check_apk.sh files/unsigned.apk 819506000

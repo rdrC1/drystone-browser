@@ -1,9 +1,18 @@
 name: Build test APK on many machines
 
-# Started by hand only, for real releases. Needs a public repository.
+# For real releases, or by hand. Needs a public repository.
 # Sixteen machines each compile a share of the files, then one builds the APK from them.
+# By hand with a version and its code, it rehearses a release: the app gets the final id, is signed
+# with a throwaway key and tested, and nobody can download it.
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: To rehearse a release, its Chromium version
+        type: string
+      code:
+        description: To rehearse a release, its version code (scripts/release.py plan shows both)
+        type: string
   # For release.yml, which signs the APK afterwards.
   workflow_call:
     inputs:
@@ -14,6 +23,10 @@ on:
       code:
         description: Android's version code of the release
         type: string
+        required: true
+      upload:
+        description: Hand over the unsigned app. Everybody can download it then.
+        type: boolean
         required: true
 
 permissions:
@@ -89,9 +102,43 @@ jobs:
         if: inputs.version
         run: scripts/check_codecs.py "$WORK"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.version
+        if: inputs.upload
         with:
           name: unsigned
           path: ${{ env.WORK }}/src/out/release/apks/ChromePublic.apk
           compression-level: 0
           retention-days: 3
+      - name: "Rehearsal: make room for an emulator"
+        if: inputs.version && !inputs.upload
+        run: |
+          mv "$WORK/src/out/release/apks/ChromePublic.apk" "$RUNNER_TEMP/unsigned.apk"
+          # Helpers of the build may still run there.
+          sudo fuser -km "$WORK" || true
+          sleep 2
+          sudo umount "$WORK"
+          rm "$HOME/drystone.img"
+          df -h /
+      - if: inputs.version && !inputs.upload
+        uses: ./.github/actions/emulator
+        with:
+          image: system-images;android-31;google_apis;x86_64
+      - name: "Rehearsal: sign with a throwaway key"
+        if: inputs.version && !inputs.upload
+        env:
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ inputs.code }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=
+          if gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir "$RUNNER_TEMP/last"; then
+            last=$RUNNER_TEMP/last/Drystone.apk
+          fi
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" scripts/rehearse_signing.sh \
+            "$RUNNER_TEMP/unsigned.apk" "$VERSION" "$CODE" "$RUNNER_TEMP/signed" ${last:+"$last"}
+      - name: "Rehearsal: start the app and let it look for updates"
+        if: inputs.version && !inputs.upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before=$(find "$RUNNER_TEMP/signed" -name before.apk)
+          scripts/test_signed_app.sh "$RUNNER_TEMP/signed/Drystone.apk" "$before"

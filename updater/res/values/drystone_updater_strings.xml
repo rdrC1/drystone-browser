@@ -34,4 +34,9 @@ found in the LICENSE file.
     <string name="drystone_update_show">Show updates</string>
     <string name="drystone_update_try_again">Try again</string>
     <string name="drystone_update_gave_up">Version %1$s could not be installed</string>
+    <string name="drystone_update_gave_up_text">Drystone tried it several times. Without updates, security holes stay open.</string>
+    <string name="drystone_update_found_text">Drystone installs it while you are not using the phone.</string>
+    <string name="drystone_update_found_by_hand">Drystone needs your permission to install it.</string>
+    <string name="drystone_update_old_check">No check for updates for days</string>
+    <string name="drystone_update_unknown_text">Drystone cannot tell yet whether there is a newer version.</string>
 </resources>

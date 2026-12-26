@@ -39,6 +39,32 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.next_release(new, [old, new], True), (new, 1))
         self.assertEqual(release.next_release(new, [new + "-9", new], True), (new, 10))
 
+    def test_newest_stable(self):
+        def newest(*served):
+            answer = {"releases": [{"version": version, "serving": {}} | (
+                                       {} if share is None else {"fraction": share})
+                                   for version, share in served]}
+            with unittest.mock.patch.object(release.check_release, "fetch",
+                                            return_value=json.dumps(answer)):
+                return release.check_release.newest_stable()
+
+        # As on 2026-12-25 and, with two versions being replaced, on 2026-12-15.
+        early, old = ("160.0.8195.60", 0.0025), ("159.0.8154.107", 0)
+        self.assertEqual(newest(early, ("159.0.8154.112", 0.995), old), "159.0.8154.112")
+        self.assertEqual(newest(("159.0.8154.58", 0.4975), ("159.0.8154.107", 0.24875)),
+                         "159.0.8154.107")
+        self.assertEqual(newest(("99.0.1.1", 0.5), ("100.0.1.1", 0.5)), "100.0.1.1")
+        withdrawn = {"version": "161.0.1.1", "fraction": 1, "serving": {"endTime": "2026-12-25"}}
+        nothing = {"version": "161.0.1.1", "fraction": None, "serving": {}}
+        for answer in {"releases": [withdrawn]}, {"releases": [nothing]}, {}, [], None:
+            with (unittest.mock.patch.object(release.check_release, "fetch",
+                                             return_value=json.dumps(answer)),
+                  self.assertRaises(ValueError)):
+                release.check_release.newest_stable()
+        for served in [[], [early, old], [("160.0.8195.60", None)]]:
+            with self.assertRaises(ValueError):
+                newest(*served)
+
     def test_attempts(self):
         now = datetime.datetime(2026, 12, 25, 12, tzinfo=datetime.timezone.utc)
 

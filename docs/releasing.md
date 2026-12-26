@@ -5,10 +5,12 @@
 `release.yml` runs every four hours.
 
 1. **Plan.** `scripts/release.py plan` compares the newest stable Chromium and our own changes
-   with the last release. If the patches do not fit the new version, everything stops here.
+   with the last release. Versions that Google serves to less than 5% of phones do not count: they
+   can lack fixes that the current one has. If the patches do not fit the new version, everything
+   stops here.
 2. **Build.** 16 machines compile, one joins the result. `scripts/check_codecs.py` stops the
    release if the app contains FFmpeg's H.264 or AAC decoders or OpenH264.
-3. **Sign.** The only job that can read the key. It compiles nothing and runs only our own scripts
+3. **Sign.** The only job of a release that can read the key. It compiles nothing and runs only our own scripts
    and Android's tools. The app id and the version code are checked before the key is there, and
    afterwards that the signature matches `signing-certificate.pem`.
 4. **Test.** The last release is installed in an emulator, updated to the new one and started. Then
@@ -42,6 +44,10 @@ Create it with `tools/signing-key.html`, opened from a local file. The key exist
 in the `release` environment of this repository, as the secrets `SIGNING_KEY` and
 `SIGNING_KEY_PASSWORD`, and in an encrypted file of which the owner keeps two offline copies, apart
 from its password. Only the certificate is public.
+
+`SIGNING_KEY` is the value from the page's button. The whole text of the key file works too. To find
+out whether both secrets are right, start `check-key.yml` by hand ("Check the signing key" under
+Actions). It names what is wrong and never shows the values.
 
 Settings this relies on:
 
