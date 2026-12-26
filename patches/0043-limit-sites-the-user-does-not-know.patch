@@ -1,19 +1,20 @@
 Limit sites that the user does not know yet
 
 Sites that are new to the user run without V8's optimizing compilers, where many of the flaws used
-in attacks were. A site is known when it was first visited more than a day ago, is used often, is
-the search engine's results page, or is on the list of well-known sites inside the app.
+in attacks were. A site is known when it was first visited more than a day ago, is the search
+engine's results page, or is on a short list of large sites in the patch.
 
-This is Chromium's own mode, switched on, with three differences: it works without Safe Browsing, a
-missing list no longer makes every site known, and service workers are limited too, also when they
+This is Chromium's own mode, switched on, with five differences: it works without Safe Browsing, the
+list of well-known sites is our own, pages without encryption never become known, tapping and
+scrolling can't make a site known within a day, and service workers are limited too, also when they
 start before any page of their site.
 There is a switch for it in the privacy settings.
 
 diff --git a/chrome/android/java/res/xml/privacy_preferences.xml b/chrome/android/java/res/xml/privacy_preferences.xml
-index 87bd7f6..b02b8c2 100644
+index 5c4464c..2263e94 100644
 --- a/chrome/android/java/res/xml/privacy_preferences.xml
 +++ b/chrome/android/java/res/xml/privacy_preferences.xml
-@@ -82,4 +82,9 @@ found in the LICENSE file.
+@@ -78,4 +78,9 @@ found in the LICENSE file.
          android:title="@string/website_settings_privacy_and_security_javascript_optimizer_row_label"
          android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings" />
 +    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
@@ -24,16 +25,16 @@ index 87bd7f6..b02b8c2 100644
      <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
          android:key="can_make_payment"
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
-index cc3eab5..24a2bdc 100644
+index 512f512..c515ccf 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
-@@ -101,4 +101,5 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+@@ -100,4 +100,5 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
      private static final String PREF_INCOGNITO_LOCK = "incognito_lock";
      private static final String PREF_JAVASCRIPT_OPTIMIZER = "javascript_optimizer";
 +    private static final String PREF_LIMIT_NEW_SITES = "limit_new_sites";
      @VisibleForTesting static final String PREF_DO_NOT_TRACK = "do_not_track";
      @VisibleForTesting static final String PREF_UNIVERSAL_OPT_OUT = "universal_opt_out";
-@@ -207,4 +208,8 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+@@ -204,4 +205,8 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
          canMakePaymentPref.setOnPreferenceChangeListener(this);
  
 +        ChromeSwitchPreference limitNewSitesPref =
@@ -42,7 +43,7 @@ index cc3eab5..24a2bdc 100644
 +
          // TODO(crbug.com/349860796): Remove old version (PREF_HTTPS_FIRST_MODE_LEGACY)
          // when new settings are fully rolled out.
-@@ -368,4 +373,9 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+@@ -359,4 +364,9 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
              UserPrefs.get(getProfile())
                      .setBoolean(Pref.CAN_MAKE_PAYMENT_ENABLED, (boolean) newValue);
 +        } else if (PREF_LIMIT_NEW_SITES.equals(key)) {
@@ -52,7 +53,7 @@ index cc3eab5..24a2bdc 100644
 +                            (boolean) newValue);
          } else if (PREF_HTTPS_FIRST_MODE_LEGACY.equals(key)) {
              // TODO(crbug.com/349860796): Remove once new settings are fully rolled out.
-@@ -413,4 +423,17 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+@@ -395,4 +405,17 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
          }
  
 +        ChromeSwitchPreference limitNewSitesPref =
@@ -88,36 +89,18 @@ index 1289ace..220434c 100644
  }
  
 diff --git a/chrome/browser/site_protection/BUILD.gn b/chrome/browser/site_protection/BUILD.gn
-index b5f1716..af91e5c 100644
+index b5f1716..af4fcf4 100644
 --- a/chrome/browser/site_protection/BUILD.gn
 +++ b/chrome/browser/site_protection/BUILD.gn
-@@ -23,5 +23,13 @@ static_library("utils") {
+@@ -23,4 +23,6 @@ static_library("utils") {
      "//content/public/browser",
      "//content/public/common",
 +    "//net",
 +    "//url",
    ]
-+
-+  if (is_android) {
-+    deps += [
-+      "//components/safe_browsing/android:real_time_url_checks_allowlist",
-+    ]
-+  }
  }
- 
-@@ -66,4 +74,10 @@ static_library("site_protection") {
-     "//url",
-   ]
-+
-+  if (is_android) {
-+    deps += [
-+      "//components/safe_browsing/android:real_time_url_checks_allowlist",
-+    ]
-+  }
- }
- 
 diff --git a/chrome/browser/site_protection/site_familiarity_fetcher.cc b/chrome/browser/site_protection/site_familiarity_fetcher.cc
-index bc04c7e..d6c53b3 100644
+index bc04c7e..df4b9e3 100644
 --- a/chrome/browser/site_protection/site_familiarity_fetcher.cc
 +++ b/chrome/browser/site_protection/site_familiarity_fetcher.cc
 @@ -6,4 +6,5 @@
@@ -126,31 +109,30 @@ index bc04c7e..d6c53b3 100644
 +#include "build/build_config.h"
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/history/history_service_factory.h"
-@@ -22,4 +23,8 @@
- #include "url/origin.h"
+@@ -113,4 +114,11 @@ void SiteFamiliarityFetcher::Start(const GURL& url,
+   }
  
-+#if BUILDFLAG(IS_ANDROID)
-+#include "components/safe_browsing/android/real_time_url_checks_allowlist.h"
-+#endif
++  if (!fetch_url_.SchemeIsCryptographic()) {
++    // Without encryption anybody on the way can answer in the name of a site
++    // that the user visited before. So such pages never become familiar.
++    OnComputedVerdict(Verdict::kUnfamiliar);
++    return;
++  }
 +
- namespace site_protection {
- 
-@@ -159,4 +164,14 @@ void SiteFamiliarityFetcher::Start(const GURL& url,
+   if (base::FeatureList::IsEnabled(
+           kSkipSiteFamiliarityDeferralForDefaultSearchEngine) &&
+@@ -159,4 +167,10 @@ void SiteFamiliarityFetcher::Start(const GURL& url,
  void SiteFamiliarityFetcher::
      StartFetchingSafeBrowsingHighConfidenceAllowlist() {
 +#if BUILDFLAG(IS_ANDROID)
-+  // Looks in the list itself. The database manager says that every site is
-+  // well known when the list is missing, and that none is when the warnings
-+  // about dangerous sites are off.
-+  OnGotHighConfidenceAllowlistResult(
-+      safe_browsing::RealTimeUrlChecksAllowlist::GetInstance()->IsInAllowlist(
-+          fetch_url_) == safe_browsing::RealTimeUrlChecksAllowlist::
-+                             IsInAllowlistResult::kInAllowlist,
-+      /*logging_details=*/std::nullopt);
++  // Google's list was made to save lookups, not to say whom to trust: it also
++  // holds advertising networks, proxies and hosts where anybody can publish.
++  OnGotHighConfidenceAllowlistResult(IsWellKnownSite(fetch_url_),
++                                     /*logging_details=*/std::nullopt);
 +#else
  #if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
    if (g_browser_process->safe_browsing_service()) {
-@@ -176,4 +191,5 @@ void SiteFamiliarityFetcher::
+@@ -176,4 +190,5 @@ void SiteFamiliarityFetcher::
        /*url_on_safe_browsing_high_confidence_allowlist=*/true,
        /*logging_details=*/std::nullopt);
 +#endif  // BUILDFLAG(IS_ANDROID)
@@ -169,33 +151,79 @@ index b0b5a8d..b403881 100644
    if (profile && !profile->IsOffTheRecord()) {
      bool is_top_frame = navigation_handle().IsInPrimaryMainFrame();
 diff --git a/chrome/browser/site_protection/site_familiarity_utils.cc b/chrome/browser/site_protection/site_familiarity_utils.cc
-index 2d03f59..c3acf7f 100644
+index 2d03f59..63724d1 100644
 --- a/chrome/browser/site_protection/site_familiarity_utils.cc
 +++ b/chrome/browser/site_protection/site_familiarity_utils.cc
-@@ -5,5 +5,10 @@
+@@ -5,5 +5,11 @@
  #include "chrome/browser/site_protection/site_familiarity_utils.h"
  
 +#include <memory>
 +#include <set>
++#include <string_view>
 +
++#include "base/containers/fixed_flat_set.h"
  #include "base/metrics/field_trial_params.h"
 +#include "base/supports_user_data.h"
-+#include "build/build_config.h"
  #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -22,7 +27,19 @@
+@@ -22,7 +28,64 @@
  #include "content/public/browser/web_contents.h"
  #include "content/public/common/content_features.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 +#include "net/base/schemeful_site.h"
 +#include "url/gurl.h"
-+
-+#if BUILDFLAG(IS_ANDROID)
-+#include "components/safe_browsing/android/real_time_url_checks_allowlist.h"
-+#endif
++#include "url/url_constants.h"
  
  namespace site_protection {
  namespace {
 +constexpr char kFamiliarSitesKey[] = "drystone_familiar_sites";
++
++// Sites that run at full speed from the first visit. Only sites that write their
++// own pages belong here: no advertising networks, whose frames run the scripts of
++// any advertiser, no proxies, and no hosts where anybody can publish. Sorted.
++constexpr auto kWellKnownSites =
++    base::MakeFixedFlatSet<std::string_view>(base::sorted_unique, {
++        "accuweather.com", "adobe.com", "agoda.com", "airbnb.com",
++        "aliexpress.com", "allegro.pl", "amazon.ae", "amazon.ca",
++        "amazon.co.jp", "amazon.co.uk", "amazon.com", "amazon.com.au",
++        "amazon.com.br", "amazon.com.mx", "amazon.com.tr", "amazon.de",
++        "amazon.es", "amazon.fr", "amazon.in", "amazon.it", "amazon.nl",
++        "americanexpress.com", "android.com", "apple.com", "asahi.com",
++        "asus.com", "bankofamerica.com", "bbc.co.uk", "bbc.com", "bestbuy.com",
++        "bing.com", "bol.com", "booking.com", "brave.com", "cambridge.org",
++        "canva.com", "capitalone.com", "chase.com", "chatgpt.com", "chess.com",
++        "claude.ai", "claude.com", "cloud.microsoft", "cloudflare.com",
++        "cnn.com", "corriere.it", "costco.com", "coursera.org",
++        "crunchyroll.com", "dailymotion.com", "discord.com", "disneyplus.com",
++        "doordash.com", "duckduckgo.com", "ea.com", "ebay.co.uk", "ebay.com",
++        "ebay.de", "ebay.it", "ecosia.org", "elmundo.es", "elpais.com",
++        "epicgames.com", "espn.com", "etsy.com", "europa.eu", "expedia.com",
++        "facebook.com", "fedex.com", "fidelity.com", "gemini.google",
++        "hbomax.com", "hm.com", "homedepot.com", "hotels.com", "hp.com",
++        "hulu.com", "icloud.com", "ikea.com", "imdb.com", "instagram.com",
++        "intuit.com", "klarna.com", "lefigaro.fr", "lego.com", "lemonde.fr",
++        "lenovo.com", "lg.com", "lichess.org", "linkedin.com", "live.com",
++        "lowes.com", "marriott.com", "mercadolibre.com.ar",
++        "mercadolibre.com.mx", "mercadolivre.com.br", "merriam-webster.com",
++        "messenger.com", "microsoft.com", "microsoftonline.com",
++        "minecraft.net", "msn.com", "naver.com", "netflix.com", "news.com.au",
++        "nih.gov", "nike.com", "nintendo.com", "noaa.gov", "nu.nl",
++        "nvidia.com", "nytimes.com", "office.com", "office365.com",
++        "openai.com", "opera.com", "orf.at", "otto.de", "outlook.com",
++        "paramountplus.com", "paypal.com", "pinterest.com", "playstation.com",
++        "primevideo.com", "quora.com", "reddit.com", "repubblica.it",
++        "reuters.com", "samsung.com", "schwab.com", "sciencedirect.com",
++        "seznam.cz", "shein.com", "slack.com", "snapchat.com", "sony.com",
++        "speedtest.net", "spiegel.de", "spotify.com", "steamcommunity.com",
++        "steampowered.com", "stripe.com", "tagesschau.de", "target.com",
++        "telegram.org", "telegraph.co.uk", "temu.com", "theguardian.com",
++        "threads.com", "tiktok.com", "trip.com", "twitch.tv", "twitter.com",
++        "uber.com", "ubereats.com", "ups.com", "usatoday.com", "usps.com",
++        "vinted.com", "walmart.com", "wayfair.com", "weather.com",
++        "wellsfargo.com", "welt.de", "whatsapp.com", "wikipedia.org",
++        "wiley.com", "x.com", "xbox.com", "yahoo.co.jp", "yahoo.com",
++        "youtube.com", "zara.com", "zeit.de", "zoom.us",
++    });
 +
 +struct FamiliarSites : public base::SupportsUserData::Data {
 +  std::set<net::SchemefulSite> sites;
@@ -203,7 +231,7 @@ index 2d03f59..c3acf7f 100644
 +
  HostContentSettingsMap* GetHostContentSettingsMap(
      content::WebContents* web_contents) {
-@@ -44,8 +61,7 @@ bool AreV8OptimizationsDisabledOnUnfamiliarSites(Profile* profile) {
+@@ -44,8 +107,7 @@ bool AreV8OptimizationsDisabledOnUnfamiliarSites(Profile* profile) {
  
  bool CanEnableBlockingJavascriptOptimizersForUnfamiliarSites(Profile* profile) {
 -  if (!safe_browsing::IsSafeBrowsingEnabled(*profile->GetPrefs())) {
@@ -215,7 +243,7 @@ index 2d03f59..c3acf7f 100644
 +  // is part of the app.
  
    if (!base::FeatureList::IsEnabled(
-@@ -248,4 +264,45 @@ void EnableV8Optimizations(content::WebContents* web_contents) {
+@@ -248,4 +310,49 @@ void EnableV8Optimizations(content::WebContents* web_contents) {
  }
  
 +void RememberSiteFamiliarity(Profile* profile,
@@ -249,23 +277,27 @@ index 2d03f59..c3acf7f 100644
 +  if (remembered && remembered->sites.contains(net::SchemefulSite(url))) {
 +    return true;
 +  }
-+#if BUILDFLAG(IS_ANDROID)
-+  return safe_browsing::RealTimeUrlChecksAllowlist::GetInstance()
-+             ->IsInAllowlist(url) ==
-+         safe_browsing::RealTimeUrlChecksAllowlist::IsInAllowlistResult::
-+             kInAllowlist;
-+#else
-+  return false;
-+#endif
++  return IsWellKnownSite(url);
++}
++
++bool IsWellKnownSite(const GURL& url) {
++  // Without encryption anybody on the way can answer in the name of the site.
++  if (!url.SchemeIs(url::kHttpsScheme)) {
++    return false;
++  }
++  return kWellKnownSites.contains(
++      net::registry_controlled_domains::GetDomainAndRegistry(
++          url,
++          net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES));
 +}
 +
  bool IsDefaultSearchEngineUrl(const GURL& url, Profile* profile) {
    TemplateURLService* template_url_service =
 diff --git a/chrome/browser/site_protection/site_familiarity_utils.h b/chrome/browser/site_protection/site_familiarity_utils.h
-index d745f09..3795761 100644
+index d745f09..bae62cf 100644
 --- a/chrome/browser/site_protection/site_familiarity_utils.h
 +++ b/chrome/browser/site_protection/site_familiarity_utils.h
-@@ -70,4 +70,15 @@ GetJavascriptOptimizerSettingSource(content::WebContents* web_contents);
+@@ -70,4 +70,19 @@ GetJavascriptOptimizerSettingSource(content::WebContents* web_contents);
  void EnableV8Optimizations(content::WebContents* web_contents);
  
 +// Remembers the last verdict about a site until the browser is closed.
@@ -279,24 +311,38 @@ index d745f09..3795761 100644
 +// an earlier verdict says otherwise. Pages always get a verdict of their own.
 +bool IsFamiliarWithoutNavigation(Profile* profile, const GURL& url);
 +
++// Whether the site is on Drystone's own short list of well-known sites and the
++// connection is encrypted.
++bool IsWellKnownSite(const GURL& url);
++
  // Returns true if the URL is to the default search engine's search results
  // page.
 diff --git a/components/safe_browsing/core/common/features.cc b/components/safe_browsing/core/common/features.cc
-index 09864f5..780aec2 100644
+index e82d4e5..f75acc8 100644
 --- a/components/safe_browsing/core/common/features.cc
 +++ b/components/safe_browsing/core/common/features.cc
-@@ -475,5 +475,5 @@ constexpr base::FeatureParam<std::string>
+@@ -474,5 +474,5 @@ constexpr base::FeatureParam<std::string>
  
  BASE_FEATURE(kMigrateToBlockV8OptimizerOnUnfamiliarSites,
 -             base::FEATURE_DISABLED_BY_DEFAULT);
 +             base::FEATURE_ENABLED_BY_DEFAULT);
  
  BASE_FEATURE_PARAM(
+@@ -480,5 +480,8 @@ BASE_FEATURE_PARAM(
+     kMigrateToBlockV8OptimizerOnUnfamiliarSitesMinSiteEngagementScore,
+     &kMigrateToBlockV8OptimizerOnUnfamiliarSites,
+-    10);
++    // At most 15 points count per calendar day, and 5 more for a site opened
++    // from the home screen. So nobody gets here within a day by keeping the user
++    // tapping, not even around midnight.
++    36);
+ BASE_FEATURE_PARAM(
+     base::TimeDelta,
 diff --git a/components/safe_browsing/core/common/safe_browsing_prefs.cc b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-index 01486ff..d6b2968 100644
+index 71ef1f8..8e60ef6 100644
 --- a/components/safe_browsing/core/common/safe_browsing_prefs.cc
 +++ b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-@@ -335,5 +335,5 @@ void RecordExtendedReportingMetrics(const PrefService& prefs) {
+@@ -338,5 +338,5 @@ void RecordExtendedReportingMetrics(const PrefService& prefs) {
  void RegisterProfilePrefs(PrefRegistrySimple* registry) {
    registry->RegisterBooleanPref(
 -      prefs::kJavascriptOptimizerBlockedForUnfamiliarSites, false);
