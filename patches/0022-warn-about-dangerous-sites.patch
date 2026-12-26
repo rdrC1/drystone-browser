@@ -423,6 +423,6 @@ index b4fdf70887..62e8ade0bf 100644
      public void onCreatePreferences(@Nullable Bundle bundle, @Nullable String s) {
          SettingsUtils.addPreferencesFromResource(this, getPreferenceResource());
 -        mPageTitle.set(getString(R.string.prefs_section_safe_browsing_title));
-+        mPageTitle.set(getString(R.string.drystone_danger_list_title));
++        mPageTitle.set(getString(R.string.drystone_danger_list_page_title));
  
          onCreatePreferencesInternal(bundle, s);

@@ -11,6 +11,7 @@ found in the LICENSE file.
     <string name="drystone_webgpu_summary">Néhány webhelynek 3D-s grafikához vagy mesterséges intelligenciához kell. Kikapcsolva biztonságosabb. A módosítás a Drystone bezárása és újranyitása után lép életbe.</string>
     <string name="drystone_optimizer_known_sites_only">Az ismert webhelyek teljes sebességgel futnak, a többi korlátozva</string>
     <string name="drystone_danger_list_title">Figyelmeztetés veszélyes webhelyekre</string>
+    <string name="drystone_danger_list_page_title">Veszélyes webhelyek</string>
     <string name="drystone_danger_list_working">Alapszintű figyelmeztetés veszélyes webhelyekre</string>
     <string name="drystone_danger_list_not_working">Nincs figyelmeztetés veszélyes webhelyekre</string>
     <string name="drystone_danger_list_on">Be, nyilvános listákkal ezen a telefonon</string>

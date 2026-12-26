@@ -11,6 +11,7 @@ found in the LICENSE file.
     <string name="drystone_webgpu_summary">A few sites need it for 3D graphics or AI. Off is safer. A change works after you close and reopen Drystone.</string>
     <string name="drystone_optimizer_known_sites_only">Full speed for sites you know, limited for the others</string>
     <string name="drystone_danger_list_title">Warnings about dangerous sites</string>
+    <string name="drystone_danger_list_page_title">Dangerous sites</string>
     <string name="drystone_danger_list_working">Basic warnings about dangerous sites</string>
     <string name="drystone_danger_list_not_working">No warnings about dangerous sites</string>
     <string name="drystone_danger_list_on">On, with public lists on this phone</string>
