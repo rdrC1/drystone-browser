@@ -1,0 +1,134 @@
+Take out what can't work without Google
+
+A few entries of Chromium led nowhere in this browser, because they need a sign-in to Google or a
+server of Google. They are gone: the theme collections of the start page (an empty page), the offer
+to translate pages, the tab groups and tabs of other devices, and the request to sign in on the page
+"Recent tabs". The window that advertises themes over the start page no longer opens; the menu leads
+to the same choices. The developer options show only after seven taps on the version, as in Chrome.
+
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabsSettings.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabsSettings.java
+index 689bd44..22f53cf 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabsSettings.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabsSettings.java
+@@ -36,5 +36,4 @@ import org.chromium.chrome.browser.settings.ChromeBaseSettingsFragment;
+ import org.chromium.chrome.browser.settings.search.ChromeBaseSearchIndexProvider;
+ import org.chromium.chrome.browser.tab.TabArchiveSettings;
+-import org.chromium.chrome.browser.tab_group_sync.TabGroupSyncFeatures;
+ import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
+ import org.chromium.components.browser_ui.settings.SettingsUtils;
+@@ -255,5 +254,6 @@ public class TabsSettings extends ChromeBaseSettingsFragment {
+ 
+     private static boolean isTabGroupSyncAutoOpenConfigurable(Profile profile) {
+-        return TabGroupSyncFeatures.isTabGroupSyncEnabled(profile);
++        // Drystone: groups of other devices need a sign-in to Google.
++        return false;
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/recent_tabs/RecentTabsRowAdapter.java b/chrome/android/java/src/org/chromium/chrome/browser/recent_tabs/RecentTabsRowAdapter.java
+index 30c7d7f..947e0d2 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/recent_tabs/RecentTabsRowAdapter.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/recent_tabs/RecentTabsRowAdapter.java
+@@ -1125,13 +1125,5 @@ public class RecentTabsRowAdapter extends BaseExpandableListAdapter {
+         }
+ 
+-        if (mRecentTabsManager.shouldShowPromo()) {
+-            addGroup(new SigninPromoGroup());
+-        } else {
+-            boolean recentlyClosedGroupIsOnlyHeader =
+-                    mRecentlyClosedTabsGroup.getChildrenCount() == 1;
+-            if (recentlyClosedGroupIsOnlyHeader) {
+-                addGroup(new EmptyStatePromoGroup());
+-            }
+-        }
++        // Drystone: tabs of other devices need a sign-in to Google, which this browser doesn't have.
+ 
+         // Add separator line after the recently closed tabs group.
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java
+index fc8ecbc..66dc1fa 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tracing/settings/DeveloperSettings.java
+@@ -14,6 +14,4 @@ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+-import org.chromium.base.version_info.Channel;
+-import org.chromium.base.version_info.VersionConstants;
+ import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+@@ -46,5 +44,4 @@ public class DeveloperSettings extends ChromeBaseSettingsFragment
+         if (sIsEnabledForTests != TriState.NOT_SET) return sIsEnabledForTests == TriState.TRUE;
+ 
+-        if (VersionConstants.CHANNEL <= Channel.DEV) return true;
+         return ChromeSharedPreferences.getInstance()
+                 .readBoolean(ChromePreferenceKeys.SETTINGS_DEVELOPER_ENABLED, false);
+diff --git a/chrome/browser/language/android/java/src/org/chromium/chrome/browser/language/settings/LanguageSettings.java b/chrome/browser/language/android/java/src/org/chromium/chrome/browser/language/settings/LanguageSettings.java
+index df8be6d..0759856 100644
+--- a/chrome/browser/language/android/java/src/org/chromium/chrome/browser/language/settings/LanguageSettings.java
++++ b/chrome/browser/language/android/java/src/org/chromium/chrome/browser/language/settings/LanguageSettings.java
+@@ -207,4 +207,6 @@ public class LanguageSettings extends ChromeBaseSettingsFragment
+ 
+         setupTranslateSection(languageListPref);
++        // Drystone: translation needs a server of Google, which is never asked.
++        findPreference("translation_settings_section").setVisible(false);
+     }
+ 
+@@ -527,4 +529,6 @@ public class LanguageSettings extends ChromeBaseSettingsFragment
+                                 APP_LANGUAGE_PREFERENCE_KEY,
+                                 R.string.default_lang_subtitle);
++                        indexData.removeEntryForKey(
++                                LanguageSettings.class.getName(), TRANSLATE_SWITCH_KEY);
+                         if (!UserPrefs.get(profile).getBoolean(Pref.OFFER_TRANSLATE_ENABLED)) {
+                             updateTranslateAdvancedSectionIndex(false, /* refreshResult= */ false);
+diff --git a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpCustomizationPromoManager.java b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpCustomizationPromoManager.java
+index 1bc42f2..c818737 100644
+--- a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpCustomizationPromoManager.java
++++ b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpCustomizationPromoManager.java
+@@ -111,5 +111,6 @@ public class NtpCustomizationPromoManager {
+         }
+ 
+-        return true;
++        // Drystone: no advertising over the start page. The menu leads to the same choices.
++        return false;
+     }
+ 
+@@ -155,5 +156,5 @@ public class NtpCustomizationPromoManager {
+      */
+     public static boolean canTriggerCustomizationPromo(WindowAndroid windowAndroid, boolean isLff) {
+-        return NtpCustomizationUtils.isNtpThemeCustomizationEnabled(windowAndroid, isLff);
++        return false;
+     }
+ 
+diff --git a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeBottomSheetView.java b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeBottomSheetView.java
+index 6003d44..ac32bdf 100644
+--- a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeBottomSheetView.java
++++ b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeBottomSheetView.java
+@@ -76,4 +76,6 @@ public class NtpThemeBottomSheetView extends ScrollView {
+                                 false);
+         container.addView(mThemeCollectionsSection);
++        // Drystone: the collections come from a server of Google, which is never asked.
++        mThemeCollectionsSection.setVisibility(GONE);
+     }
+ 
+diff --git a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeMediator.java b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeMediator.java
+index bf9e9c2..682c8ea 100644
+--- a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeMediator.java
++++ b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/theme/NtpThemeMediator.java
+@@ -105,5 +105,4 @@ public class NtpThemeMediator {
+         mThemePropertyModel.set(LEARN_MORE_BUTTON_CLICK_LISTENER, this::handleLearnMoreClick);
+         initTrailingIcon();
+-        fetchAndSetThemeCollectionsLeadingIcon();
+     }
+ 
+diff --git a/chrome/browser/translate/android/java/src/org/chromium/chrome/browser/translate/TranslateUtils.java b/chrome/browser/translate/android/java/src/org/chromium/chrome/browser/translate/TranslateUtils.java
+index 3b53af6..ee324e9 100644
+--- a/chrome/browser/translate/android/java/src/org/chromium/chrome/browser/translate/TranslateUtils.java
++++ b/chrome/browser/translate/android/java/src/org/chromium/chrome/browser/translate/TranslateUtils.java
+@@ -28,7 +28,6 @@ public class TranslateUtils {
+      */
+     public static boolean canTranslateCurrentTab(Tab tab, boolean menuLogging) {
+-        return !tab.isNativePage()
+-                && tab.getWebContents() != null
+-                && TranslateBridge.canManuallyTranslate(tab, menuLogging);
++        // Drystone: translation needs a server of Google, which is never asked.
++        return false;
+     }
+ }
