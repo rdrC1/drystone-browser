@@ -50,6 +50,10 @@ jobs:
   compile:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    permissions:
+      contents: read
+      # To see which machines are behind.
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -65,8 +69,21 @@ jobs:
           CODE: ${{ inputs.code }}
         run: scripts/release.py apply "$VERSION" "$CODE"
       - uses: ./.github/actions/setup
-      - name: Compile
-        run: scripts/compile_share.sh "$WORK" ${{ matrix.share }} ${{ strategy.job-total }} 95
+      - name: Prepare
+        run: scripts/compile_share.sh "$WORK" prepare ${{ strategy.job-total }} 95
+      # scripts/next_part.py reads the names of these jobs and steps.
+      - name: Compile part 1 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 0
+      - name: Compile part 2 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 1
+      - name: Compile part 3 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 2
+      - name: Compile part 4 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 3
+      - name: Help slower machines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/compile_share.sh "$WORK" help ${{ matrix.share }}
       - name: Pack
         run: tar -cf "$WORK/share-${{ matrix.share }}.tar" -C "$WORK" ccache
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

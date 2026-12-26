@@ -54,6 +54,9 @@ jobs:
   build:
     needs: plan
     if: needs.plan.outputs.needed == 'true'
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/fast-build.yml
     with:
       version: ${{ needs.plan.outputs.version }}
