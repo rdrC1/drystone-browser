@@ -4,7 +4,9 @@ The autofill service got a fingerprint of every form that a page contains, and t
 fields after it was sent. The phone recognises the fields without it. "Make searches and browsing
 better" sends visited addresses. It has no switch any more and stays off. Extended preloading loads
 pages through Google's servers. That choice is gone too. Standard preloading did so on Google's own
-sites; it has no address for these servers any more, and its texts no longer mention them.
+sites; it has no address for these servers any more, and its texts no longer mention them. Price tracking
+and others asked Google for hints about visited pages without checking whether that is allowed.
+Nobody can ask for hints any more.
 
 diff --git a/chrome/browser/policy/configuration_policy_handler_list_factory.cc b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
 index 341d7a449f..acc927f688 100644
@@ -153,3 +155,19 @@ index 9544444172..c3aa818341 100644
 +  // Stays off, whatever asks for it.
  }
  
+diff --git a/components/optimization_guide/core/hints/hints_fetcher.cc b/components/optimization_guide/core/hints/hints_fetcher.cc
+index 3b714f8f12..92b15dbdb5 100644
+--- a/components/optimization_guide/core/hints/hints_fetcher.cc
++++ b/components/optimization_guide/core/hints/hints_fetcher.cc
+@@ -226,7 +226,8 @@ bool HintsFetcher::FetchOptimizationGuideServiceHints(
+   }
+ 
+-  std::vector<std::string> filtered_hosts =
+-      GetSizeLimitedHostsDueForHintsRefresh(hosts, skip_cache);
+-  std::vector<GURL> valid_urls = GetSizeLimitedURLsForFetching(urls);
++  // Drystone tells Google about no page. Some callers, such as price tracking,
++  // come here without asking whether the user allows it.
++  std::vector<std::string> filtered_hosts;
++  std::vector<GURL> valid_urls;
+   if (filtered_hosts.empty() && valid_urls.empty()) {
+     OPTIMIZATION_GUIDE_LOG(optimization_guide_common::mojom::LogSource::HINTS,

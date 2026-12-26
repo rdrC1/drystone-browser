@@ -13,6 +13,10 @@ on:
       code:
         description: To rehearse a release, its version code (scripts/release.py plan shows both)
         type: string
+      test_browsing:
+        description: Build for the emulator's processor instead, and record what the browser contacts
+        type: boolean
+        default: false
   # For release.yml, which signs the APK afterwards.
   workflow_call:
     inputs:
@@ -28,12 +32,19 @@ on:
         description: Hand over the unsigned app. Everybody can download it then.
         type: boolean
         required: true
+    outputs:
+      new_addresses:
+        description: Google addresses in the app that docs/google-addresses.md doesn't explain
+        value: ${{ jobs.finish.outputs.new_addresses }}
 
 permissions:
   contents: read
 
 concurrency:
   group: fast-build
+
+env:
+  TARGET_CPU: ${{ inputs.test_browsing && 'x64' || 'arm64' }}
 
 jobs:
   compile:
@@ -67,6 +78,8 @@ jobs:
 
   finish:
     needs: compile
+    outputs:
+      new_addresses: ${{ steps.google.outputs.new }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
@@ -101,6 +114,20 @@ jobs:
       - name: Check that the APK may be published
         if: inputs.version
         run: scripts/check_codecs.py "$WORK"
+      - name: Look for new Google addresses
+        id: google
+        env:
+          RELEASE: ${{ inputs.upload }}
+        run: |
+          status=0
+          scripts/check_google.py "$WORK" > addresses.txt || status=$?
+          cat addresses.txt
+          # A release goes on, and release.yml opens an issue about them.
+          if [ "$status" = 3 ] && [ "$RELEASE" = true ]; then
+            { echo "new<<END"; cat addresses.txt; echo END; } >> "$GITHUB_OUTPUT"
+            status=0
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.upload
         with:
@@ -108,9 +135,10 @@ jobs:
           path: ${{ env.WORK }}/src/out/release/apks/ChromePublic.apk
           compression-level: 0
           retention-days: 3
-      - name: "Rehearsal: make room for an emulator"
-        if: inputs.version && !inputs.upload
+      - name: Make room for an emulator
+        if: (inputs.version || inputs.test_browsing) && !inputs.upload
         run: |
+          cp "$WORK/src/tools/traffic_annotation/summary/annotations.xml" "$RUNNER_TEMP"
           mv "$WORK/src/out/release/apks/ChromePublic.apk" "$RUNNER_TEMP/unsigned.apk"
           # Helpers of the build may still run there.
           sudo fuser -km "$WORK" || true
@@ -118,6 +146,27 @@ jobs:
           sudo umount "$WORK"
           rm "$HOME/drystone.img"
           df -h /
+      - uses: ./.github/actions/emulator
+        if: inputs.test_browsing
+        with:
+          image: system-images;android-34;default;x86_64
+      - name: Browse and record
+        if: inputs.test_browsing
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/37.0.0:$PATH"
+          # Older versions of Node.js need the switch.
+          node --experimental-websocket scripts/test_browsing.mjs \
+            "$RUNNER_TEMP/unsigned.apk" \
+            "$RUNNER_TEMP/annotations.xml" browsing
+      - name: Show what the browser contacted
+        if: always() && inputs.test_browsing
+        run: cat browsing/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.test_browsing
+        with:
+          name: browsing
+          path: browsing
+          retention-days: 3
       - if: inputs.version && !inputs.upload
         uses: ./.github/actions/emulator
         with:
@@ -142,3 +191,10 @@ jobs:
         run: |
           before=$(find "$RUNNER_TEMP/signed" -name before.apk)
           scripts/test_signed_app.sh "$RUNNER_TEMP/signed/Drystone.apk" "$before"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.version && !inputs.upload
+        with:
+          name: rehearsal-picture
+          path: ${{ runner.temp }}/signed/Drystone.apk.start.png
+          if-no-files-found: ignore
+          retention-days: 3
