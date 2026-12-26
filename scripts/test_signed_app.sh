@@ -12,7 +12,13 @@ app=io.github.rdrc1.drystone
 export ADB="$ANDROID_HOME/platform-tools/adb"
 
 last=$(mktemp -d)
-trap 'rm -rf "$last"' EXIT
+finish() {
+  status=$?
+  rm -rf "$last"
+  if [ "$status" != 0 ]; then "$ADB" logcat -d -b crash | tail -80; fi
+  exit "$status"
+}
+trap finish EXIT
 if [ -n "$before" ]; then
   "$scripts/start_test.sh" "$apk" "$before"
   "$scripts/check_updater.sh" "$app"
