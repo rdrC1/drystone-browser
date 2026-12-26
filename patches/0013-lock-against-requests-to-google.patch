@@ -93,6 +93,19 @@ index 7b0526533e..c44b53522b 100644
 -      rel="stylesheet" type="text/css">
    <!-- Placeholder for CSS. -->
    $2
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index d3bfe06433..5660bd75d0 100644
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -2264,5 +2264,7 @@ NavigationRequest::NavigationRequest(
+           GetIsolationInfo().network_anonymization_key(),
+           network::GetNoOpNetworkRestrictionsId(),
+-          net::MutableNetworkTrafficAnnotationTag(),
++          net::MutableNetworkTrafficAnnotationTag(
++              net::DefineNetworkTrafficAnnotation(
++                  "navigation_url_loader", "See NavigationURLLoaderImpl.")),
+           /*keepalive_config=*/std::nullopt, mojo::NullRemote());
+     }
 diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
 index ebc6e1788b..087d22cdf0 100644
 --- a/services/network/BUILD.gn
