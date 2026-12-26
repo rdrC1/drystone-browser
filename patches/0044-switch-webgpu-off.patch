@@ -1,0 +1,144 @@
+Switch WebGPU off, with a switch in the settings
+
+Few sites need it, and it lets websites reach a lot of graphics code. Uses the way in which Chromium
+switches WebGPU off for Android's Advanced Protection.
+
+diff --git a/chrome/android/java/res/xml/privacy_preferences.xml b/chrome/android/java/res/xml/privacy_preferences.xml
+index b02b8c2..209770e 100644
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -87,4 +87,9 @@ found in the LICENSE file.
+         android:summary="@string/drystone_limit_new_sites_summary"
+         android:persistent="false" />
++    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
++        android:key="webgpu"
++        android:title="@string/drystone_webgpu_title"
++        android:summary="@string/drystone_webgpu_summary"
++        android:persistent="false" />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+         android:key="can_make_payment"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+index 24a2bdc..ad075cd 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -42,4 +42,5 @@ import org.chromium.chrome.browser.preferences.ChromeSharedPreferences;
+ import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.chrome.browser.prefetch.settings.PreloadPagesSettingsFragment;
++import org.chromium.chrome.browser.prefs.LocalStatePrefs;
+ import org.chromium.chrome.browser.privacy.secure_dns.SecureDnsSettings;
+ import org.chromium.chrome.browser.privacy_guide.PrivacyGuideFragment;
+@@ -102,4 +103,5 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+     private static final String PREF_JAVASCRIPT_OPTIMIZER = "javascript_optimizer";
+     private static final String PREF_LIMIT_NEW_SITES = "limit_new_sites";
++    private static final String PREF_WEBGPU = "webgpu";
+     @VisibleForTesting static final String PREF_DO_NOT_TRACK = "do_not_track";
+     @VisibleForTesting static final String PREF_UNIVERSAL_OPT_OUT = "universal_opt_out";
+@@ -212,4 +214,7 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         limitNewSitesPref.setOnPreferenceChangeListener(this);
+ 
++        ChromeSwitchPreference webGpuPref = (ChromeSwitchPreference) findPreference(PREF_WEBGPU);
++        webGpuPref.setOnPreferenceChangeListener(this);
++
+         // TODO(crbug.com/349860796): Remove old version (PREF_HTTPS_FIRST_MODE_LEGACY)
+         // when new settings are fully rolled out.
+@@ -373,4 +378,7 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+             UserPrefs.get(getProfile())
+                     .setBoolean(Pref.CAN_MAKE_PAYMENT_ENABLED, (boolean) newValue);
++        } else if (PREF_WEBGPU.equals(key)) {
++            assumeNonNull(LocalStatePrefs.get())
++                    .setBoolean(Pref.WEB_GPU_ALLOWED, (boolean) newValue);
+         } else if (PREF_LIMIT_NEW_SITES.equals(key)) {
+             UserPrefs.get(getProfile())
+@@ -436,4 +444,10 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         }
+ 
++        ChromeSwitchPreference webGpuPref = (ChromeSwitchPreference) findPreference(PREF_WEBGPU);
++        if (webGpuPref != null) {
++            webGpuPref.setChecked(
++                    assumeNonNull(LocalStatePrefs.get()).getBoolean(Pref.WEB_GPU_ALLOWED));
++        }
++
+         Preference doNotTrackPref = findPreference(PREF_DO_NOT_TRACK);
+         if (doNotTrackPref != null) {
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index aacd12f..11c389d 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -1634,4 +1634,6 @@ void ChromeContentBrowserClient::RegisterLocalStatePrefs(
+                                 true);
+   registry->RegisterBooleanPref(prefs::kEnableUnsafeSwiftShader, false);
++  // Few sites need WebGPU, and it gives them access to much graphics code.
++  registry->RegisterBooleanPref(prefs::kWebGpuAllowed, false);
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_ANDROID)
+   registry->RegisterBooleanPref(prefs::kOutOfProcessSystemDnsResolutionEnabled,
+@@ -2755,4 +2757,9 @@ bool ChromeContentBrowserClient::IsAndroidAdvancedProtectionEnabled() {
+ }
+ 
++bool ChromeContentBrowserClient::IsWebGpuAllowed() {
++  PrefService* local_state = g_browser_process->local_state();
++  return local_state && local_state->GetBoolean(prefs::kWebGpuAllowed);
++}
++
+ bool ChromeContentBrowserClient::ShouldEnableStrictSiteIsolation() {
+   if (base::FeatureList::IsEnabled(features::kSitePerProcess)) {
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index d5c5ea5..d147d20 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -319,4 +319,5 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+                                     const GURL& url) override;
+   bool IsAndroidAdvancedProtectionEnabled() override;
++  bool IsWebGpuAllowed() override;
+   bool IsFullscreenAllowedForUnfocusedWebContents(
+       content::WebContents* unfocused_web_contents) override;
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+index 0aa7b40..5a13975 100644
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -2321,4 +2321,7 @@ inline constexpr char kPreviousIsolationState[] = "isolation_state.previous";
+ #endif  // BUILDFLAG(IS_WIN)
+ 
++// Whether websites may use WebGPU.
++inline constexpr char kWebGpuAllowed[] = "drystone.webgpu_allowed";
++
+ // Hardware acceleration mode from previous browser launch.
+ inline constexpr char kHardwareAccelerationModePrevious[] =
+diff --git a/content/browser/gpu/gpu_data_manager_impl_private.cc b/content/browser/gpu/gpu_data_manager_impl_private.cc
+index 3f109c6..6c4d96f 100644
+--- a/content/browser/gpu/gpu_data_manager_impl_private.cc
++++ b/content/browser/gpu/gpu_data_manager_impl_private.cc
+@@ -1301,6 +1301,7 @@ void GpuDataManagerImplPrivate::UpdateGpuPreferences(
+   // Directly toggling preferences instead of kWebGPUService to prevent
+   // bypass by enable_unsafe_webgpu.
+-  if (GetContentClient()->browser()->IsAndroidAdvancedProtectionEnabled() &&
+-      base::FeatureList::IsEnabled(features::kAAPMBlocksWebGPU)) {
++  if (!GetContentClient()->browser()->IsWebGpuAllowed() ||
++      (GetContentClient()->browser()->IsAndroidAdvancedProtectionEnabled() &&
++       base::FeatureList::IsEnabled(features::kAAPMBlocksWebGPU))) {
+     gpu_preferences->enable_webgpu = false;
+     gpu_preferences->enable_unsafe_webgpu = false;
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 3b1deaf..1a702d1 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1692,4 +1692,8 @@ bool ContentBrowserClient::IsAndroidAdvancedProtectionEnabled() {
+ }
+ 
++bool ContentBrowserClient::IsWebGpuAllowed() {
++  return true;
++}
++
+ ukm::UkmService* ContentBrowserClient::GetUkmService() {
+   return nullptr;
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 41e8367..d44062a 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -2881,4 +2881,7 @@ class CONTENT_EXPORT ContentBrowserClient {
+   virtual bool IsAndroidAdvancedProtectionEnabled();
+ 
++  // Whether websites may use WebGPU. Asked when the GPU process starts.
++  virtual bool IsWebGpuAllowed();
++
+   // Returns the URL-Keyed Metrics service for chrome:ukm.
+   virtual ukm::UkmService* GetUkmService();

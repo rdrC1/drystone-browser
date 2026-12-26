@@ -1,0 +1,305 @@
+Limit sites that the user does not know yet
+
+Sites that are new to the user run without V8's optimizing compilers, where many of the flaws used
+in attacks were. A site is known when it was first visited more than a day ago, is used often, is
+the search engine's results page, or is on the list of well-known sites inside the app.
+
+This is Chromium's own mode, switched on, with three differences: it works without Safe Browsing, a
+missing list no longer makes every site known, and service workers are limited too, also when they
+start before any page of their site.
+There is a switch for it in the privacy settings.
+
+diff --git a/chrome/android/java/res/xml/privacy_preferences.xml b/chrome/android/java/res/xml/privacy_preferences.xml
+index 87bd7f6..b02b8c2 100644
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -82,4 +82,9 @@ found in the LICENSE file.
+         android:title="@string/website_settings_privacy_and_security_javascript_optimizer_row_label"
+         android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings" />
++    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
++        android:key="limit_new_sites"
++        android:title="@string/drystone_limit_new_sites_title"
++        android:summary="@string/drystone_limit_new_sites_summary"
++        android:persistent="false" />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+         android:key="can_make_payment"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+index cc3eab5..24a2bdc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -101,4 +101,5 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+     private static final String PREF_INCOGNITO_LOCK = "incognito_lock";
+     private static final String PREF_JAVASCRIPT_OPTIMIZER = "javascript_optimizer";
++    private static final String PREF_LIMIT_NEW_SITES = "limit_new_sites";
+     @VisibleForTesting static final String PREF_DO_NOT_TRACK = "do_not_track";
+     @VisibleForTesting static final String PREF_UNIVERSAL_OPT_OUT = "universal_opt_out";
+@@ -207,4 +208,8 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         canMakePaymentPref.setOnPreferenceChangeListener(this);
+ 
++        ChromeSwitchPreference limitNewSitesPref =
++                (ChromeSwitchPreference) findPreference(PREF_LIMIT_NEW_SITES);
++        limitNewSitesPref.setOnPreferenceChangeListener(this);
++
+         // TODO(crbug.com/349860796): Remove old version (PREF_HTTPS_FIRST_MODE_LEGACY)
+         // when new settings are fully rolled out.
+@@ -368,4 +373,9 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+             UserPrefs.get(getProfile())
+                     .setBoolean(Pref.CAN_MAKE_PAYMENT_ENABLED, (boolean) newValue);
++        } else if (PREF_LIMIT_NEW_SITES.equals(key)) {
++            UserPrefs.get(getProfile())
++                    .setBoolean(
++                            Pref.JAVASCRIPT_OPTIMIZER_BLOCKED_FOR_UNFAMILIAR_SITES,
++                            (boolean) newValue);
+         } else if (PREF_HTTPS_FIRST_MODE_LEGACY.equals(key)) {
+             // TODO(crbug.com/349860796): Remove once new settings are fully rolled out.
+@@ -413,4 +423,17 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         }
+ 
++        ChromeSwitchPreference limitNewSitesPref =
++                (ChromeSwitchPreference) findPreference(PREF_LIMIT_NEW_SITES);
++        if (limitNewSitesPref != null) {
++            limitNewSitesPref.setChecked(
++                    UserPrefs.get(getProfile())
++                            .getBoolean(
++                                    Pref.JAVASCRIPT_OPTIMIZER_BLOCKED_FOR_UNFAMILIAR_SITES));
++            // Nothing to choose when the setting above already limits every site.
++            limitNewSitesPref.setEnabled(
++                    WebsitePreferenceBridge.isCategoryEnabled(
++                            getProfile(), ContentSettingsType.JAVASCRIPT_OPTIMIZER));
++        }
++
+         Preference doNotTrackPref = findPreference(PREF_DO_NOT_TRACK);
+         if (doNotTrackPref != null) {
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 1289ace..220434c 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -8738,6 +8738,10 @@ bool ChromeContentBrowserClient::AreV8OptimizationsEnabledForSite(
+   // TODO(https://issues.chromium.org/452130797): Determine desired behavior
+   // for speculative RenderFrameHosts.
+-  return !site_familiarity_user_data ||
+-         site_familiarity_user_data->is_site_familiar();
++  if (!site_familiarity_user_data) {
++    // Service workers never get this data. Without this they would keep the
++    // optimizers on unfamiliar sites.
++    return site_protection::IsFamiliarWithoutNavigation(profile, site_url);
++  }
++  return site_familiarity_user_data->is_site_familiar();
+ }
+ 
+diff --git a/chrome/browser/site_protection/BUILD.gn b/chrome/browser/site_protection/BUILD.gn
+index b5f1716..af91e5c 100644
+--- a/chrome/browser/site_protection/BUILD.gn
++++ b/chrome/browser/site_protection/BUILD.gn
+@@ -23,5 +23,13 @@ static_library("utils") {
+     "//content/public/browser",
+     "//content/public/common",
++    "//net",
++    "//url",
+   ]
++
++  if (is_android) {
++    deps += [
++      "//components/safe_browsing/android:real_time_url_checks_allowlist",
++    ]
++  }
+ }
+ 
+@@ -66,4 +74,10 @@ static_library("site_protection") {
+     "//url",
+   ]
++
++  if (is_android) {
++    deps += [
++      "//components/safe_browsing/android:real_time_url_checks_allowlist",
++    ]
++  }
+ }
+ 
+diff --git a/chrome/browser/site_protection/site_familiarity_fetcher.cc b/chrome/browser/site_protection/site_familiarity_fetcher.cc
+index bc04c7e..d6c53b3 100644
+--- a/chrome/browser/site_protection/site_familiarity_fetcher.cc
++++ b/chrome/browser/site_protection/site_familiarity_fetcher.cc
+@@ -6,4 +6,5 @@
+ 
+ #include "base/functional/callback.h"
++#include "build/build_config.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/history/history_service_factory.h"
+@@ -22,4 +23,8 @@
+ #include "url/origin.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "components/safe_browsing/android/real_time_url_checks_allowlist.h"
++#endif
++
+ namespace site_protection {
+ 
+@@ -159,4 +164,14 @@ void SiteFamiliarityFetcher::Start(const GURL& url,
+ void SiteFamiliarityFetcher::
+     StartFetchingSafeBrowsingHighConfidenceAllowlist() {
++#if BUILDFLAG(IS_ANDROID)
++  // Looks in the list itself. The database manager says that every site is
++  // well known when the list is missing, and that none is when the warnings
++  // about dangerous sites are off.
++  OnGotHighConfidenceAllowlistResult(
++      safe_browsing::RealTimeUrlChecksAllowlist::GetInstance()->IsInAllowlist(
++          fetch_url_) == safe_browsing::RealTimeUrlChecksAllowlist::
++                             IsInAllowlistResult::kInAllowlist,
++      /*logging_details=*/std::nullopt);
++#else
+ #if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
+   if (g_browser_process->safe_browsing_service()) {
+@@ -176,4 +191,5 @@ void SiteFamiliarityFetcher::
+       /*url_on_safe_browsing_high_confidence_allowlist=*/true,
+       /*logging_details=*/std::nullopt);
++#endif  // BUILDFLAG(IS_ANDROID)
+ }
+ 
+diff --git a/chrome/browser/site_protection/site_familiarity_process_selection_deferring_condition.cc b/chrome/browser/site_protection/site_familiarity_process_selection_deferring_condition.cc
+index b0b5a8d..b403881 100644
+--- a/chrome/browser/site_protection/site_familiarity_process_selection_deferring_condition.cc
++++ b/chrome/browser/site_protection/site_familiarity_process_selection_deferring_condition.cc
+@@ -133,4 +133,7 @@ void SiteFamiliarityProcessSelectionDeferringCondition::SetVerdictOnHandle() {
+   Profile* profile = Profile::FromBrowserContext(
+       navigation_handle().GetWebContents()->GetBrowserContext());
++  if (profile) {
++    RememberSiteFamiliarity(profile, navigation_handle().GetURL(), is_familiar);
++  }
+   if (profile && !profile->IsOffTheRecord()) {
+     bool is_top_frame = navigation_handle().IsInPrimaryMainFrame();
+diff --git a/chrome/browser/site_protection/site_familiarity_utils.cc b/chrome/browser/site_protection/site_familiarity_utils.cc
+index 2d03f59..c3acf7f 100644
+--- a/chrome/browser/site_protection/site_familiarity_utils.cc
++++ b/chrome/browser/site_protection/site_familiarity_utils.cc
+@@ -5,5 +5,10 @@
+ #include "chrome/browser/site_protection/site_familiarity_utils.h"
+ 
++#include <memory>
++#include <set>
++
+ #include "base/metrics/field_trial_params.h"
++#include "base/supports_user_data.h"
++#include "build/build_config.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -22,7 +27,19 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_features.h"
++#include "net/base/schemeful_site.h"
++#include "url/gurl.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "components/safe_browsing/android/real_time_url_checks_allowlist.h"
++#endif
+ 
+ namespace site_protection {
+ namespace {
++constexpr char kFamiliarSitesKey[] = "drystone_familiar_sites";
++
++struct FamiliarSites : public base::SupportsUserData::Data {
++  std::set<net::SchemefulSite> sites;
++};
++
+ HostContentSettingsMap* GetHostContentSettingsMap(
+     content::WebContents* web_contents) {
+@@ -44,8 +61,7 @@ bool AreV8OptimizationsDisabledOnUnfamiliarSites(Profile* profile) {
+ 
+ bool CanEnableBlockingJavascriptOptimizersForUnfamiliarSites(Profile* profile) {
+-  if (!safe_browsing::IsSafeBrowsingEnabled(*profile->GetPrefs())) {
+-    // Blocking js-opt on unfamiliar sites requires Safe Browsing to be enabled.
+-    return false;
+-  }
++  // Chromium asks for Safe Browsing here. Drystone does not: its warnings about
++  // dangerous sites have a switch of their own, and the list of well-known sites
++  // is part of the app.
+ 
+   if (!base::FeatureList::IsEnabled(
+@@ -248,4 +264,45 @@ void EnableV8Optimizations(content::WebContents* web_contents) {
+ }
+ 
++void RememberSiteFamiliarity(Profile* profile,
++                             const GURL& url,
++                             bool is_familiar) {
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return;
++  }
++  auto* remembered =
++      static_cast<FamiliarSites*>(profile->GetUserData(kFamiliarSitesKey));
++  if (!is_familiar) {
++    if (remembered) {
++      remembered->sites.erase(net::SchemefulSite(url));
++    }
++    return;
++  }
++  if (!remembered) {
++    auto created = std::make_unique<FamiliarSites>();
++    remembered = created.get();
++    profile->SetUserData(kFamiliarSitesKey, std::move(created));
++  }
++  remembered->sites.insert(net::SchemefulSite(url));
++}
++
++bool IsFamiliarWithoutNavigation(Profile* profile, const GURL& url) {
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return true;
++  }
++  auto* remembered =
++      static_cast<FamiliarSites*>(profile->GetUserData(kFamiliarSitesKey));
++  if (remembered && remembered->sites.contains(net::SchemefulSite(url))) {
++    return true;
++  }
++#if BUILDFLAG(IS_ANDROID)
++  return safe_browsing::RealTimeUrlChecksAllowlist::GetInstance()
++             ->IsInAllowlist(url) ==
++         safe_browsing::RealTimeUrlChecksAllowlist::IsInAllowlistResult::
++             kInAllowlist;
++#else
++  return false;
++#endif
++}
++
+ bool IsDefaultSearchEngineUrl(const GURL& url, Profile* profile) {
+   TemplateURLService* template_url_service =
+diff --git a/chrome/browser/site_protection/site_familiarity_utils.h b/chrome/browser/site_protection/site_familiarity_utils.h
+index d745f09..3795761 100644
+--- a/chrome/browser/site_protection/site_familiarity_utils.h
++++ b/chrome/browser/site_protection/site_familiarity_utils.h
+@@ -70,4 +70,15 @@ GetJavascriptOptimizerSettingSource(content::WebContents* web_contents);
+ void EnableV8Optimizations(content::WebContents* web_contents);
+ 
++// Remembers the last verdict about a site until the browser is closed.
++void RememberSiteFamiliarity(Profile* profile,
++                             const GURL& url,
++                             bool is_familiar);
++
++// For processes that no navigation has judged, such as those of service workers.
++// A worker can start before any page of its site, for example right after the
++// browser starts. So a site counts as unfamiliar here until the built-in list or
++// an earlier verdict says otherwise. Pages always get a verdict of their own.
++bool IsFamiliarWithoutNavigation(Profile* profile, const GURL& url);
++
+ // Returns true if the URL is to the default search engine's search results
+ // page.
+diff --git a/components/safe_browsing/core/common/features.cc b/components/safe_browsing/core/common/features.cc
+index 09864f5..780aec2 100644
+--- a/components/safe_browsing/core/common/features.cc
++++ b/components/safe_browsing/core/common/features.cc
+@@ -475,5 +475,5 @@ constexpr base::FeatureParam<std::string>
+ 
+ BASE_FEATURE(kMigrateToBlockV8OptimizerOnUnfamiliarSites,
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE_PARAM(
+diff --git a/components/safe_browsing/core/common/safe_browsing_prefs.cc b/components/safe_browsing/core/common/safe_browsing_prefs.cc
+index 01486ff..d6b2968 100644
+--- a/components/safe_browsing/core/common/safe_browsing_prefs.cc
++++ b/components/safe_browsing/core/common/safe_browsing_prefs.cc
+@@ -335,5 +335,5 @@ void RecordExtendedReportingMetrics(const PrefService& prefs) {
+ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+   registry->RegisterBooleanPref(
+-      prefs::kJavascriptOptimizerBlockedForUnfamiliarSites, false);
++      prefs::kJavascriptOptimizerBlockedForUnfamiliarSites, true);
+   registry->RegisterBooleanPref(
+       prefs::kMigratedToJavascriptOptimizerBlockedForUnfamiliarSites, false);

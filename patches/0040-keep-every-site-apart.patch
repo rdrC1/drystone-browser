@@ -1,0 +1,23 @@
+Keep every site in a process of its own
+
+Chromium for Android only does this for sites where the user signs in. A site that takes over its own
+process could otherwise read other sites in the same one. Phones with less than about 4 GB of memory
+keep Chromium's behaviour, because its memory limit still applies.
+
+diff --git a/chrome/common/chrome_features.cc b/chrome/common/chrome_features.cc
+index a355d7f..8d590c1 100644
+--- a/chrome/common/chrome_features.cc
++++ b/chrome/common/chrome_features.cc
+@@ -1774,11 +1774,5 @@ BASE_FEATURE(kExtensionServiceWorkerPriorityVoter,
+ // TODO(alexmos): Move this and the other site isolation features below to
+ // browser_features, as they are only used on the browser side.
+-BASE_FEATURE(kSitePerProcess,
+-#if BUILDFLAG(IS_ANDROID)
+-             base::FEATURE_DISABLED_BY_DEFAULT
+-#else
+-             base::FEATURE_ENABLED_BY_DEFAULT
+-#endif
+-);
++BASE_FEATURE(kSitePerProcess, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ // The default behavior to opt devtools users out of

@@ -1,0 +1,23 @@
+Use memory tags in website processes too, and stop on a mismatch
+
+Only matters on phones where memory tagging is on. Chromium leaves out the processes that run
+websites, and continues after it found an access to the wrong memory.
+
+diff --git a/base/allocator/partition_alloc_features.cc b/base/allocator/partition_alloc_features.cc
+index a9536b9..102dc56 100644
+--- a/base/allocator/partition_alloc_features.cc
++++ b/base/allocator/partition_alloc_features.cc
+@@ -250,5 +250,5 @@ constinit const FeatureParam<MemoryTaggingEnabledProcesses>
+     kMemoryTaggingEnabledProcessesParam{
+         &kPartitionAllocMemoryTagging, kPAFeatureEnabledProcessesStr,
+-#if PA_BUILDFLAG(USE_FULL_MTE)
++#if PA_BUILDFLAG(USE_FULL_MTE) || BUILDFLAG(IS_ANDROID)
+         MemoryTaggingEnabledProcesses::kAllProcesses,
+ #else
+@@ -261,5 +261,5 @@ BASE_FEATURE(kKillPartitionAllocMemoryTagging, FEATURE_DISABLED_BY_DEFAULT);
+ BASE_EXPORT BASE_DECLARE_FEATURE(kPartitionAllocPermissiveMte);
+ BASE_FEATURE(kPartitionAllocPermissiveMte,
+-#if PA_BUILDFLAG(USE_FULL_MTE)
++#if PA_BUILDFLAG(USE_FULL_MTE) || BUILDFLAG(IS_ANDROID)
+              // We want to actually crash if USE_FULL_MTE is enabled.
+              FEATURE_DISABLED_BY_DEFAULT

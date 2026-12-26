@@ -7,4 +7,9 @@ found in the LICENSE file.
 <resources>
     <string name="drystone_safe_browsing_missing">Nincs figyelmeztetés veszélyes webhelyekre</string>
     <string name="drystone_safe_browsing_missing_explanation">A Chrome a Google-t kérdezi a veszélyes webhelyekről. A Drystone nem, ezért még nem tud figyelmeztetni rájuk. Nézze meg a címet, mielőtt jelszót ír be vagy fájlt telepít.</string>
+    <string name="drystone_limit_new_sites_title">Ismeretlen webhelyek korlátozása</string>
+    <string name="drystone_limit_new_sites_summary">Megnehezíti az új webhelyekről érkező támadásokat. A nagy számításigényű oldalak ott az első látogatás után körülbelül egy napig lassabbak. A közismert és a gyakran használt webhelyek teljes sebességgel működnek.</string>
+    <string name="drystone_webgpu_title">WebGPU</string>
+    <string name="drystone_webgpu_summary">Néhány webhelynek 3D-s grafikához vagy mesterséges intelligenciához kell. Kikapcsolva biztonságosabb. A módosítás a Drystone bezárása és újranyitása után lép életbe.</string>
+    <string name="drystone_optimizer_known_sites_only">Az ismert webhelyek teljes sebességgel futnak, a többi korlátozva</string>
 </resources>

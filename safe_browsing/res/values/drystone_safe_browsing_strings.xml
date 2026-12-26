@@ -7,4 +7,9 @@ found in the LICENSE file.
 <resources>
     <string name="drystone_safe_browsing_missing">No warnings about dangerous sites</string>
     <string name="drystone_safe_browsing_missing_explanation">Chrome asks Google about dangerous sites. Drystone doesn\'t, so it can\'t warn you about them yet. Check the address before you enter a password or install a file.</string>
+    <string name="drystone_limit_new_sites_title">Limit sites you don\'t know yet</string>
+    <string name="drystone_limit_new_sites_summary">Makes attacks from new sites harder. Heavy pages are slower there for about a day after your first visit. Well-known sites and sites you use often keep full speed.</string>
+    <string name="drystone_webgpu_title">WebGPU</string>
+    <string name="drystone_webgpu_summary">A few sites need it for 3D graphics or AI. Off is safer. A change works after you close and reopen Drystone.</string>
+    <string name="drystone_optimizer_known_sites_only">Full speed for sites you know, limited for the others</string>
 </resources>
