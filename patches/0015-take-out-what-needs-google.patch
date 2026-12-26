@@ -2,9 +2,10 @@ Take out what can't work without Google
 
 A few entries of Chromium led nowhere in this browser, because they need a sign-in to Google or a
 server of Google. They are gone: the theme collections of the start page (an empty page), the offer
-to translate pages, the tab groups and tabs of other devices, and the request to sign in on the page
-"Recent tabs". The window that advertises themes over the start page no longer opens; the menu leads
-to the same choices. The developer options show only after seven taps on the version, as in Chrome.
+to translate pages (also in long-press menus and PDFs), the tab groups and tabs of other devices,
+and the request to sign in on the page "Recent tabs". The window that advertises themes over the
+start page no longer opens; the menu leads to the same choices. The developer options show only
+after seven taps on the version, as in Chrome.
 
 diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabsSettings.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabsSettings.java
 index 689bd44..22f53cf 100644
@@ -158,4 +159,83 @@ index 96add38..76dfa62 100644
 +        // Drystone: translation needs a server of Google, which is never asked.
 +        return false;
      }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+index e71d4a3e8f..5384ae6b27 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+@@ -84,5 +84,4 @@ import org.chromium.chrome.browser.share.ShareUtils;
+ import org.chromium.chrome.browser.share.link_to_text.LinkToTextHelper;
+ import org.chromium.chrome.browser.share.qrcode.QrCodeCoordinator;
+-import org.chromium.chrome.browser.share.send_tab_to_self.SendTabToSelfAndroidBridge;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabContextMenuItemDelegate;
+@@ -636,12 +635,4 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+ 
+                 ModelList shareGroup = new ModelList();
+-                Integer sendTabToSelfDisplayReason =
+-                        SendTabToSelfAndroidBridge.getEntryPointDisplayReason(
+-                                getProfile(), mParams.getPageUrl().getSpec());
+-                shareGroup.add(
+-                        createListItem(
+-                                Item.SEND_TAB_TO_SELF,
+-                                /* showInProductHelp= */ false,
+-                                sendTabToSelfDisplayReason != null));
+                 shareGroup.add(
+                         createListItem(
+@@ -650,12 +641,4 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+                                 !isEmptyUrl(mParams.getPageUrl())));
+                 groupedItems.add(shareGroup);
+-
+-                ModelList utilGroup = new ModelList();
+-                utilGroup.add(
+-                        createListItem(
+-                                Item.TRANSLATE,
+-                                /* showInProductHelp= */ false,
+-                                shouldEnableTranslateItem()));
+-                groupedItems.add(utilGroup);
+             }
+         }
+diff --git a/chrome/browser/ui/android/pdf/internal/java/src/org/chromium/chrome/browser/pdf/PdfSelectionCoordinator.java b/chrome/browser/ui/android/pdf/internal/java/src/org/chromium/chrome/browser/pdf/PdfSelectionCoordinator.java
+index c5deb194bf..339dd9adf7 100644
+--- a/chrome/browser/ui/android/pdf/internal/java/src/org/chromium/chrome/browser/pdf/PdfSelectionCoordinator.java
++++ b/chrome/browser/ui/android/pdf/internal/java/src/org/chromium/chrome/browser/pdf/PdfSelectionCoordinator.java
+@@ -26,5 +26,4 @@ import java.util.List;
+ public class PdfSelectionCoordinator {
+     private static final String CONTEXT_MENU_SHARE = "Share";
+-    private static final String CONTEXT_MENU_TRANSLATE = "Translate";
+     private static final String CONTEXT_MENU_WEB_SEARCH = "Web search";
+ 
+@@ -78,19 +77,5 @@ public class PdfSelectionCoordinator {
+                                 return null;
+                             }));
+-
+-            components.add(
+-                    new SelectionMenuComponent(
+-                            CONTEXT_MENU_TRANSLATE,
+-                            mActivity.getString(
+-                                    org.chromium.chrome.browser.pdf.R.string.actionbar_translate),
+-                            mActivity.getString(
+-                                    org.chromium.chrome.browser.pdf.R.string.actionbar_translate),
+-                            session -> {
+-                                SelectionUtils.translate(
+-                                        mActivity, textSelection.getText().toString());
+-                                PdfUtils.recordSelectionMenuItem(
+-                                        PdfUtils.PdfSelectionMenuItem.TRANSLATE);
+-                                return null;
+-                            }));
++            // Drystone: no "Translate" here. It does nothing without an app for that.
+         }
+     }
+diff --git a/components/translate/core/browser/translate_prefs.cc b/components/translate/core/browser/translate_prefs.cc
+index 0e82d31338..ce59cbe459 100644
+--- a/components/translate/core/browser/translate_prefs.cc
++++ b/components/translate/core/browser/translate_prefs.cc
+@@ -189,5 +189,6 @@ std::string TranslatePrefs::MapPreferenceName(std::string_view pref_name) {
+ 
+ bool TranslatePrefs::IsOfferTranslateEnabled() const {
+-  return prefs_->GetBoolean(prefs::kOfferTranslateEnabled);
++  // Drystone: translation needs a server of Google, which is never asked.
++  return false;
+ }
  
