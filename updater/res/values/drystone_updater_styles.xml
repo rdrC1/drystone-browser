@@ -18,6 +18,9 @@ found in the LICENSE file.
     <color name="drystone_updates_on_accent_dark">#062E6F</color>
     <color name="drystone_updates_text_dark">#E1E3E5</color>
     <color name="drystone_updates_details_dark">#C0C7CD</color>
+    <!-- The same as in dark/, for the option "Pitch black". -->
+    <color name="drystone_updates_background_black">#000000</color>
+    <color name="drystone_updates_card_black">#101010</color>
 
     <style name="DrystoneUpdatesLight" parent="@android:style/Theme.DeviceDefault.Light">
         <item name="android:windowBackground">@color/drystone_updates_background_light</item>
@@ -45,5 +48,13 @@ found in the LICENSE file.
         <item name="android:navigationBarColor">@color/drystone_updates_background_dark</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="DrystoneUpdatesBlack" parent="DrystoneUpdatesDark">
+        <item name="android:windowBackground">@color/drystone_updates_background_black</item>
+        <item name="android:colorBackground">@color/drystone_updates_background_black</item>
+        <item name="android:colorBackgroundFloating">@color/drystone_updates_card_black</item>
+        <item name="android:statusBarColor">@color/drystone_updates_background_black</item>
+        <item name="android:navigationBarColor">@color/drystone_updates_background_black</item>
     </style>
 </resources>

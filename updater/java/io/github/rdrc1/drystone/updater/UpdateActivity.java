@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -29,6 +30,9 @@ public final class UpdateActivity extends Activity {
 
     /** Whether the browser is dark. It has a setting of its own for that. */
     static final String EXTRA_DARK = "dark";
+
+    /** Whether the browser uses pitch black when it is dark. */
+    static final String EXTRA_BLACK = "black";
 
     /** The open page. Only used on the main thread. */
     private static UpdateActivity sPage;
@@ -55,7 +59,11 @@ public final class UpdateActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         boolean dark = getIntent().getBooleanExtra(EXTRA_DARK, isDark(this));
-        setTheme(dark ? R.style.DrystoneUpdatesDark : R.style.DrystoneUpdatesLight);
+        boolean black = dark && getIntent().getBooleanExtra(EXTRA_BLACK, isBlackChosen(this));
+        setTheme(
+                black
+                        ? R.style.DrystoneUpdatesBlack
+                        : dark ? R.style.DrystoneUpdatesDark : R.style.DrystoneUpdatesLight);
         super.onCreate(state);
         sPage = this;
         mUpdater = new Updater(this);
@@ -64,13 +72,8 @@ public final class UpdateActivity extends Activity {
         if (getActionBar() != null) {
             getActionBar().setDisplayHomeAsUpEnabled(true);
             getActionBar().setElevation(0);
-            getActionBar()
-                    .setBackgroundDrawable(
-                            new ColorDrawable(
-                                    getColor(
-                                            dark
-                                                    ? R.color.drystone_updates_background_dark
-                                                    : R.color.drystone_updates_background_light)));
+            // Shows the background of the page.
+            getActionBar().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
         View page = findViewById(R.id.drystone_updates_page);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -99,6 +102,13 @@ public final class UpdateActivity extends Activity {
     static boolean isDark(Context context) {
         int mode = context.getResources().getConfiguration().uiMode;
         return (mode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** The browser's setting. DrystoneDark knows it too, but this has to work without Chromium. */
+    static boolean isBlackChosen(Context context) {
+        return context.getSharedPreferences(
+                        context.getPackageName() + "_preferences", Context.MODE_PRIVATE)
+                .getBoolean("drystone_pitch_black", false);
     }
 
     @Override

@@ -47,7 +47,10 @@ public final class DrystoneUpdater {
     public static void open(Context context) {
         context.startActivity(
                 new Intent(context, UpdateActivity.class)
-                        .putExtra(UpdateActivity.EXTRA_DARK, UpdateActivity.isDark(context)));
+                        .putExtra(UpdateActivity.EXTRA_DARK, UpdateActivity.isDark(context))
+                        .putExtra(
+                                UpdateActivity.EXTRA_BLACK,
+                                UpdateActivity.isBlackChosen(context)));
     }
 
     /**

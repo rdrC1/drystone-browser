@@ -49,7 +49,7 @@ jobs:
         with:
           name: page-${{ matrix.android }}
           path: |
-            page-dark-*.png
+            page-*.png
             logcat.txt
           if-no-files-found: ignore
           retention-days: 3
