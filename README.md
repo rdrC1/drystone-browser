@@ -92,6 +92,10 @@ publishes them. It is not switched on yet. [docs/releasing.md](docs/releasing.md
 - Test builds use the id `io.github.rdrc1.drystone.test` and Chromium's public test key.
   They never turn into the real app and do not receive updates.
 
+## Privacy and terms
+
+[Privacy policy](PRIVACY.md) and [terms of use](TERMS.md).
+
 ## Licence
 
 [BSD 3-Clause](LICENSE), like Chromium. Chromium itself also contains code under other
