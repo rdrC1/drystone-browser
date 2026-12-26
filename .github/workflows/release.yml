@@ -153,6 +153,28 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
         run: scripts/publish.sh "$VERSION" "$TAG" signed
 
+  new-addresses:
+    needs: [plan, build]
+    if: needs.build.outputs.new_addresses
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          FOUND: ${{ needs.build.outputs.new_addresses }}
+        run: |
+          title="New Google addresses in $TAG"
+          if [ "$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=all -f per_page=100 |
+            jq --arg title "$title" '[.[] | select(.title == $title)] | length')" != 0 ]; then
+            exit 0
+          fi
+          printf '%s\n\nThe lock stops requests of the browser itself to Google, so the release went on. Somebody has to find out what they are for and add them to docs/google-addresses.md.\n' "$FOUND" |
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file -
+
   report:
     needs: [plan, build, sign, test, publish]
     if: failure() || cancelled()

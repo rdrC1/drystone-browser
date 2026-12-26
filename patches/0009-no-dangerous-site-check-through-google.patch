@@ -7,6 +7,8 @@ Now it says that there are no warnings, and the switch is gone.
 What did work is off: the addresses of suspicious pages, and of pages where a saved password is
 typed on another site, were sent to Google.
 
+The warnings about unsafe connections offered Google's "enhanced protection". They don't any more.
+
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
 index 96173c7..ed1f702 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
@@ -241,3 +243,43 @@ index 6c4e914..0523e05 100644
 +BASE_FEATURE(kAndroidTipsNotifications, base::FEATURE_DISABLED_BY_DEFAULT);
  
  BASE_FEATURE(kAndroidTipsNotificationsV2, base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/components/security_interstitials/content/ssl_blocking_page_base.cc b/components/security_interstitials/content/ssl_blocking_page_base.cc
+index 917f8c6a85..e50c59ff2d 100644
+--- a/components/security_interstitials/content/ssl_blocking_page_base.cc
++++ b/components/security_interstitials/content/ssl_blocking_page_base.cc
+@@ -35,6 +35,6 @@ SSLBlockingPageBase::SSLBlockingPageBase(
+           request_url,
+           std::move(controller_client)),
+-      can_show_enhanced_protection_message_(
+-          can_show_enhanced_protection_message) {}
++      // Drystone has no such protection.
++      can_show_enhanced_protection_message_(false) {}
+ 
+ SSLBlockingPageBase::~SSLBlockingPageBase() = default;
+diff --git a/components/security_interstitials/core/base_safe_browsing_error_ui.h b/components/security_interstitials/core/base_safe_browsing_error_ui.h
+index 6b33d30759..8601b2be55 100644
+--- a/components/security_interstitials/core/base_safe_browsing_error_ui.h
++++ b/components/security_interstitials/core/base_safe_browsing_error_ui.h
+@@ -174,9 +174,6 @@ class BaseSafeBrowsingErrorUI {
+   // - if kSafeBrowsingExtendedReporting is managed by enterprise policy.
+   // - if enhanced protection is on
+-  bool CanShowExtendedReportingOption() {
+-    return !is_off_the_record() && is_extended_reporting_opt_in_allowed() &&
+-           !is_extended_reporting_policy_managed() &&
+-           !is_enhanced_protection_enabled();
+-  }
++  // Drystone reports nothing to Google.
++  bool CanShowExtendedReportingOption() { return false; }
+ 
+   // Checks if we should even show the enhanced protection message.
+@@ -187,8 +184,6 @@ class BaseSafeBrowsingErrorUI {
+   // policy, OR
+   // - if enhanced protection is on
+-  bool CanShowEnhancedProtectionMessage() {
+-    return !is_off_the_record() && is_enhanced_protection_message_enabled() &&
+-           !is_safe_browsing_managed() && !is_enhanced_protection_enabled();
+-  }
++  // Drystone has no such protection.
++  bool CanShowEnhancedProtectionMessage() { return false; }
+ 
+   SBInterstitialReason interstitial_reason() const {

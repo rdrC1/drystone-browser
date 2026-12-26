@@ -1,0 +1,350 @@
+Lock against requests to Google
+
+Chromium has hundreds of functions that contact Google, and each version brings new ones. All their
+requests go through one place in the network service. There, a request of the browser itself to
+Google is now stopped, unless its part of the browser is on a short list: updates of protective
+lists, pages that the user opens, downloads, and the search engine that the user has chosen.
+
+Two things didn't go through that place. The reading view loaded fonts from Google. It uses the
+phone's fonts now, so the choice "Lexend" is gone. The help button first tested the connection to
+Google. It opens the help page directly now.
+
+diff --git a/chrome/android/java/res/layout/reader_mode_prefs_view.xml b/chrome/android/java/res/layout/reader_mode_prefs_view.xml
+index c92535a7a8..9b7280a919 100644
+--- a/chrome/android/java/res/layout/reader_mode_prefs_view.xml
++++ b/chrome/android/java/res/layout/reader_mode_prefs_view.xml
+@@ -61,10 +61,4 @@ found in the LICENSE file.
+                     android:contentDescription=
+                         "@string/font_family_monospace_accessibility_label" />
+-
+-                <com.google.android.material.button.MaterialButton
+-                    android:id="@+id/font_lexend"
+-                    style="@style/ReaderModeFontStyleButton"
+-                    android:contentDescription=
+-                        "@string/font_family_lexend_accessibility_label" />
+             </LinearLayout>
+         </FrameLayout>
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java
+index b2efe1f472..82443f1098 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java
+@@ -82,16 +82,5 @@ public class HelpAndFeedbackLauncherImpl implements HelpAndFeedbackLauncher {
+     public void show(final Activity activity, final String helpContext, @Nullable String url) {
+         RecordUserAction.record("MobileHelpAndFeedback");
+-        ScreenshotTask screenshotTask =
+-                FeedbackPolicyManager.getInstance().isUserFeedbackAllowed()
+-                        ? new ScreenshotTask(activity)
+-                        : null;
+-        new ChromeFeedbackCollector(
+-                activity,
+-                /* categoryTag= */ null,
+-                /* description= */ null,
+-                screenshotTask,
+-                new ChromeFeedbackCollector.InitParams(mProfile, url, helpContext),
+-                collector -> mDelegate.show(activity, helpContext, collector),
+-                mProfile);
++        launchFallbackSupportUri(activity);
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/reader_mode/ReaderModePrefsView.java b/chrome/android/java/src/org/chromium/chrome/browser/reader_mode/ReaderModePrefsView.java
+index 9e5d251f97..dbbe2abbb2 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/reader_mode/ReaderModePrefsView.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/reader_mode/ReaderModePrefsView.java
+@@ -146,5 +146,4 @@ public class ReaderModePrefsView extends LinearLayout
+         initializeFontButton(R.id.font_serif, FontFamily.SERIF, 1);
+         initializeFontButton(R.id.font_monospace, FontFamily.MONOSPACE, 2);
+-        initializeFontButton(R.id.font_lexend, FontFamily.LEXEND, 3);
+ 
+         View fontFamilyButtonContainer = findViewById(R.id.font_family_button_container);
+diff --git a/components/web_distiller/content/browser/web_distiller_viewer_source.cc b/components/web_distiller/content/browser/web_distiller_viewer_source.cc
+index 827d98a215..b7efc3a50d 100644
+--- a/components/web_distiller/content/browser/web_distiller_viewer_source.cc
++++ b/components/web_distiller/content/browser/web_distiller_viewer_source.cc
+@@ -324,5 +324,5 @@ std::string WebDistillerViewerSource::GetContentSecurityPolicy(
+       return "media-src http: https:;";
+     case network::mojom::CSPDirectiveName::FontSrc:
+-      return "font-src https://fonts.gstatic.com;";
++      return "font-src 'none';";
+     case network::mojom::CSPDirectiveName::FormAction:
+       return "form-action 'none';";
+@@ -330,5 +330,5 @@ std::string WebDistillerViewerSource::GetContentSecurityPolicy(
+       return "base-uri 'none';";
+     case network::mojom::CSPDirectiveName::StyleSrc:
+-      return "style-src 'self' https://fonts.googleapis.com;";
++      return "style-src 'self';";
+     case network::mojom::CSPDirectiveName::ChildSrc:
+       return "child-src *;";
+diff --git a/components/web_distiller/core/html/web_distiller_viewer.html b/components/web_distiller/core/html/web_distiller_viewer.html
+index 7b0526533e..c44b53522b 100644
+--- a/components/web_distiller/core/html/web_distiller_viewer.html
++++ b/components/web_distiller/core/html/web_distiller_viewer.html
+@@ -18,12 +18,4 @@ found in the LICENSE file.
+   $1
+   <title>$i18n{title}</title>
+-  <link href="https://fonts.googleapis.com/icon?family=Material+Icons"
+-      rel="stylesheet">
+-  <!-- Import web fonts. -->
+-  <!-- On iOS, the web fonts block the rendering until the resources are fetched,
+-    which can take a long time on slow networks. In Blink, it times out after 3
+-    seconds and uses fallback fonts. See crbug.com/711650 -->
+-  <link href="https://fonts.googleapis.com/css2?family=Lexend&family=Roboto&display=block"
+-      rel="stylesheet" type="text/css">
+   <!-- Placeholder for CSS. -->
+   $2
+diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
+index ebc6e1788b..087d22cdf0 100644
+--- a/services/network/BUILD.gn
++++ b/services/network/BUILD.gn
+@@ -124,4 +124,6 @@ component("network_service") {
+     "oblivious_http_request_handler.h",
+     "observer_wrapper.h",
++    "own_google_requests.cc",
++    "own_google_requests.h",
+     "partial_decoder.cc",
+     "partial_decoder.h",
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+index 512fd635fa..95ade775a1 100644
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -148,4 +148,5 @@
+ #include "services/network/network_service_proxy_delegate.h"
+ #include "services/network/oblivious_http_request_handler.h"
++#include "services/network/own_google_requests.h"
+ #include "services/network/pervasive_resources/shared_resource_checker.h"
+ #include "services/network/prefetch_cache.h"
+@@ -2601,4 +2602,10 @@ void NetworkContext::CreateWebSocket(
+     std::optional<int64_t> target_network) {
+ #if BUILDFLAG(ENABLE_WEBSOCKETS)
++  if (IsUnwantedGoogleRequest(process_id, url,
++                              traffic_annotation.unique_id_hash_code,
++                              origin)) {
++    return;
++  }
++
+   if (!websocket_factory_) {
+     websocket_factory_ = std::make_unique<WebSocketFactory>(this);
+diff --git a/services/network/own_google_requests.cc b/services/network/own_google_requests.cc
+new file mode 100644
+index 0000000000..ce05f07dd3
+--- /dev/null
++++ b/services/network/own_google_requests.cc
+@@ -0,0 +1,155 @@
++// Copyright 2026 The Drystone Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "services/network/own_google_requests.h"
++
++#include <algorithm>
++#include <string_view>
++
++#include "base/logging.h"
++#include "base/strings/string_split.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace network {
++
++namespace {
++
++constexpr std::string_view kGoogleDomains[] = {
++    "android.com",
++    "app-measurement.com",
++    "appspot.com",
++    "chrome.com",
++    "chromium.org",
++    "crashlytics.com",
++    "doubleclick.com",
++    "doubleclick.net",
++    "ggpht.com",
++    "goo.gl",
++    "google-analytics.com",
++    "googleadservices.com",
++    "googleapis.com",
++    "googlesyndication.com",
++    "googletagmanager.com",
++    "googleusercontent.com",
++    "googlezip.net",
++    "gstatic.com",
++    "gvt1.com",
++    "gvt2.com",
++    "gvt3.com",
++    "gvt6.com",
++    "gvt9.com",
++    "recaptcha.net",
++    "withgoogle.com",
++    "youtube.com",
++    "ytimg.com",
++};
++
++// The only parts of the browser that may contact Google. Chromium's names, see
++// tools/traffic_annotation/summary/annotations.xml. A part that is missing here,
++// for example a new one in a later version, cannot.
++#define NAME(name) net::internal::ComputeAnnotationHash(name)
++constexpr int32_t kAllowed[] = {
++    // Updates of lists that protect the user, such as withdrawn certificates.
++    // Google learns the versions of these lists, and no page.
++    NAME("update_client"),
++
++    // Pages that the user opens, and what these pages load or ask for.
++    NAME("background_fetch_context"),
++    NAME("blink_fetch_later_manager"),
++    NAME("blink_resource_loader"),
++    NAME("certificate_verifier_url_loader"),
++    NAME("dbsc_registration"),
++    NAME("device_bound_session_register"),
++    NAME("digital_asset_links"),
++    NAME("early_hints_preload"),
++    NAME("email_verification"),
++    NAME("favicon_loader"),
++    NAME("fedcm"),
++    NAME("keepalive_fetch_retry"),
++    NAME("navigation_url_loader"),
++    NAME("payment_manifest_downloader"),
++    NAME("predictive_prefetch"),
++    NAME("prewarm_http_disk_cache"),
++    NAME("service_worker_navigation_preload"),
++    NAME("service_worker_race_network_request"),
++    NAME("service_worker_script_load"),
++    NAME("service_worker_update_checker"),
++    NAME("sigined_exchange_cert_fetcher"),
++    NAME("speculation_rules_prefetch"),
++    NAME("web_app_custom_icon_fetcher"),
++    NAME("web_app_origin_association_download"),
++    NAME("web_install_manifest_fetcher"),
++    NAME("webauthn_rp_id_check"),
++    NAME("worker_script_load"),
++
++    // Keys for protected video, once a page wants to play it and the user agrees.
++    NAME("url_prevision_fetcher"),
++
++    // Downloads, and links opened by other apps.
++    NAME("customtabs_parallel_request"),
++    NAME("download_bitmap"),
++    NAME("download_bubble_retry_download"),
++    NAME("download_manager_resume"),
++    NAME("download_web_contents_frame"),
++    NAME("downloads_dom_handler"),
++    NAME("drag_download_file"),
++    NAME("parallel_download_job"),
++    NAME("render_view_context_menu"),
++    NAME("renderer_initiated_download"),
++    NAME("save_file_manager"),
++
++    // Only if the user has chosen Google as search engine.
++    NAME("omnibox_suggest"),
++    NAME("open_search"),
++    NAME("search_prefetch_service"),
++
++    // Finds the login page of a public Wi-Fi, after a connection has failed.
++    NAME("captive_portal_service"),
++
++    // Tools for developers, only while they are in use.
++    NAME("devtools_cdp_network_resource"),
++    NAME("devtools_network_resource"),
++};
++#undef NAME
++
++bool IsGoogle(const GURL& url) {
++  if (std::ranges::any_of(kGoogleDomains, [&url](std::string_view domain) {
++        return url.DomainIs(domain);
++      })) {
++    return true;
++  }
++  // google.com, google.hu, google.co.uk, and the endings .google and .goog.
++  return url.DomainIs("goog") ||
++         std::ranges::contains(
++             base::SplitStringPiece(url.host(), ".", base::KEEP_WHITESPACE,
++                                    base::SPLIT_WANT_NONEMPTY),
++             "google");
++}
++
++}  // namespace
++
++bool IsUnwantedGoogleRequest(const OriginatingProcessId& process,
++                             const GURL& url,
++                             int32_t annotation,
++                             const std::optional<url::Origin>& initiator) {
++  if (process.is_browser()) {
++    if (std::ranges::contains(kAllowed, annotation)) {
++      return false;
++    }
++  } else if (!initiator || (initiator->scheme() != "chrome" &&
++                            initiator->scheme() != "chrome-untrusted")) {
++    // A web page. The two schemes above are the browser's own pages.
++    return false;
++  }
++  if (!IsGoogle(url)) {
++    return false;
++  }
++  // Without the address. For tests, which look up the number.
++  LOG(WARNING) << "Stopped a request to Google, annotation " << annotation;
++  return true;
++}
++
++}  // namespace network
+diff --git a/services/network/own_google_requests.h b/services/network/own_google_requests.h
+new file mode 100644
+index 0000000000..bae755f095
+--- /dev/null
++++ b/services/network/own_google_requests.h
+@@ -0,0 +1,35 @@
++// Copyright 2026 The Drystone Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef SERVICES_NETWORK_OWN_GOOGLE_REQUESTS_H_
++#define SERVICES_NETWORK_OWN_GOOGLE_REQUESTS_H_
++
++#include <stdint.h>
++
++#include <optional>
++
++#include "base/component_export.h"
++#include "services/network/public/cpp/originating_process_id.h"
++
++class GURL;
++
++namespace url {
++class Origin;
++}
++
++namespace network {
++
++// Whether Drystone stops this request: the browser itself wants to talk to
++// Google, and neither the user nor a web page asked for it. `annotation` is the
++// number of the request's network traffic annotation, `initiator` the page that
++// the request comes from, if any.
++COMPONENT_EXPORT(NETWORK_SERVICE)
++bool IsUnwantedGoogleRequest(const OriginatingProcessId& process,
++                             const GURL& url,
++                             int32_t annotation,
++                             const std::optional<url::Origin>& initiator);
++
++}  // namespace network
++
++#endif  // SERVICES_NETWORK_OWN_GOOGLE_REQUESTS_H_
+diff --git a/services/network/url_loader_factory.cc b/services/network/url_loader_factory.cc
+index f561b9d5cb..77e420cb76 100644
+--- a/services/network/url_loader_factory.cc
++++ b/services/network/url_loader_factory.cc
+@@ -28,4 +28,5 @@
+ #include "services/network/network_service.h"
+ #include "services/network/observer_wrapper.h"
++#include "services/network/own_google_requests.h"
+ #include "services/network/public/cpp/features.h"
+ #include "services/network/public/cpp/is_potentially_trustworthy.h"
+@@ -210,4 +211,12 @@ void URLLoaderFactory::CreateLoaderAndStartWithSyncClient(
+   DCHECK(!resource_request.trusted_params || params_->is_trusted);
+ 
++  if (IsUnwantedGoogleRequest(params_->process_id, resource_request.url,
++                              traffic_annotation.unique_id_hash_code,
++                              resource_request.request_initiator)) {
++    mojo::Remote<mojom::URLLoaderClient>(std::move(client))
++        ->OnComplete(URLLoaderCompletionStatus(net::ERR_BLOCKED_BY_CLIENT));
++    return;
++  }
++
+   if (resource_request.web_bundle_token_params.has_value() &&
+       resource_request.destination !=
