@@ -113,10 +113,10 @@ index b2808a3..4351fc4 100644
      return DarkModeFilter::ImageType::kIcon;
    }
 diff --git a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
-index a21d147..bb012f4 100644
+index a21d147..8ae0859 100644
 --- a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
 +++ b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
-@@ -18,7 +18,20 @@ class LocalFrame;
+@@ -18,7 +18,21 @@ class LocalFrame;
  inline AutoDarkMode PaintAutoDarkMode(const ComputedStyle& style,
                                        DarkModeFilter::ElementRole role) {
 -  return AutoDarkMode(
@@ -133,6 +133,7 @@ index a21d147..bb012f4 100644
 +        mode.role = DarkModeFilter::ElementRole::kRaised;
 +      }
 +      mode.zoom = style.EffectiveZoom();
++      mode.borderless = !style.HasBorder();
 +    }
 +  }
 +  return mode;
@@ -171,7 +172,7 @@ index 8660314..bc04a12 100644
      {
        name: "InForcedColorsMode",
 diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
-index 8e2e8e9..ff6196e 100644
+index 8e2e8e9..5f3a963 100644
 --- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 +++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 @@ -13,4 +13,5 @@
@@ -439,8 +440,8 @@ index 8e2e8e9..ff6196e 100644
 +        n = 0.7f;
 +    } else if (L < 0.5f) {
 +      n = 0.96f - L * 0.3f;
-+    } else if (L < 0.72f) {
-+      n = std::max(L, 0.74f);
++    } else if (L < 0.7f) {
++      n = 0.7f;
 +    }
 +  }
 +  if (n == L && k == 1)
@@ -500,7 +501,7 @@ index 07d9ca0..aa1bb58 100644
    SkColor4f InvertColorIfNeeded(const SkColor4f& color,
                                  ElementRole element_role);
 diff --git a/third_party/blink/renderer/platform/graphics/graphics_context.cc b/third_party/blink/renderer/platform/graphics/graphics_context.cc
-index 286af5e..2575a4c 100644
+index 286af5e..5a5d1a5 100644
 --- a/third_party/blink/renderer/platform/graphics/graphics_context.cc
 +++ b/third_party/blink/renderer/platform/graphics/graphics_context.cc
 @@ -256,6 +256,6 @@ DarkModeFilter* GraphicsContext::GetDarkModeFilterForImage(
@@ -512,19 +513,29 @@ index 286af5e..2575a4c 100644
 +                                             DarkModeFilter::ImageType::kSeparator);
    return dark_mode_filter;
  }
-@@ -684,9 +684,25 @@ void GraphicsContext::DrawPath(const SkPath& path,
+@@ -684,9 +684,35 @@ void GraphicsContext::DrawPath(const SkPath& path,
  }
  
 +// Drystone: a background's role depends on the size of its box.
 +static AutoDarkMode SizedAutoDarkMode(const AutoDarkMode& mode,
 +                                      const cc::PaintFlags& flags,
-+                                      const SkRect& rect) {
++                                      const SkRect& rect,
++                                      bool round = false) {
 +  AutoDarkMode sized(mode.role, mode.enabled, mode.contrast_color);
 +  if (mode.enabled && mode.zoom > 0) {
 +    sized.role = DarkModeFilter::DrystoneBackgroundRole(
 +        flags.getColor4f().toSkColor(), rect.width() / mode.zoom,
 +        rect.height() / mode.zoom,
 +        mode.role == DarkModeFilter::ElementRole::kRaised);
++    // A small white dot without a border would not show on a white page, so
++    // it is the knob of a switch or a mark on a coloured box. It stays white.
++    const SkColor color = flags.getColor4f().toSkColor();
++    if (round && mode.borderless && rect.width() <= 28 * mode.zoom &&
++        rect.height() <= 28 * mode.zoom && SkColorGetA(color) > 230 &&
++        SkColorGetR(color) > 240 && SkColorGetG(color) > 240 &&
++        SkColorGetB(color) > 240) {
++      sized.role = DarkModeFilter::ElementRole::kShape;
++    }
 +  }
 +  return sized;
 +}
@@ -539,25 +550,30 @@ index 286af5e..2575a4c 100644
 +                          flags));
  }
  
-@@ -695,5 +711,9 @@ void GraphicsContext::DrawRRect(const SkRRect& rrect,
+@@ -695,5 +721,12 @@ void GraphicsContext::DrawRRect(const SkRRect& rrect,
                                  const AutoDarkMode& auto_dark_mode) {
    DCHECK(canvas_);
 -  canvas_->drawRRect(rrect, DarkModeFlags(this, auto_dark_mode, flags));
 +  canvas_->drawRRect(
 +      rrect,
 +      DarkModeFlags(this,
-+                    SizedAutoDarkMode(auto_dark_mode, flags, rrect.rect()),
++                    SizedAutoDarkMode(
++                        auto_dark_mode, flags, rrect.rect(),
++                        rrect.getSimpleRadii().x() >= 0.4f * rrect.width() &&
++                            rrect.getSimpleRadii().y() >= 0.4f * rrect.height()),
 +                    flags));
  }
  
 diff --git a/third_party/blink/renderer/platform/graphics/graphics_context.h b/third_party/blink/renderer/platform/graphics/graphics_context.h
-index aef17b9..f0e954c 100644
+index aef17b9..ea58068 100644
 --- a/third_party/blink/renderer/platform/graphics/graphics_context.h
 +++ b/third_party/blink/renderer/platform/graphics/graphics_context.h
-@@ -144,4 +144,6 @@ struct AutoDarkMode {
+@@ -144,4 +144,8 @@ struct AutoDarkMode {
    bool enabled;
    SkColor contrast_color = 0;
 +  // Drystone: set for backgrounds, so that their role can follow their size.
 +  float zoom = 0;
++  // Drystone: set for backgrounds without a border.
++  bool borderless = false;
  };
  
