@@ -64,7 +64,7 @@ except the name of the site for passkeys and text messages.
 
 Pages that open when the user taps a link, such as help or terms.
 
-`access.workspace.google.com`, `admin.google.com`, `blog.chromium.org`, `bugs.chromium.org`, `build.chromium.org`, `chrome.com`, `chrome.google.com`, `chromewebstore.google.com`, `codereview.chromium.org`, `consent.google.com`, `console.cloud.google.com`, `customerreviews.google.com`, `dev.chromium.org`, `developer.android.com`, `developer.chrome.com`, `developers.google.com`, `families.google.com`, `familylink.google.com`, `g-issues.chromium.org`, `goo.gl`, `goto.google.com`, `history.google.com`, `issues.chromium.org`, `issuetracker.google.com`, `myaccount.google.com`, `myactivity.google.com`, `passwords.google.com`, `pay.google.com`, `play.google.com`, `policies.google.com`, `source.chromium.org`, `support.google.com`, `wallet.google.com`, `www.chromium.org`
+`access.workspace.google.com`, `admin.google.com`, `blog.chromium.org`, `bugs.chromium.org`, `build.chromium.org`, `chrome.com`, `chrome.google.com`, `chromewebstore.google.com`, `codereview.chromium.org`, `consent.google.com`, `console.cloud.google.com`, `customerreviews.google.com`, `dev.chromium.org`, `developer.android.com`, `developer.chrome.com`, `developers.google.com`, `families.google.com`, `familylink.google.com`, `g-issues.chromium.org`, `goo.gl`, `goto.google.com`, `history.google.com`, `issues.chromium.org`, `issuetracker.google.com`, `myaccount.google.com`, `myactivity.google.com`, `passwords.google.com`, `pay.google.com`, `play.google.com`, `policies.google.com`, `source.chromium.org`, `support.google.com`, `transparencyreport.google.com`, `wallet.google.com`, `www.chromium.org`.
 
 ## Names only
 
