@@ -30,12 +30,23 @@ public final class UpdateJob extends JobService {
     static final int CHECK = 1_900_000_001;
     static final int DOWNLOAD = 1_900_000_002;
     static final int INSTALL = 1_900_000_003;
+    static final int CHECK_NOW = 1_900_000_004;
 
-    private static final long CHECK_EVERY_MS = TimeUnit.HOURS.toMillis(6);
+    static final long CHECK_EVERY_MS = TimeUnit.HOURS.toMillis(6);
     /** Chromium has a new version at least every two weeks. */
     private static final long OUTDATED_AFTER_MS = TimeUnit.DAYS.toMillis(35);
 
     private volatile boolean mDownloadStopped;
+
+    /** Checks once, soon. Not at once, because the browser is just starting. */
+    static void checkSoon(Context context) {
+        context.getSystemService(JobScheduler.class)
+                .schedule(
+                        job(context, CHECK_NOW)
+                                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                .setMinimumLatency(TimeUnit.SECONDS.toMillis(10))
+                                .build());
+    }
 
     /** Starts the regular checks. Does nothing if they are already planned. */
     static void schedule(Context context) {
@@ -111,6 +122,7 @@ public final class UpdateJob extends JobService {
         Updater updater = new Updater(this);
         switch (id) {
             case CHECK:
+            case CHECK_NOW:
                 try {
                     updater.check();
                 } finally {
@@ -134,7 +146,7 @@ public final class UpdateJob extends JobService {
                 if (release == null || !updater.isDownloaded(release)) return;
                 // Installing ends the app, and someone may be listening to music in it.
                 if (isInUse() || updater.wasStoppedLately(release)) return;
-                updater.install(release);
+                updater.install(release, false);
                 break;
             default:
                 break;
@@ -170,7 +182,7 @@ public final class UpdateJob extends JobService {
      * is known, because someone who controls the releases could announce ones that never install.
      */
     static boolean isOutdated(Context context) {
-        long updated = new Updater(context).installed().lastUpdateTime;
+        long updated = Updater.installed(context).lastUpdateTime;
         return System.currentTimeMillis() - updated > OUTDATED_AFTER_MS;
     }
 }

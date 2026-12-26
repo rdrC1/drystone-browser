@@ -169,6 +169,21 @@ def start():
     time.sleep(2)
 
 
+def launch():
+    """Opens the app like a tap on its icon, after it was swiped away or stopped."""
+    shell(f"am force-stop {APP}")
+    shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+          f" -n {APP}/{APP}.BrowserActivity")
+    time.sleep(2)
+
+
+def in_front():
+    """The activity that the user sees."""
+    match = re.search(r"ResumedActivity[:=] *ActivityRecord\{\S+ u0 (\S+)",
+                      shell("dumpsys activity activities"))
+    return match[1] if match else ""
+
+
 def status():
     """What the browser says about the updates."""
     def find():
@@ -555,10 +570,7 @@ def stopped():
         shell("screencap -p /sdcard/page.png")
         adb("pull", "/sdcard/page.png",
             str(pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder)) / "page-stopped.png"))
-    # Notifications may be switched off, so the browser says it too, but only once.
-    start()
-    assert "Update not installed yet" in screen(), words(screen())
-    press("Not now")
+    # Notifications may be switched off, so the browser says it too.
     state, text = status()
     assert state == "WAITING" and "Play Protect did not allow" in text, (state, text)
     later(1)
@@ -567,9 +579,58 @@ def stopped():
     print("ok: tells why an update was stopped, and tries again the next day", flush=True)
 
 
-SILENT = [silent_update, stopped, wrong_signature, older_version, another_app, wrong_size, interruptions]
+def offered():
+    """Someone who always stops the app gets the update when opening it."""
+    fresh(Apps.old())
+    offer(Apps.new(), 2)
+    if sdk < 31:
+        find_and_download(lambda: downloads() and "Tap to install version 1.0.0.2"
+                          in shell("dumpsys notification --noredact"))
+    else:
+        find_and_download()
+    shell(f"am force-stop {APP}")
+    shell(f"am start -W -a android.intent.action.VIEW -n {APP}/{APP}.BrowserActivity")
+    time.sleep(2)
+    assert "is downloaded" not in screen(), "covers a link"
+    launch()
+    assert "Version 1.0.0.2 is downloaded" in screen(), words(screen())
+    press("Not now")
+    launch()
+    assert "is downloaded" not in screen(), "asks every time"
+
+    later(1)
+    shell(f"am force-stop {APP}")
+    assert not job(CHECK, run=False)
+    count = descriptions()
+    launch()
+    assert "Version 1.0.0.2 is downloaded" in screen(), words(screen())
+    if sdk < 37:
+        shell("screencap -p /sdcard/page.png")
+        adb("pull", "/sdcard/page.png",
+            str(pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder)) / "page-offer.png"))
+    wait("checks run again", lambda: job(CHECK, run=False) and descriptions() > count)
+    print("ok: offers the update on opening, but not every time or over a link", flush=True)
+
+    press("Update now")
+    if sdk < 31:
+        press("Install|Update")
+    wait("update", lambda: installed() == 2)
+    time.sleep(10)
+    front = in_front()
+    told = "Tap to go back to your tabs" in shell("dumpsys notification --noredact")
+    print(f"After the update: {front} in front, notification: {told}", flush=True)
+    assert "BrowserActivity" in front or told
+    shell("input keyevent HOME")
+    shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+          f" -f 0x10200000 -n {APP}/{APP}.BrowserActivity")
+    wait("browser", lambda: "BrowserActivity" in in_front())
+    print("ok: goes on with the browser after the update", flush=True)
+
+
+SILENT = [silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
+          interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
-          bad_descriptions, asks]
+          bad_descriptions, asks, offered]
 
 
 def main():

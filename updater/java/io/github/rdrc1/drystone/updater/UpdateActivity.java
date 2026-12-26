@@ -35,6 +35,9 @@ public final class UpdateActivity extends Activity {
     /** Whether the browser uses pitch black when it is dark. */
     static final String EXTRA_BLACK = "black";
 
+    /** Whether the user has already said yes to the update. */
+    static final String EXTRA_INSTALL = "install";
+
     private static final String PREF_BLACK = "black";
 
     /** The open page. Only used on the main thread. */
@@ -100,6 +103,14 @@ public final class UpdateActivity extends Activity {
                 .setOnClickListener(view -> DrystoneUpdater.askAndroid(this));
         UpdateJob.schedule(this);
         UpdateNotification.hide(this);
+        if (getIntent().getBooleanExtra(EXTRA_INSTALL, false)) {
+            if (mUpdater.newer() == null) {
+                // Android opens this page again after the update, on top of the browser.
+                finish();
+            } else if (state == null) {
+                act();
+            }
+        }
     }
 
     static boolean isDark(Context context) {
@@ -190,7 +201,7 @@ public final class UpdateActivity extends Activity {
                                         work(
                                                 State.INSTALLING,
                                                 R.string.drystone_update_not_installed,
-                                                () -> mUpdater.install(release)));
+                                                () -> mUpdater.install(release, true)));
                     });
         }
     }

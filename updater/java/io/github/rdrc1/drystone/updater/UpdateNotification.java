@@ -32,6 +32,14 @@ final class UpdateNotification {
                 context.getString(R.string.drystone_update_stopped_text, release.versionName));
     }
 
+    static void showDone(Context context, Intent browser) {
+        show(
+                context,
+                context.getString(R.string.drystone_update_newest),
+                context.getString(R.string.drystone_update_done_text),
+                browser);
+    }
+
     static void showOutdated(Context context) {
         show(
                 context,
@@ -44,6 +52,10 @@ final class UpdateNotification {
     }
 
     private static void show(Context context, String title, String text) {
+        show(context, title, text, new Intent(context, UpdateActivity.class));
+    }
+
+    private static void show(Context context, String title, String text, Intent page) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(
                 new NotificationChannel(
@@ -60,8 +72,9 @@ final class UpdateNotification {
                                 PendingIntent.getActivity(
                                         context,
                                         0,
-                                        new Intent(context, UpdateActivity.class),
-                                        PendingIntent.FLAG_IMMUTABLE))
+                                        page,
+                                        PendingIntent.FLAG_IMMUTABLE
+                                                | PendingIntent.FLAG_UPDATE_CURRENT))
                         .setAutoCancel(true)
                         .setOnlyAlertOnce(true)
                         .build();

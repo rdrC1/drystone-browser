@@ -68,6 +68,7 @@ final class Updater {
     private static final String PREF_FAILED_VERSION = "failed_version";
     private static final String PREF_STOPPED_VERSION = "stopped_version";
     private static final String PREF_STOPPED_AT = "stopped_at";
+    private static final String PREF_BY_HAND = "by_hand";
 
     /** Held while files are written or installed, because a job and the screen could both do it. */
     private static final Object sLock = new Object();
@@ -94,8 +95,16 @@ final class Updater {
     }
 
     PackageInfo installed() {
+        return installed(mContext);
+    }
+
+    /**
+     * The installed version. The browser may only use static methods of this class, because the
+     * constructor opens settings that belong to the updater's process.
+     */
+    static PackageInfo installed(Context context) {
         try {
-            return mContext.getPackageManager().getPackageInfo(mContext.getPackageName(), 0);
+            return context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
         } catch (PackageManager.NameNotFoundException e) {
             throw new IllegalStateException(e);
         }
@@ -221,6 +230,7 @@ final class Updater {
                 throw new IOException("The download is damaged");
             }
             if (!part.renameTo(downloaded(release))) throw new IOException("Cannot rename");
+            tellBrowser();
         }
     }
 
@@ -284,9 +294,14 @@ final class Updater {
     /**
      * Hands a downloaded update to Android. Android then ends this app and replaces it, or tells
      * {@link InstallResultReceiver} why not. An update is replaced completely or not at all.
+     *
+     * @param byHand whether someone is waiting for it and wants to go on afterwards.
      */
-    void install(Release release) throws IOException {
+    void install(Release release, boolean byHand) throws IOException {
         synchronized (sLock) {
+            mPrefs.edit()
+                    .putLong(PREF_BY_HAND, byHand ? System.currentTimeMillis() : 0)
+                    .commit();
             PackageInstaller installer = mContext.getPackageManager().getPackageInstaller();
             abandonSessions(installer);
 
@@ -375,6 +390,14 @@ final class Updater {
         cleanUp();
     }
 
+    /** Whether the update that was just installed was started by hand. Only true once. */
+    boolean wasByHand() {
+        long since = System.currentTimeMillis() - mPrefs.getLong(PREF_BY_HAND, 0);
+        mPrefs.edit().remove(PREF_BY_HAND).commit();
+        // Someone who started it long ago no longer waits for it.
+        return since >= 0 && since < TimeUnit.MINUTES.toMillis(10);
+    }
+
     /** Remembers that Google Play Protect did not let a version through, or got no answer. */
     void installStopped(long versionCode) {
         mPrefs.edit()
@@ -421,6 +444,7 @@ final class Updater {
                     newest,
                     failures(newest) >= MAX_FAILURES,
                     wasStopped(newest),
+                    isDownloaded(newest),
                     lastChecked(),
                     mPrefs.getLong(PREF_WAITING_SINCE, 0));
         } catch (JSONException e) {

@@ -14,6 +14,10 @@ import android.util.Log;
 public final class InstallResultReceiver extends BroadcastReceiver {
     static final String EXTRA_VERSION = "io.github.rdrc1.drystone.updater.VERSION";
 
+    /** In Android's answer since version 16 QPR2. */
+    private static final String EXTRA_DEVELOPER_REFUSED =
+            "android.content.pm.extra.DEVELOPER_VERIFICATION_FAILURE_REASON";
+
     private static final String TAG = "DrystoneUpdater";
 
     @Override
@@ -24,7 +28,9 @@ public final class InstallResultReceiver extends BroadcastReceiver {
             PendingResult result = goAsync();
             new Thread(
                             () -> {
-                                new Updater(context).cleanUp();
+                                Updater updated = new Updater(context);
+                                updated.cleanUp();
+                                if (updated.wasByHand()) goOn(context);
                                 result.finish();
                             },
                             "DrystoneUpdater")
@@ -49,12 +55,19 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                 }
                 break;
             case PackageInstaller.STATUS_FAILURE_ABORTED:
-                // Android uses this both for a "no" of the user to Android's own question and for
-                // Google Play Protect, which may ask about each file that it has not seen yet.
-                if (message != null && message.contains("INSTALL_FAILED_VERIFICATION")) {
-                    updater.installStopped(intent.getLongExtra(EXTRA_VERSION, 0));
+                // Android uses this for a "no" of the user to its own question, for a developer
+                // that it does not accept, and for Google Play Protect, which may ask about each
+                // file that it has not seen yet.
+                if (message != null
+                        && message.contains("INSTALL_FAILED_VERIFICATION")
+                        && !intent.hasExtra(EXTRA_DEVELOPER_REFUSED)) {
+                    long version = intent.getLongExtra(EXTRA_VERSION, 0);
+                    updater.installStopped(version);
                     Release stopped = updater.pending();
-                    if (stopped != null && !UpdateActivity.isVisible()) {
+                    // A newer version may have been found in the meantime.
+                    if (stopped != null
+                            && stopped.versionCode == version
+                            && !UpdateActivity.isVisible()) {
                         UpdateNotification.showStopped(context, stopped);
                     }
                 }
@@ -70,5 +83,15 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                 UpdateActivity.installationFailed(status);
                 break;
         }
+    }
+
+    /** Brings the browser back, which Android ended for the update. It opens the same tabs. */
+    private static void goOn(Context context) {
+        Intent browser =
+                context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+        if (browser == null) return;
+        // Most versions of Android do not let an app open itself. The browser removes this again.
+        UpdateNotification.showDone(context, browser);
+        context.startActivity(browser);
     }
 }

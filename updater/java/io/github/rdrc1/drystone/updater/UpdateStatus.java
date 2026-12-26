@@ -48,20 +48,16 @@ public final class UpdateStatus {
     /** Version that has been waiting for so long that the user should know, or null. */
     final String overdue;
 
-    /** Whether Google Play Protect stopped the version that is waiting. */
-    final boolean stopped;
-
-    private UpdateStatus(State state, String title, String summary, String overdue) {
-        this(state, title, summary, overdue, false);
-    }
+    /** Version that is downloaded and only has to be installed, or null. */
+    final String downloaded;
 
     private UpdateStatus(
-            State state, String title, String summary, String overdue, boolean stopped) {
+            State state, String title, String summary, String overdue, String downloaded) {
         this.state = state;
         this.title = title;
         this.summary = summary;
         this.overdue = overdue;
-        this.stopped = stopped;
+        this.downloaded = downloaded;
     }
 
     private static File file(Context context) {
@@ -74,6 +70,7 @@ public final class UpdateStatus {
             Release newest,
             boolean gaveUp,
             boolean stopped,
+            boolean downloaded,
             long checked,
             long waitingSince) {
         File file = file(context);
@@ -85,6 +82,7 @@ public final class UpdateStatus {
                             .put("versionName", newest.versionName)
                             .put("gaveUp", gaveUp)
                             .put("stopped", stopped)
+                            .put("downloaded", downloaded)
                             .put("checked", checked)
                             .put("waitingSince", waitingSince)
                             .toString();
@@ -95,24 +93,37 @@ public final class UpdateStatus {
         }
     }
 
-    /** Reads the current status. */
-    static UpdateStatus read(Context context) {
-        JSONObject known = null;
+    /** What the updater wrote last, or null. */
+    private static JSONObject known(Context context) {
         try {
-            if (file(context).isFile()) {
-                byte[] text = Files.readAllBytes(file(context).toPath());
-                known = new JSONObject(new String(text, StandardCharsets.UTF_8));
-            }
+            if (!file(context).isFile()) return null;
+            byte[] text = Files.readAllBytes(file(context).toPath());
+            return new JSONObject(new String(text, StandardCharsets.UTF_8));
         } catch (IOException | JSONException e) {
             Log.w(TAG, "Cannot read the status", e);
+            return null;
         }
+    }
 
+    /** Whether the regular checks do not run as they should, for example after a forced stop. */
+    static boolean isCheckDue(Context context) {
+        JSONObject known = known(context);
+        if (known == null) return true;
+        long age = System.currentTimeMillis() - known.optLong("checked");
+        // Negative after the clock was set back.
+        return age > UpdateJob.CHECK_EVERY_MS || age < 0;
+    }
+
+    /** Reads the current status. */
+    static UpdateStatus read(Context context) {
+        JSONObject known = known(context);
         long now = System.currentTimeMillis();
-        long installed = new Updater(context).installed().getLongVersionCode();
+        long installed = Updater.installed(context).getLongVersionCode();
         String version = known == null ? null : known.optString("versionName");
         boolean newer = known != null && known.optLong("versionCode") > installed;
         boolean gaveUp = newer && known.optBoolean("gaveUp");
         boolean waiting = newer && !gaveUp;
+        String downloaded = waiting && known.optBoolean("downloaded") ? version : null;
         String overdue =
                 waiting && now - known.optLong("waitingSince") > REMIND_AFTER_MS ? version : null;
 
@@ -122,13 +133,15 @@ public final class UpdateStatus {
                     State.OUTDATED,
                     context.getString(R.string.drystone_update_outdated_title),
                     context.getString(R.string.drystone_update_outdated_dialog),
-                    overdue);
+                    overdue,
+                    downloaded);
         }
         if (gaveUp) {
             return new UpdateStatus(
                     State.FAILED,
                     context.getString(R.string.drystone_update_gave_up, version),
                     context.getString(R.string.drystone_update_gave_up_text),
+                    null,
                     null);
         }
         if (waiting) {
@@ -143,13 +156,14 @@ public final class UpdateStatus {
                                             ? R.string.drystone_update_found_text
                                             : R.string.drystone_update_found_by_hand),
                     overdue,
-                    stopped);
+                    downloaded);
         }
         if (known == null) {
             return new UpdateStatus(
                     State.UNKNOWN,
                     context.getString(R.string.drystone_update_never_checked),
                     context.getString(R.string.drystone_update_unknown_text),
+                    null,
                     null);
         }
         long age = now - known.optLong("checked");
@@ -159,6 +173,7 @@ public final class UpdateStatus {
                     State.UNKNOWN,
                     context.getString(R.string.drystone_update_old_check),
                     context.getString(R.string.drystone_update_unknown_text),
+                    null,
                     null);
         }
         return new UpdateStatus(
@@ -166,7 +181,8 @@ public final class UpdateStatus {
                 context.getString(R.string.drystone_update_newest),
                 context.getString(
                         R.string.drystone_update_installed_version,
-                        new Updater(context).installed().versionName),
+                        Updater.installed(context).versionName),
+                null,
                 null);
     }
 }
