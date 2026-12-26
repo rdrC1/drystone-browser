@@ -1,0 +1,47 @@
+Offer saved logins with the address bar at the bottom
+
+With the address bar at the bottom, the address becomes shorter when the keyboard opens. Chromium
+told Android about each change of the address, for an old kind of password managers that read it from
+the screen. Android took the address for what the user typed into the login field, found no login
+that begins with it, and hid its offer. The address bar takes no part in autofill any more. Password
+managers get the name of the site together with the fields of the page.
+
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
+index e1bdaa56f7..93d1eb560e 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
+@@ -31,5 +31,4 @@ import android.view.ViewGroup.LayoutParams;
+ import android.view.accessibility.AccessibilityEvent;
+ import android.view.accessibility.AccessibilityNodeInfo;
+-import android.view.autofill.AutofillManager;
+ import android.view.inputmethod.EditorInfo;
+ import android.view.inputmethod.InputConnection;
+@@ -779,4 +778,14 @@ public class UrlBar extends AutocompleteEditText {
+     }
+ 
++    /**
++     * Keeps Android from taking the address for what the user types into a login field. With the
++     * address bar at the bottom, the address becomes shorter when the keyboard opens. Android then
++     * looked for logins that begin with it, found none, and hid its offer.
++     */
++    @Override
++    public int getAutofillType() {
++        return View.AUTOFILL_TYPE_NONE;
++    }
++
+     @Override
+     protected void onTextChanged(CharSequence text, int start, int lengthBefore, int lengthAfter) {
+@@ -791,13 +800,2 @@ public class UrlBar extends AutocompleteEditText {
+         mLastMeasuredTextWidth = -1;
+-
+-        // Due to crbug.com/40139311, Autofill had to be disabled on the UrlBar to work around
+-        // an issue on Android Q+. With Autofill disabled, the Autofill compat mode no longer
+-        // learns of changes to the UrlBar, which prevents it from cancelling the session if
+-        // the domain changes. We restore this behavior by mimicking the relevant part of
+-        // TextView.notifyListeningManagersAfterTextChanged().
+-        // https://cs.android.com/android/platform/superproject/+/5d123b67756dffcfdebdb936ab2de2b29c799321:frameworks/base/core/java/android/widget/TextView.java;l=10618;drc=master;bpv=0
+-        final AutofillManager afm = getContext().getSystemService(AutofillManager.class);
+-        if (afm != null) {
+-            afm.notifyValueChanged(this);
+-        }
+ 
