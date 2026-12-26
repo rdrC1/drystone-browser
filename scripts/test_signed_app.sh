@@ -15,7 +15,7 @@ last=$(mktemp -d)
 finish() {
   status=$?
   rm -rf "$last"
-  if [ "$status" != 0 ]; then "$ADB" logcat -d -b crash | tail -80; fi
+  if [ "$status" != 0 ]; then timeout 30 "$ADB" logcat -d -b crash | tail -80 || true; fi
   exit "$status"
 }
 trap finish EXIT
