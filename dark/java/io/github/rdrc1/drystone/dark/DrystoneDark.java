@@ -4,12 +4,13 @@
 
 package io.github.rdrc1.drystone.dark;
 
-
 import android.app.Activity;
+import android.app.UiModeManager;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -20,6 +21,7 @@ import android.view.View;
 import android.widget.RemoteViews;
 import androidx.annotation.ColorRes;
 import androidx.annotation.IdRes;
+import androidx.annotation.RequiresApi;
 import androidx.annotation.StringRes;
 import androidx.preference.PreferenceFragmentCompat;
 
@@ -28,6 +30,7 @@ import com.google.android.material.color.ColorResourcesOverride;
 import org.chromium.base.CommandLine;
 import org.chromium.base.ContextUtils;
 import org.chromium.build.annotations.NullMarked;
+import org.chromium.build.annotations.Nullable;
 import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
 
 import java.util.HashMap;
@@ -42,6 +45,45 @@ public class DrystoneDark {
 
     /** Read by web page processes, see the patches of Blink. */
     private static final String SWITCH = "drystone-black";
+
+    /** The browser's own theme setting, see ChromePreferenceKeys.UI_THEME_SETTING. */
+    private static final String PREF_THEME = "ui_theme_setting";
+
+    private static final int THEME_DARK = 2;
+
+    // The preferences only keep a weak reference to their listeners.
+    private static SharedPreferences.@Nullable OnSharedPreferenceChangeListener sThemeListener;
+
+    /** Whether the browser itself is set to dark, whatever the phone says. */
+    public static boolean isDarkThemeChosen() {
+        return ContextUtils.getAppSharedPreferences().getInt(PREF_THEME, 0) == THEME_DARK;
+    }
+
+    /**
+     * Android draws the start window before the app runs. From Android 12 it can be told that the
+     * app is dark. Older versions follow the phone.
+     */
+    private static void followThemeSetting(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        UiModeManager manager = context.getSystemService(UiModeManager.class);
+        if (manager == null) return;
+        if (sThemeListener == null) {
+            sThemeListener =
+                    (preferences, key) -> {
+                        if (PREF_THEME.equals(key)) setNightMode(manager);
+                    };
+            ContextUtils.getAppSharedPreferences()
+                    .registerOnSharedPreferenceChangeListener(sThemeListener);
+        }
+        setNightMode(manager);
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static void setNightMode(UiModeManager manager) {
+        // "Auto" means that the app follows the phone.
+        manager.setApplicationNightMode(
+                isDarkThemeChosen() ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_AUTO);
+    }
 
     private static boolean hasLines() {
         return ContextUtils.getAppSharedPreferences().getBoolean(PREF_LINES, true);
@@ -65,6 +107,7 @@ public class DrystoneDark {
      * @return Whether the context is black.
      */
     public static boolean apply(Context context) {
+        followThemeSetting(context);
         // Web page processes started from now on follow the setting.
         CommandLine commandLine = CommandLine.getInstance();
         if (isChosen()) {

@@ -1,0 +1,15 @@
+Keep pages from other apps dark if Drystone is set to dark
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabNightModeStateController.java b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabNightModeStateController.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabNightModeStateController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabNightModeStateController.java
+@@ -133,5 +133,8 @@
+             case CustomTabsIntent.COLOR_SCHEME_LIGHT -> false;
+             case CustomTabsIntent.COLOR_SCHEME_DARK -> true;
+-            default -> SystemNightModeMonitor.getInstance().isSystemNightModeOn();
++            // Drystone set to dark stays dark when the other app has no wish of its own.
++            default ->
++                    io.github.rdrc1.drystone.dark.DrystoneDark.isDarkThemeChosen()
++                            || SystemNightModeMonitor.getInstance().isSystemNightModeOn();
+         };
+     }
