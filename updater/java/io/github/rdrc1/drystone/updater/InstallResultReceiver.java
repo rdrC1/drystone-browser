@@ -30,7 +30,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                             () -> {
                                 Updater updated = new Updater(context);
                                 updated.cleanUp();
-                                if (updated.wasByHand()) goOn(context);
+                                if (updated.wasByHand()) showWayBack(context);
                                 result.finish();
                             },
                             "DrystoneUpdater")
@@ -85,13 +85,13 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         }
     }
 
-    /** Brings the browser back, which Android ended for the update. It opens the same tabs. */
-    private static void goOn(Context context) {
+    /**
+     * Shows the way back to the browser, which Android ended for the update. Android 17 opens it
+     * again by itself, older versions do not let an app do that. The browser removes this again.
+     */
+    private static void showWayBack(Context context) {
         Intent browser =
                 context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        if (browser == null) return;
-        // Most versions of Android do not let an app open itself. The browser removes this again.
-        UpdateNotification.showDone(context, browser);
-        context.startActivity(browser);
+        if (browser != null) UpdateNotification.showDone(context, browser);
     }
 }

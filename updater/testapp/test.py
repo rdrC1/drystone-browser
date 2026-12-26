@@ -614,6 +614,15 @@ def offered():
     press("Update now")
     if sdk < 31:
         press("Install|Update")
+    if sdk >= 37:
+        # Android itself opens the app again. It takes a picture for that, at which it crashes in
+        # the emulator, so this only looks at what it wanted to do.
+        wait("Android opens the app again", lambda: re.search(
+            rf"START u0 {{act=android.intent.action.MAIN [^}}]*cmp={re.escape(APP)}/.BrowserActivity}}"
+            r".*com.android.systemui.*result code=0",
+            adb("logcat", "-d", "-s", "ActivityTaskManager")))
+        print("ok: Android opens the app after the update", flush=True)
+        return
     wait("update", lambda: installed() == 2)
     time.sleep(10)
     front = in_front()

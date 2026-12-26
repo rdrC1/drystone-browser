@@ -107,10 +107,16 @@ public final class UpdateActivity extends Activity {
             if (mUpdater.newer() == null) {
                 // Android opens this page again after the update, on top of the browser.
                 finish();
-            } else if (state == null) {
+            } else if (state == null && isPendingDownloaded()) {
                 act();
             }
         }
+    }
+
+    /** A newer version may have been found since the browser made its offer. */
+    private boolean isPendingDownloaded() {
+        Release release = mUpdater.pending();
+        return release != null && mUpdater.isDownloaded(release);
     }
 
     static boolean isDark(Context context) {
