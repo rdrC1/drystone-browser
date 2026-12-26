@@ -487,19 +487,28 @@ def bad_descriptions():
 def looks_like_the_browser():
     """The page is as light or dark as the browser, which can differ from Android."""
     folder = pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder))
-    for dark in "false", "true":
+    looks = {
+        "light": ("--ez dark false", 200, 255),
+        "dark": ("--ez dark true --ez black false", 10, 80),
+        "black": ("--ez dark true --ez black true", 0, 0),
+        # Black is only for the dark theme.
+        "light-black": ("--ez dark false --ez black true", 200, 255),
+        # Notifications do not say it, so the page remembers it.
+        "remembered": ("--ez dark true", 0, 0),
+    }
+    for name, (extras, darkest, brightest) in looks.items():
         shell(f"am force-stop {APP}")
-        shell(f"am start -W -n {PAGE} --ez dark {dark}")
+        shell(f"am start -W -n {PAGE} {extras}")
         wait("page", lambda: "1.0.0.2" in screen())
         shell("screencap -p /sdcard/page.png; screencap /sdcard/page.raw")
-        adb("pull", "/sdcard/page.png", str(folder / f"page-dark-{dark}.png"))
+        adb("pull", "/sdcard/page.png", str(folder / f"page-{name}.png"))
         adb("pull", "/sdcard/page.raw", str(Apps.folder / "page.raw"))
         raw = (Apps.folder / "page.raw").read_bytes()
         width, height = struct.unpack("<II", raw[:8])
         # One pixel of the empty part at the bottom.
         start = len(raw) - 4 * width * height + 4 * (width * (height * 3 // 4) + width // 2)
         brightness = sum(raw[start:start + 3]) / 3
-        assert (brightness < 80) if dark == "true" else (brightness > 200), (dark, brightness)
+        assert darkest <= brightness <= brightest, (name, brightness)
     print("ok: the page is as light or dark as the browser", flush=True)
 
 
