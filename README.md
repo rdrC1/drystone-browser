@@ -18,7 +18,7 @@ The repository holds only our changes, not Chromium itself.
 | `scripts/check_release.py` | Checks in a minute whether our changes fit the newest Chromium |
 | `scripts/prepare.sh` | Downloads Chromium and applies the patches and icons |
 | `scripts/build.sh` | Builds a test APK |
-| `scripts/compile_share.sh`, `scripts/next_part.py` | Compile one share of the files, for a build on many machines |
+| `scripts/compile_share.sh`, `scripts/next_part.py`, `scripts/list_objects.py` | Compile one share of the files, for a build on many machines |
 | `scripts/finish.sh` | Builds the APK from all shares |
 | `scripts/check_codecs.py` | Proves that a built app has no H.264 or AAC codec |
 | `scripts/check_google.py` | Finds Google addresses, and Java code with connections of its own, that `docs/google-addresses.md` doesn't explain |
