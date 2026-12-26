@@ -43,7 +43,7 @@ Some of these data files are downloaded without encryption, as in Chrome. The ap
 signature before it uses them.
 
 Drystone stops the other requests that Chromium itself would make to Google, such as those for
-filling in forms, for hints about pages and for translation. It does not stop websites from
+filling in forms, for hints about pages and for translation. So Drystone cannot translate pages. It does not stop websites from
 contacting Google. [docs/google-addresses.md](docs/google-addresses.md) lists every Google
 address in the app.
 
