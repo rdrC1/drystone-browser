@@ -70,7 +70,7 @@ rm -rf drystone
 mkdir -p drystone/updater
 cp -r "$repo"/updater/{BUILD.gn,java,res} drystone/updater
 mkdir -p drystone/dark
-cp -r "$repo"/dark/{BUILD.gn,java,res} drystone/dark
+cp -r "$repo"/dark/{BUILD.gn,edge,java,res} drystone/dark
 
 for patch in "$repo"/patches/*.patch; do
   echo "Applying $(basename "$patch")"

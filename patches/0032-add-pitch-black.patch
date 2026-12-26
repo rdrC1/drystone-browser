@@ -10,8 +10,8 @@ index 6775d97..e4d74ee 100644
        "//components/tabs/public/android:java",
        "//components/visited_url_ranking/public:public_java",
 +      "//drystone/dark:java",
+       "//drystone/safe_browsing:java",
        "//drystone/updater:java",
-       "//google_apis/gaia/android:java",
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
 index 9097764..841ace8 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java

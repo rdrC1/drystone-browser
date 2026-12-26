@@ -32,4 +32,10 @@
         <item name="colorSurfaceContainerHigh">#000000</item>
         <item name="colorSurfaceBright">#141414</item>
     </style>
+
+    <!-- Only used on Android 13 and newer, where values-v31 adds the color of the start screen.
+         Chromium's build knows only styles that also exist here. -->
+    <style name="Theme.Drystone.BlackSplash" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

@@ -33,7 +33,7 @@ index 286e699..2fbf5e4 100644
 +    if (url.SchemeIs("chrome") || url.SchemeIs("chrome-untrusted") ||
 +        url.SchemeIs("chrome-error")) {
 +      document.InsertStyleSheet(
-+          blink::WebString::FromUTF8(
++          blink::WebString::FromUtf8(
 +              "@media (prefers-color-scheme: dark) {"
 +              ":root { --google-grey-900: #000; --google-grey-900-rgb: 0, 0, 0;"
 +              " --color-sys-base: #000; --color-sys-surface: #000;"

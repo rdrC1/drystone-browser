@@ -23,7 +23,7 @@ android_library("java") {
 
 # Separate and without dependencies, as Chromium's widget drawables use it.
 android_resources("edge_resources") {
-  sources = [ "res/values/drystone_dark_edge.xml" ]
+  sources = [ "edge/res/values/drystone_dark_edge.xml" ]
 }
 
 android_resources("java_resources") {
