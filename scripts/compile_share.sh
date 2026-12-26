@@ -1,41 +1,48 @@
 #!/usr/bin/env bash
 # Compiles one share of the browser into the compiler cache, for scripts/finish.sh.
-# In the time that is left it helps with other shares, because some of GitHub's machines
-# take almost three times as long as others.
-# Usage: scripts/compile_share.sh <work folder> <share, from 0> <number of shares> <minutes>
 # What is not ready in time is left to finish.sh.
+# Usage: scripts/compile_share.sh <work folder> prepare <number of shares> <minutes>
+#        scripts/compile_share.sh <work folder> part <share, from 0> <part, from 0 to 3>
+#        scripts/compile_share.sh <work folder> help <share>
+# "help" compiles parts of slower machines until the time is up: scripts/next_part.py.
 set -euo pipefail
 
-usage="usage: scripts/compile_share.sh <work folder> <share, from 0> <number of shares> <minutes>"
 scripts=$(cd "$(dirname "$0")" && pwd)
+usage=$(sed -n 's/^# Usage: //p; s/^#        scripts/scripts/p' "$0")
 work=$(realpath "${1:?$usage}")
-share=${2:?$usage}
-shares=${3:?$usage}
-minutes=${4:?$usage}
+command=${2:?$usage}
+share=${3:?$usage}
 . "$scripts/environment.sh" "$work"
 
-"$scripts/configure.sh" "$work"
-cd "$work/src"
+prepare() {
+  local shares=$1 minutes=$2
+  echo $(($(date +%s) + minutes * 60)) > "$work/deadline"
+  echo "$shares" > "$work/shares-count"
 
-# Every share has four parts. Neighbours in the sorted list cost about the same, so dealing
-# them out in turn makes all parts equally big.
-siso query inputs -C out/release chrome_public_apk > out/release/inputs.txt
-grep '\.o$' out/release/inputs.txt | sort > out/release/objects.txt
-echo "$(wc -l < out/release/objects.txt) files in $shares shares"
-# Anyone can download the shares of a public repository, so they must not contain the
-# codecs that scripts/check_codecs.py looks for in the finished app.
-if grep -E \
-  '/third_party/openh264/|/ffmpeg_internal/(autorename_libavcodec_\w*)?(h264[^5]|aacdec|aacps|aacsbr)' \
-  out/release/objects.txt; then
-  echo "These settings compile H.264 or AAC codecs into the app." >&2
-  exit 1
-fi
+  "$scripts/configure.sh" "$work"
+  cd "$work/src"
+  siso query inputs -C out/release chrome_public_apk > out/release/inputs.txt
+  grep '\.o$' out/release/inputs.txt | sort > out/release/objects.txt
+  echo "$(wc -l < out/release/objects.txt) files in $shares shares"
+  # Anyone can download the shares of a public repository, so they must not contain the
+  # codecs that scripts/check_codecs.py looks for in the finished app.
+  if grep -E \
+    '/third_party/openh264/|/ffmpeg_internal/(autorename_libavcodec_\w*)?(h264[^5]|aacdec|aacps|aacsbr)' \
+    out/release/objects.txt; then
+    echo "These settings compile H.264 or AAC codecs into the app." >&2
+    exit 1
+  fi
+}
 
 # Compiles one part. Returns 1 once the time is up.
+# Every share has four parts. Neighbours in the sorted list cost about the same, so dealing
+# them out in turn makes all parts equally big.
 compile() {
-  local share=$1 part=$2 left files status=0
-  left=$((minutes * 60 - SECONDS))
-  [ "$left" -gt 60 ] || return 1
+  local share=$1 part=$2 shares left files status=0
+  shares=$(cat "$work/shares-count")
+  left=$(($(cat "$work/deadline") - $(date +%s)))
+  [ "$left" -gt 60 ] || { echo "The time is up."; return 1; }
+  cd "$work/src"
   mapfile -t files < <(awk -v n=$((part * shares + share)) -v all=$((4 * shares)) \
     'NR % all == n' out/release/objects.txt)
   [ "${#files[@]}" -gt 0 ] || { echo "Share $share is empty." >&2; exit 1; }
@@ -49,19 +56,25 @@ compile() {
   esac
 }
 
-compile_all() {
-  local part step
-  for part in 0 1 2 3; do
-    compile "$share" "$part" || return 0
-  done
-  # Other machines start with part 0, so help from the other end. Steps of 5 spread the
-  # helpers over the shares.
-  for part in 3 2; do
-    for step in 5 10 15; do
-      compile $(((share + step) % shares)) "$part" || return 0
-    done
+help_others() {
+  local own=$1 next helped=()
+  while next=$("$scripts/next_part.py" "$own" "$(cat "$work/shares-count")" "${helped[@]}") &&
+    [ -n "$next" ]; do
+    # shellcheck disable=SC2086 # a share and a part
+    compile $next || return 0
+    helped+=("${next/ /.}")
   done
 }
 
-compile_all
-ccache --show-stats
+case $command in
+  prepare) prepare "$share" "${4:?$usage}" ;;
+  part) compile "$share" "${4:?$usage}" || true ;;
+  help)
+    help_others "$share"
+    ccache --show-stats
+    ;;
+  *)
+    echo "$usage" >&2
+    exit 2
+    ;;
+esac
