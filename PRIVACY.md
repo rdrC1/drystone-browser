@@ -34,10 +34,13 @@ Private keys of passkeys are kept by the password manager or security key, not b
 | You search from the address bar | Your search engine, DuckDuckGo unless you change it | What you search for. Suggestions while typing are off until you turn them on |
 | A site's address is looked up | The name server of your phone or network | The name of the site, encrypted if that server offers it |
 | The app looks for its own update, about every six hours, and downloads it (by itself only on an unmetered connection such as Wi-Fi) | GitHub | Your IP address and that Drystone asks. Not your phone model or Android version |
-| The app updates its data files, mostly lists that protect you, such as withdrawn certificates | Google | Your IP address, the kind of system, the app's version and the versions of the files. No address of any page |
+| The app updates its data files, mostly lists that protect you, such as withdrawn certificates | Google (`update.googleapis.com`, `dl.google.com`, `gvt1.com`) | Your IP address, the app's version, your Android version, the kind of processor and device, the amount of memory, which data files you have and when they were last checked, and a group label that Google gave the copy. No address of any page, no account |
 | A connection has failed | Google's connectivity check | Your IP address. Used to find the sign-in page of a public Wi-Fi |
 | A page plays protected video and you agree | Google | A number of your phone for the video protection. Not the page |
 | You allow a site to send notifications | Google, which delivers them on Android, and the site | That messages are sent to your phone |
+
+Some of these data files are downloaded without encryption, as in Chrome. The app checks their
+signature before it uses them.
 
 Drystone stops the other requests that Chromium itself would make to Google, such as those for
 filling in forms, for hints about pages and for translation. It does not stop websites from
