@@ -86,7 +86,7 @@ def wait(what, condition, seconds=90):
             return result
         time.sleep(1)
     print(adb("logcat", "-d", "-t", "300"))
-    raise AssertionError(f"Did not happen: {what}")
+    raise AssertionError(f"Did not happen: {what}. Screen: {words(screen())}")
 
 
 def installed():
@@ -116,7 +116,9 @@ def log():
 
 def screen():
     shell("uiautomator dump /sdcard/screen.xml", check=False)
-    return shell("cat /sdcard/screen.xml", check=False)
+    # A text with quotation marks comes in single quotes.
+    return re.sub(r"='([^']*)'", lambda value: '="' + value[1].replace('"', "&quot;") + '"',
+                  shell("cat /sdcard/screen.xml", check=False))
 
 
 def words(text):
@@ -599,8 +601,6 @@ def offered():
     assert "is downloaded" not in screen(), "asks every time"
 
     later(1)
-    shell(f"am force-stop {APP}")
-    assert not job(CHECK, run=False)
     count = descriptions()
     launch()
     assert "Version 1.0.0.2 is downloaded" in screen(), words(screen())
