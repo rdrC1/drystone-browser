@@ -33,7 +33,7 @@ Private keys of passkeys are kept by the password manager or security key, not b
 | You open a page | The website, and the services it loads | What any browser shows them, such as your IP address, the address you ask for, your browser version and their cookies |
 | You search from the address bar | Your search engine, DuckDuckGo unless you change it | What you search for. Suggestions while typing are off until you turn them on |
 | A site's address is looked up | The name server of your phone or network | The name of the site, encrypted if that server offers it |
-| The app looks for its own update, about every six hours, and downloads it (by itself only on an unmetered connection such as Wi-Fi) | GitHub | Your IP address and that Drystone asks. Not your phone model or Android version |
+| The app looks for its own update about every six hours, and shortly after you open it if the last successful check is more than six hours old. It downloads the update by itself only on an unmetered connection such as Wi-Fi, and on other connections only when you tap "Update now" | GitHub | Your IP address and that Drystone asks. Not your phone model or Android version |
 | The app updates its data files, mostly lists that protect you, such as withdrawn certificates | Google (`update.googleapis.com`, `dl.google.com`, `gvt1.com`) | Your IP address, the app's version, your Android version, the kind of processor and device, the amount of memory, which data files you have and when they were last checked, and a group label that Google gave the copy. No address of any page, no account |
 | A connection has failed | Google's connectivity check | Your IP address. Used to find the sign-in page of a public Wi-Fi |
 | A page plays protected video and you agree | Google | A number of your phone for the video protection. Not the page |
@@ -51,7 +51,8 @@ address in the app.
 
 Passkeys, location (only for a site you allow), text message codes, scanning codes, casting and
 one of Android's fonts are handled by Google Play services or another part of your phone. They
-are separate from Drystone and have their own privacy terms.
+are separate from Drystone and have their own privacy terms. Google Play
+Protect may offer to scan an update. If you let it, Google receives the app file.
 
 ## Permissions
 
