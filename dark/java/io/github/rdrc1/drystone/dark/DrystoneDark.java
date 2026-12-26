@@ -102,7 +102,12 @@ public class DrystoneDark {
             colors.put(R.color.gm3_baseline_surface_bright_dark, Color.BLACK);
             colors.put(R.color.drystone_edge, 0xFF333333);
         }
+        // This also lays Material's own overlay over the theme, whose colors are all white until an
+        // app replaces every one of them. Only the replaced colors above may stay.
+        Resources.Theme before = context.getResources().newTheme();
+        before.setTo(context.getTheme());
         override.applyIfPossible(context, colors);
+        context.getTheme().setTo(before);
     }
 
     /** Adds the switches to the theme settings. */
@@ -119,10 +124,11 @@ public class DrystoneDark {
                 PREF_LINES,
                 hasLines(),
                 R.string.drystone_black_lines,
-                R.string.drystone_black_lines_summary);
+                R.string.drystone_black_lines_summary)
+                .setEnabled(isChosen());
     }
 
-    private static void addSwitch(
+    private static ChromeSwitchPreference addSwitch(
             PreferenceFragmentCompat fragment,
             String key,
             boolean checked,
@@ -150,6 +156,7 @@ public class DrystoneDark {
                     return true;
                 });
         fragment.getPreferenceScreen().addPreference(preference);
+        return preference;
     }
 
     /** Colors a large area of a home screen widget. Android 12 and later. */
