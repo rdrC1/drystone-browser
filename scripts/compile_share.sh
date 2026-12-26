@@ -22,7 +22,8 @@ prepare() {
   "$scripts/configure.sh" "$work"
   cd "$work/src"
   siso query inputs -C out/release chrome_public_apk > out/release/inputs.txt
-  grep '\.o$' out/release/inputs.txt | sort > out/release/objects.txt
+  siso query graph -C out/release |
+    "$scripts/list_objects.py" out/release/inputs.txt > out/release/objects.txt
   echo "$(wc -l < out/release/objects.txt) files in $shares shares"
   # Anyone can download the shares of a public repository, so they must not contain the
   # codecs that scripts/check_codecs.py looks for in the finished app.
@@ -36,7 +37,7 @@ prepare() {
 
 # Compiles one part. Returns 1 once the time is up.
 # Every share has four parts. Neighbours in the sorted list cost about the same, so dealing
-# them out in turn makes all parts equally big.
+# them out in turn makes all parts equally big. scripts/list_objects.py leaves out the exceptions.
 compile() {
   local share=$1 part=$2 shares left files status=0
   shares=$(cat "$work/shares-count")
