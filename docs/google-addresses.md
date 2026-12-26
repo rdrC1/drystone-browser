@@ -7,7 +7,9 @@ What counts is not the list, though, but the lock in
 `patches/0013-lock-against-requests-to-google.patch`. Every request goes through one place.
 There, a request of the browser itself to Google is stopped, unless the part of the browser
 that makes it is on a short list. A new function in a later version is not on it, so it
-is stopped too. Pages that the user opens are not affected: a website may contact Google.
+is stopped too. The same goes for requests that another site redirects to Google, that go
+through a relay of another company, or that only open a connection in advance. Pages that the
+user opens are not affected: a website may contact Google.
 
 ## Used on purpose
 

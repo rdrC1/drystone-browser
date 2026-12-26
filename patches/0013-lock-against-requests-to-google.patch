@@ -4,6 +4,8 @@ Chromium has hundreds of functions that contact Google, and each version brings 
 requests go through one place in the network service. There, a request of the browser itself to
 Google is now stopped, unless its part of the browser is on a short list: updates of protective
 lists, pages that the user opens, downloads, and the search engine that the user has chosen.
+The same goes for requests that another site redirects to Google, for those that go through a relay
+of another company, and for connections that are opened in advance.
 
 Two things didn't go through that place. The reading view loaded fonts from Google. It uses the
 phone's fonts now, so the choice "Lexend" is gone. The help button first tested the connection to
@@ -103,7 +105,7 @@ index ebc6e1788b..087d22cdf0 100644
      "partial_decoder.cc",
      "partial_decoder.h",
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 512fd635fa..95ade775a1 100644
+index 512fd635fa..918b28ad21 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -148,4 +148,5 @@
@@ -112,7 +114,24 @@ index 512fd635fa..95ade775a1 100644
 +#include "services/network/own_google_requests.h"
  #include "services/network/pervasive_resources/shared_resource_checker.h"
  #include "services/network/prefetch_cache.h"
-@@ -2601,4 +2602,10 @@ void NetworkContext::CreateWebSocket(
+@@ -1259,4 +1260,16 @@ void NetworkContext::GetViaObliviousHttp(
+     mojom::ObliviousHttpRequestPtr request,
+     mojo::PendingRemote<mojom::ObliviousHttpClient> client) {
++  // The relay belongs to another company, but passes everything on to the
++  // resource.
++  if (IsUnwantedGoogleRequest(OriginatingProcessId::browser(),
++                              request->resource_url,
++                              request->traffic_annotation.unique_id_hash_code,
++                              /*initiator=*/std::nullopt)) {
++    mojo::Remote<mojom::ObliviousHttpClient>(std::move(client))
++        ->OnCompleted(mojom::ObliviousHttpCompletionResult::NewNetError(
++            net::ERR_BLOCKED_BY_CLIENT));
++    return;
++  }
++
+   ohttp_handler_.StartRequest(std::move(request), std::move(client));
+ }
+@@ -2601,4 +2614,10 @@ void NetworkContext::CreateWebSocket(
      std::optional<int64_t> target_network) {
  #if BUILDFLAG(ENABLE_WEBSOCKETS)
 +  if (IsUnwantedGoogleRequest(process_id, url,
@@ -123,12 +142,23 @@ index 512fd635fa..95ade775a1 100644
 +
    if (!websocket_factory_) {
      websocket_factory_ = std::make_unique<WebSocketFactory>(this);
+@@ -3024,4 +3043,10 @@ void NetworkContext::PreconnectSockets(
+   GURL url = GetHSTSRedirectForPreconnect(original_url);
+ 
++  if (IsUnwantedGoogleRequest(OriginatingProcessId::browser(), url,
++                              traffic_annotation.unique_id_hash_code,
++                              /*initiator=*/std::nullopt)) {
++    return;
++  }
++
+   // |PreconnectSockets| may receive arguments from the renderer, which is not
+   // guaranteed to validate them.
 diff --git a/services/network/own_google_requests.cc b/services/network/own_google_requests.cc
 new file mode 100644
-index 0000000000..ce05f07dd3
+index 0000000000..176428b1d7
 --- /dev/null
 +++ b/services/network/own_google_requests.cc
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,160 @@
 +// Copyright 2026 The Drystone Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -216,6 +246,10 @@ index 0000000000..ce05f07dd3
 +    NAME("webauthn_rp_id_check"),
 +    NAME("worker_script_load"),
 +
++    // Connections made in advance to sites that such pages use.
++    NAME("network_hints_preconnect"),
++    NAME("predictive_preconnect"),
++
 +    // Keys for protected video, once a page wants to play it and the user agrees.
 +    NAME("url_prevision_fetcher"),
 +
@@ -235,6 +269,7 @@ index 0000000000..ce05f07dd3
 +    // Only if the user has chosen Google as search engine.
 +    NAME("omnibox_suggest"),
 +    NAME("open_search"),
++    NAME("search_engine_preconnect"),
 +    NAME("search_prefetch_service"),
 +
 +    // Finds the login page of a public Wi-Fi, after a connection has failed.
@@ -325,6 +360,31 @@ index 0000000000..bae755f095
 +}  // namespace network
 +
 +#endif  // SERVICES_NETWORK_OWN_GOOGLE_REQUESTS_H_
+diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
+index a03063d075..106e047867 100644
+--- a/services/network/url_loader.cc
++++ b/services/network/url_loader.cc
+@@ -123,4 +123,5 @@
+ #include "services/network/public/mojom/url_response_head.mojom.h"
+ #include "services/network/resource_scheduler/resource_scheduler_client.h"
++#include "services/network/own_google_requests.h"
+ #include "services/network/sec_header_helpers.h"
+ #include "services/network/shared_dictionary/shared_dictionary_access_checker.h"
+@@ -996,4 +997,14 @@ void URLLoader::OnReceivedRedirect(net::URLRequest* url_request,
+   ReportFlaggedResponseCookies(false);
+ 
++  if (IsUnwantedGoogleRequest(
++          factory_params_->process_id, redirect_info.new_url,
++          url_request_->traffic_annotation().unique_id_hash_code,
++          url_request_->initiator())) {
++    CompleteBlockedResponse(net::ERR_BLOCKED_BY_CLIENT,
++                            /*should_report_orb_blocking=*/false);
++    DeleteSelf();
++    return;
++  }
++
+   // Enforce the Cross-Origin-Resource-Policy (CORP) header.
+   const CrossOriginEmbedderPolicy kEmptyCoep;
 diff --git a/services/network/url_loader_factory.cc b/services/network/url_loader_factory.cc
 index f561b9d5cb..77e420cb76 100644
 --- a/services/network/url_loader_factory.cc
