@@ -74,7 +74,8 @@ public final class DrystoneUpdater {
                 activity.getSharedPreferences("drystone_updater_browser", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         long sinceWarning = now - prefs.getLong(PREF_WARNED, 0);
-        String waiting = UpdateStatus.read(activity).overdue;
+        UpdateStatus status = UpdateStatus.read(activity);
+        String waiting = status.overdue;
         // Negative after the clock was set back.
         if (sinceWarning > WARN_EVERY_MS || sinceWarning < 0) {
             if (UpdateJob.isOutdated(activity)) {
@@ -83,6 +84,14 @@ public final class DrystoneUpdater {
                         activity,
                         activity.getString(R.string.drystone_update_outdated_title),
                         activity.getString(R.string.drystone_update_outdated_dialog));
+                return;
+            }
+            if (status.stopped) {
+                prefs.edit().putLong(PREF_WARNED, now).apply();
+                warn(
+                        activity,
+                        activity.getString(R.string.drystone_update_stopped_title),
+                        status.summary);
                 return;
             }
             if (waiting != null) {

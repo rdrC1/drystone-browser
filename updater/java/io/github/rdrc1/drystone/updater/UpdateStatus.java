@@ -48,11 +48,20 @@ public final class UpdateStatus {
     /** Version that has been waiting for so long that the user should know, or null. */
     final String overdue;
 
+    /** Whether Google Play Protect stopped the version that is waiting. */
+    final boolean stopped;
+
     private UpdateStatus(State state, String title, String summary, String overdue) {
+        this(state, title, summary, overdue, false);
+    }
+
+    private UpdateStatus(
+            State state, String title, String summary, String overdue, boolean stopped) {
         this.state = state;
         this.title = title;
         this.summary = summary;
         this.overdue = overdue;
+        this.stopped = stopped;
     }
 
     private static File file(Context context) {
@@ -61,7 +70,12 @@ public final class UpdateStatus {
 
     /** Remembers the result of the last check that worked. */
     static void write(
-            Context context, Release newest, boolean gaveUp, long checked, long waitingSince) {
+            Context context,
+            Release newest,
+            boolean gaveUp,
+            boolean stopped,
+            long checked,
+            long waitingSince) {
         File file = file(context);
         File unfinished = new File(file.getPath() + ".new");
         try {
@@ -70,6 +84,7 @@ public final class UpdateStatus {
                             .put("versionCode", newest.versionCode)
                             .put("versionName", newest.versionName)
                             .put("gaveUp", gaveUp)
+                            .put("stopped", stopped)
                             .put("checked", checked)
                             .put("waitingSince", waitingSince)
                             .toString();
@@ -117,14 +132,18 @@ public final class UpdateStatus {
                     null);
         }
         if (waiting) {
+            boolean stopped = known.optBoolean("stopped");
             return new UpdateStatus(
                     State.WAITING,
                     context.getString(R.string.drystone_update_found, version),
                     context.getString(
-                            UpdateJob.installsAlone(context)
-                                    ? R.string.drystone_update_found_text
-                                    : R.string.drystone_update_found_by_hand),
-                    overdue);
+                            stopped
+                                    ? R.string.drystone_update_stopped_details
+                                    : UpdateJob.installsAlone(context)
+                                            ? R.string.drystone_update_found_text
+                                            : R.string.drystone_update_found_by_hand),
+                    overdue,
+                    stopped);
         }
         if (known == null) {
             return new UpdateStatus(

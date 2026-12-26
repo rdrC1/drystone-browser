@@ -133,7 +133,7 @@ public final class UpdateJob extends JobService {
                 Release release = updater.pending();
                 if (release == null || !updater.isDownloaded(release)) return;
                 // Installing ends the app, and someone may be listening to music in it.
-                if (isInUse()) return;
+                if (isInUse() || updater.wasStoppedLately(release)) return;
                 updater.install(release);
                 break;
             default:

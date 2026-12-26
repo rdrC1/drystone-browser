@@ -534,7 +534,40 @@ def asks():
         print("ok: installs after Android's question", flush=True)
 
 
-SILENT = [silent_update, wrong_signature, older_version, another_app, wrong_size, interruptions]
+def stopped():
+    """Google Play Protect may stop an update at night. The emulator does not have it, so this
+    sends the answer that Android gives then."""
+    fresh(Apps.old())
+    offer(Apps.new(), 2)
+    find_and_download()
+    shell(f"am broadcast -n {APP}/io.github.rdrc1.drystone.updater.InstallResultReceiver"
+          " --ei android.content.pm.extra.STATUS 3 --es android.content.pm.extra.STATUS_MESSAGE"
+          " 'INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed'"
+          " --el io.github.rdrc1.drystone.updater.VERSION 2")
+    def notified():
+        return "Play Protect stopped version 1.0.0.2" in shell("dumpsys notification --noredact")
+    wait("notification", notified)
+    job(INSTALL)
+    time.sleep(10)
+    assert installed() == 1, "asks again at once"
+    assert "Play Protect did not allow" in page(), words(screen())
+    if sdk < 37:
+        shell("screencap -p /sdcard/page.png")
+        adb("pull", "/sdcard/page.png",
+            str(pathlib.Path(os.environ.get("SCREENSHOTS", Apps.folder)) / "page-stopped.png"))
+    # Notifications may be switched off, so the browser says it too, but only once.
+    start()
+    assert "Update not installed yet" in screen(), words(screen())
+    press("Not now")
+    state, text = status()
+    assert state == "WAITING" and "Play Protect did not allow" in text, (state, text)
+    later(1)
+    check_again()
+    wait("next try", lambda: job(INSTALL) and False or installed() == 2)
+    print("ok: tells why an update was stopped, and tries again the next day", flush=True)
+
+
+SILENT = [silent_update, stopped, wrong_signature, older_version, another_app, wrong_size, interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
           bad_descriptions, asks]
 

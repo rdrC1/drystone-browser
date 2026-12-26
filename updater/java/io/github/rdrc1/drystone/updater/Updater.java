@@ -29,6 +29,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 import java.util.zip.GZIPInputStream;
@@ -57,12 +58,16 @@ final class Updater {
     private static final int TIMEOUT_MS = 30_000;
     private static final int MAX_MANIFEST_BYTES = 64 * 1024;
     private static final int MAX_FAILURES = 3;
+    /** Less than a day, so that the phone can try again every night. */
+    private static final long STOPPED_PAUSE_MS = TimeUnit.HOURS.toMillis(20);
 
     private static final String PREF_RELEASE = "release";
     private static final String PREF_WAITING_SINCE = "waiting_since";
     private static final String PREF_CHECKED = "checked";
     private static final String PREF_FAILURES = "failures";
     private static final String PREF_FAILED_VERSION = "failed_version";
+    private static final String PREF_STOPPED_VERSION = "stopped_version";
+    private static final String PREF_STOPPED_AT = "stopped_at";
 
     /** Held while files are written or installed, because a job and the screen could both do it. */
     private static final Object sLock = new Object();
@@ -370,6 +375,26 @@ final class Updater {
         cleanUp();
     }
 
+    /** Remembers that Google Play Protect did not let a version through, or got no answer. */
+    void installStopped(long versionCode) {
+        mPrefs.edit()
+                .putLong(PREF_STOPPED_VERSION, versionCode)
+                .putLong(PREF_STOPPED_AT, System.currentTimeMillis())
+                .commit();
+        tellBrowser();
+    }
+
+    boolean wasStopped(Release release) {
+        return mPrefs.getLong(PREF_STOPPED_VERSION, 0) == release.versionCode;
+    }
+
+    /** Whether to wait before the same question comes up again without anyone asking for it. */
+    boolean wasStoppedLately(Release release) {
+        long since = System.currentTimeMillis() - mPrefs.getLong(PREF_STOPPED_AT, 0);
+        // Negative after the clock was set back.
+        return wasStopped(release) && since >= 0 && since < STOPPED_PAUSE_MS;
+    }
+
     private int failures(Release release) {
         return mPrefs.getLong(PREF_FAILED_VERSION, 0) == release.versionCode
                 ? mPrefs.getInt(PREF_FAILURES, 0)
@@ -395,6 +420,7 @@ final class Updater {
                     mContext,
                     newest,
                     failures(newest) >= MAX_FAILURES,
+                    wasStopped(newest),
                     lastChecked(),
                     mPrefs.getLong(PREF_WAITING_SINCE, 0));
         } catch (JSONException e) {

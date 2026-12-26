@@ -124,6 +124,8 @@ public final class UpdateActivity extends Activity {
     protected void onResume() {
         super.onResume();
         mVisible = true;
+        // This page says the same and more.
+        UpdateNotification.hide(this);
         // Back from Android's settings or its question.
         if (mState == State.INSTALLING) mState = State.IDLE;
         show();
@@ -150,9 +152,13 @@ public final class UpdateActivity extends Activity {
 
     /** Shows Android's question whether to install. Returns false if no page is visible. */
     static boolean ask(Intent question) {
-        if (sPage == null || !sPage.mVisible || question == null) return false;
+        if (!isVisible() || question == null) return false;
         sPage.startActivity(question);
         return true;
+    }
+
+    static boolean isVisible() {
+        return sPage != null && sPage.mVisible;
     }
 
     static void installationFailed(int status) {
@@ -290,6 +296,9 @@ public final class UpdateActivity extends Activity {
                                             mUpdater.lastChecked(),
                                             DateUtils.FORMAT_SHOW_DATE
                                                     | DateUtils.FORMAT_SHOW_TIME)));
+        }
+        if (mState == State.IDLE && release != null && mUpdater.wasStopped(release)) {
+            details.append("\n\n").append(getString(R.string.drystone_update_stopped_details));
         }
         mDetails.setText(details);
         mAllow.setVisibility(

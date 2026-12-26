@@ -25,6 +25,13 @@ final class UpdateNotification {
                 context.getString(R.string.drystone_update_ready_text, release.versionName));
     }
 
+    static void showStopped(Context context, Release release) {
+        show(
+                context,
+                context.getString(R.string.drystone_update_stopped_title),
+                context.getString(R.string.drystone_update_stopped_text, release.versionName));
+    }
+
     static void showOutdated(Context context) {
         show(
                 context,

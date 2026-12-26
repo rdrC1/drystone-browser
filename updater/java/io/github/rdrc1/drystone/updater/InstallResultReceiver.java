@@ -49,6 +49,17 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                 }
                 break;
             case PackageInstaller.STATUS_FAILURE_ABORTED:
+                // Android uses this both for a "no" of the user to Android's own question and for
+                // Google Play Protect, which may ask about each file that it has not seen yet.
+                if (message != null && message.contains("INSTALL_FAILED_VERIFICATION")) {
+                    updater.installStopped(intent.getLongExtra(EXTRA_VERSION, 0));
+                    Release stopped = updater.pending();
+                    if (stopped != null && !UpdateActivity.isVisible()) {
+                        UpdateNotification.showStopped(context, stopped);
+                    }
+                }
+                UpdateActivity.installationFailed(status);
+                break;
             case PackageInstaller.STATUS_FAILURE_BLOCKED:
             case PackageInstaller.STATUS_FAILURE_STORAGE:
                 // The update itself is fine, so it can be tried again.
