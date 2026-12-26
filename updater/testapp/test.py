@@ -493,6 +493,8 @@ def looks_like_the_browser():
         "black": ("--ez dark true --ez black true", 0, 0),
         # Black is only for the dark theme.
         "light-black": ("--ez dark false --ez black true", 200, 255),
+        # Notifications do not say it, so the page remembers it.
+        "remembered": ("--ez dark true", 0, 0),
     }
     for name, (extras, darkest, brightest) in looks.items():
         shell(f"am force-stop {APP}")

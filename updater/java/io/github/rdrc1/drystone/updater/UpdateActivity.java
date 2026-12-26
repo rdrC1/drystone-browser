@@ -7,6 +7,7 @@ package io.github.rdrc1.drystone.updater;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -34,6 +35,8 @@ public final class UpdateActivity extends Activity {
     /** Whether the browser uses pitch black when it is dark. */
     static final String EXTRA_BLACK = "black";
 
+    private static final String PREF_BLACK = "black";
+
     /** The open page. Only used on the main thread. */
     private static UpdateActivity sPage;
 
@@ -59,7 +62,7 @@ public final class UpdateActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         boolean dark = getIntent().getBooleanExtra(EXTRA_DARK, isDark(this));
-        boolean black = dark && getIntent().getBooleanExtra(EXTRA_BLACK, isBlackChosen(this));
+        boolean black = isBrowserBlack() && dark;
         setTheme(
                 black
                         ? R.style.DrystoneUpdatesBlack
@@ -104,11 +107,17 @@ public final class UpdateActivity extends Activity {
         return (mode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    /** The browser's setting. DrystoneDark knows it too, but this has to work without Chromium. */
-    static boolean isBlackChosen(Context context) {
-        return context.getSharedPreferences(
-                        context.getPackageName() + "_preferences", Context.MODE_PRIVATE)
-                .getBoolean("drystone_pitch_black", false);
+    /** Whether the browser was pitch black when it last opened this page. */
+    private boolean isBrowserBlack() {
+        SharedPreferences prefs = getSharedPreferences("drystone_updater", Context.MODE_PRIVATE);
+        if (getIntent().hasExtra(EXTRA_BLACK)) {
+            boolean black = getIntent().getBooleanExtra(EXTRA_BLACK, false);
+            prefs.edit().putBoolean(PREF_BLACK, black).apply();
+            return black;
+        }
+        // Opened from a notification. The browser's own settings must not be read here: opening
+        // them in a second process can undo a change that the browser is just saving.
+        return prefs.getBoolean(PREF_BLACK, false);
     }
 
     @Override

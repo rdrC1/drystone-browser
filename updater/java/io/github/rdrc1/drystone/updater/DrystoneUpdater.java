@@ -48,9 +48,17 @@ public final class DrystoneUpdater {
         context.startActivity(
                 new Intent(context, UpdateActivity.class)
                         .putExtra(UpdateActivity.EXTRA_DARK, UpdateActivity.isDark(context))
-                        .putExtra(
-                                UpdateActivity.EXTRA_BLACK,
-                                UpdateActivity.isBlackChosen(context)));
+                        .putExtra(UpdateActivity.EXTRA_BLACK, isBlackChosen(context)));
+    }
+
+    /**
+     * The setting of DrystoneDark, which needs Chromium. Only for the browser's process, because
+     * shared preferences do not work between processes.
+     */
+    private static boolean isBlackChosen(Context context) {
+        return context.getSharedPreferences(
+                        context.getPackageName() + "_preferences", Context.MODE_PRIVATE)
+                .getBoolean("drystone_pitch_black", false);
     }
 
     /**
