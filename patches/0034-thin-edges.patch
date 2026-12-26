@@ -1,0 +1,62 @@
+Outline menus, dialogs and sheets on pitch black
+
+The line is transparent unless dark/ replaces its color.
+
+diff --git a/components/browser_ui/widget/android/BUILD.gn b/components/browser_ui/widget/android/BUILD.gn
+index ef7607c..37c7fe7 100644
+--- a/components/browser_ui/widget/android/BUILD.gn
++++ b/components/browser_ui/widget/android/BUILD.gn
+@@ -380,4 +380,5 @@ android_resources("java_resources") {
+   ]
+   deps = [
++    "//drystone/dark:edge_resources",
+     "shared_with_webview:java_resources",
+     "//chrome/browser/ui/android/strings:ui_strings_grd",
+diff --git a/components/browser_ui/widget/android/java/res/drawable/bottom_sheet_background.xml b/components/browser_ui/widget/android/java/res/drawable/bottom_sheet_background.xml
+index 4c2b614..3778b55 100644
+--- a/components/browser_ui/widget/android/java/res/drawable/bottom_sheet_background.xml
++++ b/components/browser_ui/widget/android/java/res/drawable/bottom_sheet_background.xml
+@@ -9,4 +9,5 @@ found in the LICENSE file.
+     android:shape="rectangle" >
+     <solid android:color="@macro/default_bg_color" />
++    <stroke android:width="1dp" android:color="@color/drystone_edge" />
+     <corners
+         android:topRightRadius="@dimen/bottom_sheet_corner_radius"
+diff --git a/components/browser_ui/widget/android/java/res/drawable/default_popup_menu_bg.xml b/components/browser_ui/widget/android/java/res/drawable/default_popup_menu_bg.xml
+index 9bd91f8..48121be 100644
+--- a/components/browser_ui/widget/android/java/res/drawable/default_popup_menu_bg.xml
++++ b/components/browser_ui/widget/android/java/res/drawable/default_popup_menu_bg.xml
+@@ -17,4 +17,5 @@ found in the LICENSE file.
+             <corners android:radius="?attr/popupBgCornerRadius" />
+             <solid android:color="@macro/menu_bg_color"/>
++            <stroke android:width="1dp" android:color="@color/drystone_edge" />
+             <padding
+                 android:top="@dimen/app_menu_padding"
+diff --git a/components/browser_ui/widget/android/java/res/drawable/dialog_bg_no_shadow.xml b/components/browser_ui/widget/android/java/res/drawable/dialog_bg_no_shadow.xml
+index 04a6f77..b293965 100644
+--- a/components/browser_ui/widget/android/java/res/drawable/dialog_bg_no_shadow.xml
++++ b/components/browser_ui/widget/android/java/res/drawable/dialog_bg_no_shadow.xml
+@@ -9,4 +9,5 @@ found in the LICENSE file.
+     android:shape="rectangle">
+   <solid android:color="@color/dialog_bg_color" />
++  <stroke android:width="1dp" android:color="@color/drystone_edge" />
+   <corners android:radius="@dimen/dialog_corner_radius"/>
+ </shape>
+diff --git a/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_16dp.xml b/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_16dp.xml
+index 944f5cd..2de7cfe 100644
+--- a/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_16dp.xml
++++ b/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_16dp.xml
+@@ -10,3 +10,4 @@ found in the LICENSE file.
+     <corners android:radius="@dimen/popup_bg_corner_radius_16dp" />
+     <solid android:color="@macro/menu_bg_color"/>
++    <stroke android:width="1dp" android:color="@color/drystone_edge" />
+ </shape>
+diff --git a/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_24dp.xml b/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_24dp.xml
+index 312add2..666ae56 100644
+--- a/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_24dp.xml
++++ b/components/browser_ui/widget/android/java/res/drawable/popup_bg_shape_24dp.xml
+@@ -10,3 +10,4 @@ found in the LICENSE file.
+     <corners android:radius="@dimen/popup_bg_corner_radius_24dp" />
+     <solid android:color="@macro/menu_bg_color"/>
++    <stroke android:width="1dp" android:color="@color/drystone_edge" />
+ </shape>

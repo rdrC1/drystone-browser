@@ -1,0 +1,11 @@
+Color the search field of the new tab page on pitch black
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/search/SearchBoxContainerView.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/search/SearchBoxContainerView.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/search/SearchBoxContainerView.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/search/SearchBoxContainerView.java
+@@ -62,4 +62,5 @@
+         mDseIconView = findViewById(R.id.search_box_engine_icon);
+         mSearchBoxView = findViewById(R.id.search_box_shadow_container);
++        io.github.rdrc1.drystone.dark.DrystoneDark.blackenSearchBox(mSearchBoxView);
+         mVoiceSearchButton = findViewById(R.id.voice_search_button);
+         mLensButton = findViewById(R.id.lens_camera_button);
