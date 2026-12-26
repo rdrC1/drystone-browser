@@ -33,6 +33,10 @@
         <item name="colorSurfaceBright">#141414</item>
     </style>
 
+    <style name="ThemeOverlay.Drystone.Black.Settings.Lines" parent="">
+        <item name="colorSurfaceBright">#0A0A0A</item>
+    </style>
+
     <!-- Only used on Android 13 and newer, where values-v31 adds the color of the start screen.
          Chromium's build knows only styles that also exist here. -->
     <style name="Theme.Drystone.BlackSplash" parent="@android:style/Theme.DeviceDefault.NoActionBar">

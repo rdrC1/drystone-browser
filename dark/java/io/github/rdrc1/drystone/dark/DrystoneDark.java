@@ -76,6 +76,10 @@ public class DrystoneDark {
         }
         if (context.getClass().getName().endsWith("SettingsActivity")) {
             context.getTheme().applyStyle(R.style.ThemeOverlay_Drystone_Black_Settings, true);
+            if (hasLines()) {
+                context.getTheme()
+                        .applyStyle(R.style.ThemeOverlay_Drystone_Black_Settings_Lines, true);
+            }
         }
         overrideFixedColors(context);
         return true;
