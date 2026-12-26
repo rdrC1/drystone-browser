@@ -145,7 +145,7 @@ index a21d147..8ae0859 100644
  }
  
 diff --git a/third_party/blink/renderer/core/paint/svg_root_painter.cc b/third_party/blink/renderer/core/paint/svg_root_painter.cc
-index 28d61a8..198a3e2 100644
+index 28d61a8..af8328d 100644
 --- a/third_party/blink/renderer/core/paint/svg_root_painter.cc
 +++ b/third_party/blink/renderer/core/paint/svg_root_painter.cc
 @@ -10,4 +10,5 @@
@@ -171,7 +171,7 @@ index 28d61a8..198a3e2 100644
 +    if (!object->IsSVGShape()) {
 +      continue;
 +    }
-+    const ComputedStyle& style = object->StyleRef();
++    const ComputedStyle& style = object->Style();
 +    if (!style.HasFill()) {
 +      continue;
 +    }
