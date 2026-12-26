@@ -147,7 +147,11 @@ while [ "$(date +%s)" -lt "$limit" ]; do
   fi
   sleep 10
 done
-[ "$shown" = 1 ] && sleep "${SETTLE:-60}"
+if [ "$shown" = 1 ]; then
+  # A fast emulator can show the page before the first look at the process, which then found none.
+  first=${first:-$(browser_pid)}
+  sleep "${SETTLE:-60}"
+fi
 $ADB exec-out screencap -p > "$apk.start.png" || true
 
 [ -n "$first" ] || fail "the browser process never appeared (screenshot: $apk.start.png)"
