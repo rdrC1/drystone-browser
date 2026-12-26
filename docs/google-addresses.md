@@ -1,15 +1,15 @@
 # Google addresses in the app
 
-The finished app contains more than 200 addresses of Google. This page says what each is
+The finished app contains more than 250 addresses of Google. This page says what each is
 for. `scripts/check_google.py` finds new ones in a later version.
 
 What counts is not the list, though, but the lock in
-`patches/0013-lock-against-requests-to-google.patch`. Every request goes through one place.
-There, a request of the browser itself to Google is stopped, unless the part of the browser
-that makes it is on a short list. A new function in a later version is not on it, so it
-is stopped too. The same goes for requests that another site redirects to Google, that go
-through a relay of another company, or that only open a connection in advance. Pages that the
-user opens are not affected: a website may contact Google.
+`patches/0013-lock-against-requests-to-google.patch`. Every request of Chromium's network code
+goes through one place. There, a request of the browser itself to Google is stopped, unless the
+part of the browser that makes it is on a short list. A new function in a later version is not
+on it, so it is stopped too. The same goes for requests that another site redirects to Google,
+that go through a relay of another company, or that only open a connection in advance. Pages
+that the user opens are not affected: a website may contact Google.
 
 ## Used on purpose
 
@@ -41,7 +41,8 @@ switched off as well.
 
 ## Outside the lock
 
-These don't go through that one place, so each is dealt with on its own.
+These don't go through that one place, or the lock leaves them alone, so each is dealt with on
+its own.
 
 | What for | Could tell Google about visited pages | State | Address |
 |---|---|---|---|
@@ -49,11 +50,26 @@ These don't go through that one place, so each is dealt with on its own.
 | Fonts of the reading view | no | Patch 0013 takes them out | `fonts.googleapis.com`, `fonts.gstatic.com` |
 | Messages that a website sends when the user has allowed them | the site, not the page | Only then. The phone's Play services pass them on | `fcm.googleapis.com`, `fcmregistrations.googleapis.com`, `firebaseinstallations.googleapis.com`, `jmt17.google.com` |
 | Certificates of Google's own sites | no | Only while the user opens such a site | `c.pki.goog`, `i.pki.goog` |
-| Google's name server | the name of the site | Only if the user chooses it, or already uses it on the phone | `dns.google.com`, `ns.google.com` |
+| Google's name server | the name of the site | Only if the user chooses it, or already uses it on the phone | `dns.google`, `dns.google.com`, `dns64.dns.google`, `ns.google.com` |
+| Signing in on another device with a passkey of this phone, by QR code | no | Only when the user does that. The two devices find each other there | `ua5v.com` |
 | Tools for developers on a computer | no | Only while a computer is connected | `chrome-devtools-frontend.appspot.com` |
 
-Three parts written in Java have a connection of their own: the update check of Chrome, the
-download of experiments, and the upload of crash reports. Each works only in Google's own Chrome.
+Parts written in Java can open a connection of their own, and hide its address. So
+`scripts/check_google.py` doesn't look for addresses there, but for every class that opens a
+connection. These are all:
+
+| Class | What for | State |
+|---|---|---|
+| `CctTransportBackend` | Google's logging library, for notes of other Google libraries about their use | Off: patch 0013 takes away its entry in the manifest. It then finds no way to send, and deletes the notes |
+| `VariationsSeedFetcher` | Download of experiments | Works only in Google's own Chrome |
+| `FirebaseInstallationServiceClient`, `TopicSubscriptionClient`, `ImageDownload` | Messages that a website sends when the user has allowed them | Only then |
+| `ConnectivityChecker` | Test of the connection to Google before the help page | Patch 0013 opens the page directly |
+| `ConnectivityDetector` | Test of the connection to the internet | Only on a phone without Android's own test |
+| `MediaRouteControllerDialog` | Cover picture while casting to a television | Only then. The address comes from the page |
+| `DefaultLottieNetworkFetcher` | Animations from the internet | All animations are in the app |
+| `DownloadManagerBridge` | Downloads that Android does for the browser | Only what the user downloads |
+| `Updater` | Updates of Drystone | From GitHub |
+| `AndroidNetworkLibrary`, `NetworkChangeNotifierAutoDetect`, `X509Util`, `CertificateViewer` | Parts of Chromium's network code, which show the state of the network and certificates | They don't contact anybody by themselves |
 
 The phone's Play services are a program of their own. The app asks them for passkeys, for
 the location if a site may have it, for text messages with a code, for reading barcodes, for
@@ -64,11 +80,11 @@ except the name of the site for passkeys and text messages.
 
 Pages that open when the user taps a link, such as help or terms.
 
-`access.workspace.google.com`, `admin.google.com`, `blog.chromium.org`, `bugs.chromium.org`, `build.chromium.org`, `chrome.com`, `chrome.google.com`, `chromewebstore.google.com`, `codereview.chromium.org`, `consent.google.com`, `console.cloud.google.com`, `customerreviews.google.com`, `dev.chromium.org`, `developer.android.com`, `developer.chrome.com`, `developers.google.com`, `families.google.com`, `familylink.google.com`, `g-issues.chromium.org`, `goo.gl`, `goto.google.com`, `history.google.com`, `issues.chromium.org`, `issuetracker.google.com`, `myaccount.google.com`, `myactivity.google.com`, `passwords.google.com`, `pay.google.com`, `play.google.com`, `policies.google.com`, `source.chromium.org`, `support.google.com`, `transparencyreport.google.com`, `wallet.google.com`, `www.chromium.org`.
+`access.workspace.google.com`, `admin.google.com`, `blog.chromium.org`, `bugs.chromium.org`, `build.chromium.org`, `chrome.com`, `chrome.google.com`, `chromeenterprise.google`, `chromestatus.com`, `chromewebstore.google.com`, `codereview.chromium.org`, `consent.google.com`, `console.cloud.google.com`, `customerreviews.google.com`, `dev.chromium.org`, `developer.android.com`, `developer.chrome.com`, `developers.google.com`, `families.google.com`, `familylink.google.com`, `g-issues.chromium.org`, `g.co`, `goo.gl`, `goto.google.com`, `history.google.com`, `issues.chromium.org`, `issuetracker.google.com`, `myaccount.google.com`, `myactivity.google.com`, `passwords.google.com`, `passwords.google`, `pay.google.com`, `play.google.com`, `policies.google.com`, `source.chromium.org`, `support.google.com`, `transparencyreport.google.com`, `wallet.google.com`, `www.chromestatus.com`, `www.chromium.org`, `www.g.co`.
 
 ## Names only
 
 The app compares other addresses with these, for example to recognise a video, or knows that
 they need a secure connection. It doesn't contact them.
 
-`*.corp.google.com`, `*.google.com`, `ad.doubleclick.net`, `android.com`, `apis.google.com`, `app-measurement.com`, `b.mail.google.com`, `c.android.clients.google.com`, `c.bigcache.googleapis.com`, `c.doc-0-0-sj.sj.googleusercontent.com`, `c.docs.google.com`, `c.drive.google.com`, `c.googlesyndication.com`, `c.pack.google.com`, `c.play.google.com`, `c.youtube.com`, `calendar.google.com`, `chat.google.com`, `chatenabled.mail.google.com`, `clients1.google.com`, `clients6.google.com`, `cloudsearch.google.com`, `contribution-autopush.usercontent.corp.google.com`, `contribution.usercontent.google.com`, `corp.goog`, `corp.google.com`, `crashlytics.com`, `datastudio.google.com`, `ddm.google.com`, `docs.google.com`, `doubleclick.com`, `drive.google.com`, `fls.doubleclick.net`, `g.doubleclick.net`, `gaiastaging.corp.google.com`, `ggpht.com`, `gmail.google.com`, `google-analytics.com`, `google.org`, `googleadservices.com`, `googletagmanager.com`, `gvt2.com`, `gvt3.com`, `gvt6.com`, `gvt9.com`, `ipv4.google.com`, `ipv6.google.com`, `keep.google.com`, `m.youtube.com`, `mail-attachment.googleusercontent.com`, `mail.google.com`, `meet.google.com`, `mobile.google.com`, `music.youtube.com`, `news.google.com`, `oauth-redirect.googleusercontent.com`, `ogs.google.com`, `photos.google.com`, `pinningtest.appspot.com`, `recaptcha.net`, `safeframe.googlesyndication.com`, `schemas.android.com`, `script.google.com`, `sites.google.com`, `translate.googleusercontent.com`, `type.googleapis.com`, `ucs-widget.corp.google.com`, `usercontent.google.com`, `webcache.googleusercontent.com`, `withgoogle.com`, `www.youtube.com`, `youtube.com`, `ytimg.com`
+`*.corp.google.com`, `*.google.com`, `2mdn.net`, `ad.doubleclick.net`, `admob.com`, `ampproject.com`, `ampproject.net`, `android.com`, `apis.google.com`, `app-measurement.com`, `b.mail.google.com`, `blogger.com`, `blogspot.com`, `c.android.clients.google.com`, `c.bigcache.googleapis.com`, `c.doc-0-0-sj.sj.googleusercontent.com`, `c.docs.google.com`, `c.drive.google.com`, `c.googlesyndication.com`, `c.pack.google.com`, `c.play.google.com`, `c.youtube.com`, `calendar.google.com`, `cdn.ampproject.org`, `chat.google.com`, `chatenabled.mail.google.com`, `chromecast.com`, `chromium.googlesource.com`, `clients1.google.com`, `clients6.google.com`, `cloudsearch.google.com`, `contribution-autopush.usercontent.corp.google.com`, `contribution.usercontent.google.com`, `corp.goog`, `corp.google.com`, `crashlytics.com`, `datastudio.google.com`, `dawn.googlesource.com`, `ddm.google.com`, `docs.google.com`, `doubleclick.com`, `drive.google.com`, `firebaseio.com`, `fls.doubleclick.net`, `g.doubleclick.net`, `gaiastaging.corp.google.com`, `ggpht.com`, `gmail.com`, `gmail.google.com`, `google-analytics.com`, `google-syndication.com`, `google.org`, `googleadservices.com`, `googleapis.cn`, `googleapps.com`, `googlecode.com`, `googledrive.com`, `googlegroups.com`, `googlehosted.com`, `googlesource.com`, `googletagmanager.com`, `googletagservices.com`, `googlevideo.com`, `gstatic.cn`, `gvt2.com`, `gvt3.com`, `gvt6.com`, `gvt9.com`, `ipv4.google.com`, `ipv6.google.com`, `keep.google.com`, `m.youtube.com`, `mail-attachment.googleusercontent.com`, `mail.google.com`, `meet.google.com`, `mirror1.test.mtcs.dev`, `mobile.google.com`, `mtcs.dev`, `music.youtube.com`, `news.google.com`, `oauth-redirect.googleusercontent.com`, `ogs.google.com`, `perfetto.dev`, `photos.google.com`, `pinningtest.appspot.com`, `recaptcha.net`, `redirector.googlevideo.com`, `safeframe.googlesyndication.com`, `schemas.android.com`, `script.google.com`, `sites.google.com`, `translate.googleusercontent.com`, `type.googleapis.com`, `ucs-widget.corp.google.com`, `urchin.com`, `usercontent.google.com`, `waze.com`, `webcache.googleusercontent.com`, `webrtc.googlesource.com`, `withgoogle.com`, `withyoutube.com`, `www.gmail.com`, `www.youtube.com`, `youtu.be`, `youtube-nocookie.com`, `youtube.com`, `ytimg.com`.

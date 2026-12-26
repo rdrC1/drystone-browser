@@ -25,14 +25,14 @@ mkdirSync(out, {recursive: true});
 const PAGES = [
   ['sign-in page', 'https://the-internet.herokuapp.com/login'],
   ['another sign-in page', 'https://github.com/login'],
-  ['shop', 'https://www.decathlon.hu/'],
-  ['search', 'https://duckduckgo.com/?q=weather+budapest'],
+  ['shop', 'https://www.ikea.com/us/en/'],
+  ['search', 'https://duckduckgo.com/?q=weather+oslo'],
   ['video', 'https://www.w3.org/2010/05/video/mediaevents.html'],
   ['news', 'https://www.bbc.com/news'],
   ['download', 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf'],
 ];
 const GOOGLE_PAGES = [
-  ['Google search', 'https://www.google.com/search?q=weather+budapest'],
+  ['Google search', 'https://www.google.com/search?q=weather+oslo'],
   ['YouTube', 'https://m.youtube.com/watch?v=aqz-KE-bpKQ'],
   ['reCAPTCHA', 'https://www.google.com/recaptcha/api2/demo'],
   ['sign in with Google', 'https://stackoverflow.com/users/login'],

@@ -172,7 +172,7 @@ jobs:
             jq --arg title "$title" '[.[] | select(.title == $title)] | length')" != 0 ]; then
             exit 0
           fi
-          printf '%s\n\nThe lock stops requests of the browser itself to Google, so the release went on. Somebody has to find out what they are for and add them to docs/google-addresses.md.\n' "$FOUND" |
+          printf '%s\n\nThe release went on. The lock stops requests of the browser itself to Google, but not those of Java code with a connection of its own. Somebody has to find out what these are for and add them to docs/google-addresses.md.\n' "$FOUND" |
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file -
 
   report:

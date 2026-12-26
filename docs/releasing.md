@@ -11,8 +11,8 @@
 2. **Build.** 16 machines compile, one joins the result. `scripts/check_codecs.py` stops the
    release if the app contains FFmpeg's H.264 or AAC decoders or OpenH264.
    `scripts/check_google.py` stops it if the lock against requests to Google is missing. If the app
-   only contains new addresses of Google, the lock stops these too. The release goes on, and an
-   issue asks what they are for.
+   only contains new addresses of Google, or new Java code with a connection of its own, the release
+   goes on, and an issue asks what they are for.
 3. **Sign.** The only job of a release that can read the key. It compiles nothing and runs only our own scripts
    and Android's tools. The app id and the version code are checked before the key is there, and
    afterwards that the signature matches `signing-certificate.pem`.

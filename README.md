@@ -21,7 +21,7 @@ The repository holds only our changes, not Chromium itself.
 | `scripts/compile_share.sh` | Compiles one share of the files, for a build on many machines |
 | `scripts/finish.sh` | Builds the APK from all shares |
 | `scripts/check_codecs.py` | Proves that a built app has no H.264 or AAC codec |
-| `scripts/check_google.py` | Finds Google addresses in a built app that `docs/google-addresses.md` doesn't explain |
+| `scripts/check_google.py` | Finds Google addresses, and Java code with connections of its own, that `docs/google-addresses.md` doesn't explain |
 | `scripts/configure.sh`, `scripts/environment.sh` | Settings both of these use |
 | `scripts/compressed_disk.sh` | Makes room for the build on a small disk |
 | `safe_browsing/` | Texts about dangerous sites |

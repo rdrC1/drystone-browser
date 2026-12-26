@@ -155,10 +155,10 @@ index 512fd635fa..918b28ad21 100644
    // guaranteed to validate them.
 diff --git a/services/network/own_google_requests.cc b/services/network/own_google_requests.cc
 new file mode 100644
-index 0000000000..176428b1d7
+index 0000000000..685b52772a
 --- /dev/null
 +++ b/services/network/own_google_requests.cc
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,195 @@
 +// Copyright 2026 The Drystone Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -179,31 +179,61 @@ index 0000000000..176428b1d7
 +namespace {
 +
 +constexpr std::string_view kGoogleDomains[] = {
++    "2mdn.net",
++    "admob.com",
++    "ampproject.com",
++    "ampproject.net",
++    "ampproject.org",
 +    "android.com",
 +    "app-measurement.com",
 +    "appspot.com",
++    "blogger.com",
++    "blogspot.com",
 +    "chrome.com",
++    "chromecast.com",
++    "chromestatus.com",
 +    "chromium.org",
 +    "crashlytics.com",
 +    "doubleclick.com",
 +    "doubleclick.net",
++    "firebaseio.com",
++    "g.co",
 +    "ggpht.com",
++    "gmail.com",
 +    "goo.gl",
 +    "google-analytics.com",
++    "google-syndication.com",
 +    "googleadservices.com",
++    "googleapis.cn",
 +    "googleapis.com",
++    "googleapps.com",
++    "googlecode.com",
++    "googledrive.com",
++    "googlegroups.com",
++    "googlehosted.com",
++    "googlesource.com",
 +    "googlesyndication.com",
 +    "googletagmanager.com",
++    "googletagservices.com",
 +    "googleusercontent.com",
++    "googlevideo.com",
 +    "googlezip.net",
++    "gstatic.cn",
 +    "gstatic.com",
 +    "gvt1.com",
 +    "gvt2.com",
 +    "gvt3.com",
 +    "gvt6.com",
 +    "gvt9.com",
++    "mtcs.dev",
++    "perfetto.dev",
 +    "recaptcha.net",
++    "urchin.com",
++    "waze.com",
 +    "withgoogle.com",
++    "withyoutube.com",
++    "youtu.be",
++    "youtube-nocookie.com",
 +    "youtube.com",
 +    "ytimg.com",
 +};
@@ -243,6 +273,7 @@ index 0000000000..176428b1d7
 +    NAME("web_app_custom_icon_fetcher"),
 +    NAME("web_app_origin_association_download"),
 +    NAME("web_install_manifest_fetcher"),
++    NAME("webapk icon hasher"),
 +    NAME("webauthn_rp_id_check"),
 +    NAME("worker_script_load"),
 +
@@ -253,7 +284,11 @@ index 0000000000..176428b1d7
 +    // Keys for protected video, once a page wants to play it and the user agrees.
 +    NAME("url_prevision_fetcher"),
 +
-+    // Downloads, and links opened by other apps.
++    // Downloads, and links opened by other apps. The names with spaces are not in the list of
++    // annotations.
++    NAME("Download via context menu"),
++    NAME("Download via toolbar menu"),
++    NAME("Offline pages download file"),
 +    NAME("customtabs_parallel_request"),
 +    NAME("download_bitmap"),
 +    NAME("download_bubble_retry_download"),
@@ -408,3 +443,18 @@ index f561b9d5cb..77e420cb76 100644
 +
    if (resource_request.web_bundle_token_params.has_value() &&
        resource_request.destination !=
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index 0e5add9..43ac4b0 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -1532,4 +1532,10 @@ by a child template that "extends" this file.
+           tools:node="remove"/>
+ 
++      <!-- Without this entry, Google's logging library for other Google libraries finds no way to
++           send anything, and deletes its notes. It has a connection of its own. -->
++      <service
++          android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
++          tools:node="remove"/>
++
+       <!-- Provider for chrome data. -->
+       <provider android:name="org.chromium.chrome.browser.provider.ChromeBrowserProvider"
