@@ -1,0 +1,30 @@
+Offer to darken websites
+
+Turns on Chromium's own setting in Theme settings, off until chosen, and leaves out the
+pop-up that advertises it.
+
+diff --git a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeMessageController.java b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeMessageController.java
+index ff5160f..ccf6558 100644
+--- a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeMessageController.java
++++ b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeMessageController.java
+@@ -108,4 +108,6 @@ public class WebContentsDarkModeMessageController {
+             @Nullable WebContents webContents,
+             MessageDispatcher messageDispatcher) {
++        // Drystone: the setting is found in Theme settings and is not advertised.
++        if (true) return;
+         if (!shouldSendMessage(profile, activity)) return;
+ 
+diff --git a/components/content_settings/core/common/features.cc b/components/content_settings/core/common/features.cc
+index c40b2e7..47a1285 100644
+--- a/components/content_settings/core/common/features.cc
++++ b/components/content_settings/core/common/features.cc
+@@ -13,7 +13,7 @@ namespace content_settings {
+ #if BUILDFLAG(IS_ANDROID)
+ BASE_FEATURE(kDarkenWebsitesCheckboxInThemesSetting,
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
+ constexpr base::FeatureParam<bool> kDarkenWebsitesCheckboxOptOut{
+-    &kDarkenWebsitesCheckboxInThemesSetting, "opt_out", true};
++    &kDarkenWebsitesCheckboxInThemesSetting, "opt_out", false};
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 

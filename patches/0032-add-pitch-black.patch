@@ -1,0 +1,113 @@
+Add a pitch black theme option
+
+Connects dark/ to the browser.
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 6775d97..e4d74ee 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -401,2 +401,3 @@ if (_is_default_toolchain) {
+       "//drystone/updater:java",
++      "//drystone/dark:java",
+       "//google_apis/gaia/android:java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
+index 9097764..841ace8 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
+@@ -38,4 +38,6 @@ import androidx.appcompat.widget.Toolbar;
+ import com.google.android.material.color.DynamicColors;
+ 
++import io.github.rdrc1.drystone.dark.DrystoneDark;
++
+ import org.chromium.base.BundleUtils;
+ import org.chromium.base.CommandLine;
+@@ -226,4 +228,5 @@ public class ChromeBaseAppCompatActivity extends AppCompatActivity
+         // onCreate may initialize some views, need to apply themes before that can happen.
+         applyThemeOverlays();
++        DrystoneDark.apply(this);
+         super.onCreate(savedInstanceState);
+ 
+@@ -631,4 +634,21 @@ public class ChromeBaseAppCompatActivity extends AppCompatActivity
+     }
+ 
++    // Drystone: whether this activity was created pitch black.
++    private boolean mDrystoneBlack;
++
++    @Override
++    protected void onPostCreate(@Nullable Bundle savedInstanceState) {
++        // Here, so that it comes after the overlays of all subclasses.
++        super.onPostCreate(savedInstanceState);
++        mDrystoneBlack = DrystoneDark.isWanted(this);
++    }
++
++    @Override
++    protected void onResume() {
++        super.onResume();
++        // The option was changed in the settings while this activity was in the background.
++        if (mDrystoneBlack != DrystoneDark.isWanted(this)) recreate();
++    }
++
+     protected void applySingleThemeOverlay(int themeOverlay) {
+         getTheme().applyStyle(themeOverlay, /* force= */ true);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/WarmupManager.java b/chrome/android/java/src/org/chromium/chrome/browser/WarmupManager.java
+index c9d683c..468347e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/WarmupManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/WarmupManager.java
+@@ -32,4 +32,6 @@ import org.jni_zero.JniType;
+ import org.jni_zero.NativeMethods;
+ 
++import io.github.rdrc1.drystone.dark.DrystoneDark;
++
+ import org.chromium.base.ContextUtils;
+ import org.chromium.base.DeviceInfo;
+@@ -399,4 +401,6 @@ public class WarmupManager {
+                     .applyStyle(R.style.ThemeOverlay_BrowserUI_DefaultFontFamilyThemeOverlay, true);
+         }
++
++        DrystoneDark.apply(context);
+     }
+ 
+diff --git a/chrome/browser/ui/android/night_mode/BUILD.gn b/chrome/browser/ui/android/night_mode/BUILD.gn
+index c7a8601..964cfa4 100644
+--- a/chrome/browser/ui/android/night_mode/BUILD.gn
++++ b/chrome/browser/ui/android/night_mode/BUILD.gn
+@@ -46,4 +46,5 @@ android_library("java") {
+     "//components/ukm/android:java",
+     "//content/public/android:content_full_java",
++    "//drystone/dark:java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+     "//third_party/androidx:androidx_appcompat_appcompat_java",
+@@ -76,4 +77,5 @@ android_resources("java_resources") {
+     "//components/browser_ui/styles/android:java_resources",
+     "//components/browser_ui/widget/android:java_resources",
++    "//drystone/dark:java_resources",
+   ]
+ }
+diff --git a/chrome/browser/ui/android/night_mode/java/res/layout/radio_button_group_theme_preference.xml b/chrome/browser/ui/android/night_mode/java/res/layout/radio_button_group_theme_preference.xml
+index e603b9c..7e97be5 100644
+--- a/chrome/browser/ui/android/night_mode/java/res/layout/radio_button_group_theme_preference.xml
++++ b/chrome/browser/ui/android/night_mode/java/res/layout/radio_button_group_theme_preference.xml
+@@ -70,5 +70,5 @@ found in the LICENSE file.
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:text="@string/darken_websites"
++            android:text="@string/drystone_darken_websites"
+             android:textAppearance="@style/TextAppearance.TextLarge.Primary" />
+     </LinearLayout>
+diff --git a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/settings/ThemeSettingsFragment.java b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/settings/ThemeSettingsFragment.java
+index bce64b4..6ab4aa4 100644
+--- a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/settings/ThemeSettingsFragment.java
++++ b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/settings/ThemeSettingsFragment.java
+@@ -8,4 +8,6 @@ import android.content.Context;
+ import android.os.Bundle;
+ 
++import io.github.rdrc1.drystone.dark.DrystoneDark;
++
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+@@ -42,4 +44,5 @@ public class ThemeSettingsFragment extends ChromeBaseSettingsFragment
+         SettingsUtils.addPreferencesFromResource(this, R.xml.theme_preferences);
+         mPageTitle.set(getString(R.string.theme_settings));
++        DrystoneDark.addSwitch(this);
+ 
+         RadioButtonGroupThemePreference radioButtonGroupThemePreference =
