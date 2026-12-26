@@ -4,17 +4,19 @@
 
 package io.github.rdrc1.drystone.dark;
 
+
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.Build;
+import android.view.View;
 import android.widget.RemoteViews;
-
 import androidx.annotation.ColorRes;
 import androidx.annotation.IdRes;
 import androidx.annotation.StringRes;
@@ -112,6 +114,12 @@ public class DrystoneDark {
         before.setTo(context.getTheme());
         override.applyIfPossible(context, colors);
         context.getTheme().setTo(before);
+    }
+
+    /** The search field of the new tab page has its own colors, so it is colored here. */
+    public static void blackenSearchBox(View field) {
+        if (!isWanted(field.getContext())) return;
+        field.setBackgroundTintList(ColorStateList.valueOf(0xFF101010));
     }
 
     /** Adds the switches to the theme settings. */
