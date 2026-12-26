@@ -145,7 +145,7 @@ public final class UpdateJob extends JobService {
                 Release release = updater.pending();
                 if (release == null || !updater.isDownloaded(release)) return;
                 // Installing ends the app, and someone may be listening to music in it.
-                if (isInUse() || updater.wasStoppedLately(release)) return;
+                if (isInUse(this) || updater.wasStoppedLately(release)) return;
                 updater.install(release, false);
                 break;
             default:
@@ -154,8 +154,8 @@ public final class UpdateJob extends JobService {
     }
 
     /** Whether another process of this app is visible, plays something or downloads. */
-    private boolean isInUse() {
-        ActivityManager manager = getSystemService(ActivityManager.class);
+    static boolean isInUse(Context context) {
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
         for (ActivityManager.RunningAppProcessInfo process : manager.getRunningAppProcesses()) {
             if (process.uid == Process.myUid()
                     && process.pid != Process.myPid()

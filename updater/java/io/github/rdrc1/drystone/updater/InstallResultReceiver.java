@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.os.SystemClock;
 import android.util.Log;
 
 /** Hears from Android how an installation went, also after it replaced this app. */
@@ -17,6 +18,8 @@ public final class InstallResultReceiver extends BroadcastReceiver {
     /** In Android's answer since version 16 QPR2. */
     private static final String EXTRA_DEVELOPER_REFUSED =
             "android.content.pm.extra.DEVELOPER_VERIFICATION_FAILURE_REASON";
+
+    private static final long LOOK_AGAIN_MS = 3_000;
 
     private static final String TAG = "DrystoneUpdater";
 
@@ -88,10 +91,18 @@ public final class InstallResultReceiver extends BroadcastReceiver {
     /**
      * Shows the way back to the browser, which Android ended for the update. Android 17 opens it
      * again by itself, older versions do not let an app do that. The browser removes this again.
+     *
+     * <p>Android removes the notifications of an app that it replaces, and sometimes gets to that
+     * only after this one is there. So this looks again a moment later.
      */
     private static void showWayBack(Context context) {
         Intent browser =
                 context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        if (browser != null) UpdateNotification.showDone(context, browser);
+        if (browser == null) return;
+        UpdateNotification.showDone(context, browser);
+        SystemClock.sleep(LOOK_AGAIN_MS);
+        if (!UpdateNotification.isShown(context) && !UpdateJob.isInUse(context)) {
+            UpdateNotification.showDone(context, browser);
+        }
     }
 }

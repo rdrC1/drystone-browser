@@ -10,6 +10,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.service.notification.StatusBarNotification;
 
 /** The one notification of the updater, for when it cannot go on without the user. */
 final class UpdateNotification {
@@ -49,6 +50,14 @@ final class UpdateNotification {
 
     static void hide(Context context) {
         context.getSystemService(NotificationManager.class).cancel(TAG, 0);
+    }
+
+    static boolean isShown(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        for (StatusBarNotification shown : manager.getActiveNotifications()) {
+            if (TAG.equals(shown.getTag())) return true;
+        }
+        return false;
     }
 
     private static void show(Context context, String title, String text) {
