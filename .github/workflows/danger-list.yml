@@ -1,0 +1,113 @@
+name: Publish the lists of dangerous sites
+
+# The app downloads sites.bin.z from the branch "dangerous-sites" and new.bin.z from the branch
+# "dangerous-sites-new". Each only ever has one commit. They are no releases, because the app's
+# updater looks for its updates there. The large file changes about once a day.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */3 * * *'
+
+permissions: {}
+
+concurrency:
+  group: danger-list
+
+jobs:
+  # Reads files from the internet, so it may not change anything here.
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sites: ${{ steps.pack.outputs.sites }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the last lists
+        run: |
+          mkdir -p lists/sites lists/new
+          exists() {
+            local answer=0
+            git ls-remote --exit-code origin "refs/heads/$1" || answer=$?
+            # 2 means that there is no such branch, everything else is a fault.
+            case $answer in 0) return 0 ;; 2) return 1 ;; *) exit "$answer" ;; esac
+          }
+          if exists dangerous-sites; then
+            git fetch --depth 1 origin dangerous-sites
+            git archive FETCH_HEAD | tar x -C lists/sites
+          fi
+          if exists dangerous-sites-new; then
+            git fetch --depth 1 origin dangerous-sites-new
+            git show FETCH_HEAD:new.txt > lists/new/new.txt
+          fi
+          sha256sum lists/sites/sites.bin.z > before.txt || true
+      - name: Pack
+        id: pack
+        run: |
+          scripts/pack_danger_list.py pack lists
+          if sha256sum --status -c before.txt; then
+            echo "The large file did not change"
+          else
+            echo "sites=changed" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lists
+          path: lists
+          retention-days: 3
+
+  # May write to this repository, so it runs nothing that was downloaded.
+  publish:
+    needs: pack
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lists
+          path: ${{ runner.temp }}/lists
+      - name: Check
+        run: scripts/pack_danger_list.py check "$RUNNER_TEMP/lists"
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+          SITES: ${{ needs.pack.outputs.sites }}
+        run: |
+          login=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$login"
+          publish() { # folder, branch, files
+            local branch folder=$RUNNER_TEMP/lists/$1 file
+            branch=$(mktemp -d)
+            cp safe_browsing/about-the-list.md "$branch/README.md"
+            for file in "${@:3}"; do
+              if [ -L "$folder/$file" ] || [ ! -f "$folder/$file" ]; then
+                echo "$1/$file is missing or not a file"
+                exit 1
+              fi
+              install -m 644 "$folder/$file" "$branch/$file"
+            done
+            git -C "$branch" init -q
+            git -C "$branch" add -A
+            git -C "$branch" -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -m "Lists of $(date -u '+%F %H:%M') UTC"
+            git -C "$branch" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $login" \
+              push -q --force "https://github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$2"
+          }
+          publish new dangerous-sites-new new.bin.z new.txt
+          if [ "$SITES" = changed ]; then
+            publish sites dangerous-sites sites.bin.z times.json LICENSE LICENSE-metamask \
+              LICENSE-phishdestroy {hagezi,cert-pl,metamask,phishdestroy}.txt.xz
+          fi
+      # GitHub then sends a mail to the owner. The files are out, so nobody waits for that.
+      - name: Is the large file still kept up to date?
+        run: scripts/pack_danger_list.py age "$RUNNER_TEMP/lists"

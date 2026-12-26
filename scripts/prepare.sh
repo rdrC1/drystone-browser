@@ -69,7 +69,7 @@ done
 rm -rf drystone
 mkdir -p drystone/updater drystone/safe_browsing drystone/dark
 cp -r "$repo"/updater/{BUILD.gn,java,res} drystone/updater
-cp -r "$repo"/safe_browsing/{BUILD.gn,res} drystone/safe_browsing
+cp -r "$repo"/safe_browsing/{BUILD.gn,java,res} drystone/safe_browsing
 cp -r "$repo"/dark/{BUILD.gn,edge,java,res} drystone/dark
 
 for patch in "$repo"/patches/*.patch; do

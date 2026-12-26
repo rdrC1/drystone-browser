@@ -5,11 +5,21 @@ Use of this source code is governed by a BSD-style license that can be
 found in the LICENSE file.
 -->
 <resources>
-    <string name="drystone_safe_browsing_missing">Nincs figyelmeztetés veszélyes webhelyekre</string>
-    <string name="drystone_safe_browsing_missing_explanation">A Chrome a Google-t kérdezi a veszélyes webhelyekről. A Drystone nem, ezért még nem tud figyelmeztetni rájuk. Nézze meg a címet, mielőtt jelszót ír be vagy fájlt telepít.</string>
     <string name="drystone_limit_new_sites_title">Ismeretlen webhelyek korlátozása</string>
     <string name="drystone_limit_new_sites_summary">Megnehezíti az új webhelyekről érkező támadásokat. A nagy számításigényű oldalak ott az első látogatás után körülbelül egy napig lassabbak. A legismertebb nagy webhelyek az első látogatástól teljes sebességgel működnek. A titkosítatlan oldalak mindig korlátozottak maradnak.</string>
     <string name="drystone_webgpu_title">WebGPU</string>
     <string name="drystone_webgpu_summary">Néhány webhelynek 3D-s grafikához vagy mesterséges intelligenciához kell. Kikapcsolva biztonságosabb. A módosítás a Drystone bezárása és újranyitása után lép életbe.</string>
     <string name="drystone_optimizer_known_sites_only">Az ismert webhelyek teljes sebességgel futnak, a többi korlátozva</string>
+    <string name="drystone_danger_list_title">Figyelmeztetés veszélyes webhelyekre</string>
+    <string name="drystone_danger_list_page_title">Veszélyes webhelyek</string>
+    <string name="drystone_danger_list_working">Alapszintű figyelmeztetés veszélyes webhelyekre</string>
+    <string name="drystone_danger_list_not_working">Nincs figyelmeztetés veszélyes webhelyekre</string>
+    <string name="drystone_danger_list_on">Be, nyilvános listákkal ezen a telefonon</string>
+    <string name="drystone_danger_list_off">Ki</string>
+    <string name="drystone_danger_list_explanation">Minden oldalt összevet nyilvános listákkal a telefonján. A megnyitott címeket senkinek sem küldi el. Sok veszélyes webhelyet ismer, de az új webhelyek többségét nem, és kevesebbet, mint a Google listája.</string>
+    <string name="drystone_danger_list_good">A lista dátuma: %1$s Sok veszélyes webhelyet ismer, de az új webhelyek többségét nem.</string>
+    <string name="drystone_danger_list_old">A lista dátuma: %1$s, ez már túl régi. Csatlakozzon Wi-Fi-hez, hogy új érkezzen.</string>
+    <string name="drystone_danger_list_missing">A lista még nincs ezen a telefonon. Magától megérkezik, ha van kapcsolat.</string>
+    <string name="drystone_danger_list_not_ready">A lista még nem áll készen</string>
+    <string name="drystone_danger_list_switched_off">Kikapcsolva. A Drystone nem figyelmeztet a veszélyes webhelyekre.</string>
 </resources>

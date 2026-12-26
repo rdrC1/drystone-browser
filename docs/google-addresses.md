@@ -69,6 +69,7 @@ connection. These are all:
 | `DefaultLottieNetworkFetcher` | Animations from the internet | All animations are in the app |
 | `DownloadManagerBridge` | Downloads that Android does for the browser | Only what the user downloads |
 | `Updater` | Updates of Drystone | From GitHub |
+| `DangerListJob` | Lists of dangerous sites | From GitHub |
 | `AndroidNetworkLibrary`, `NetworkChangeNotifierAutoDetect`, `X509Util`, `CertificateViewer` | Parts of Chromium's network code, which show the state of the network and certificates | They don't contact anybody by themselves |
 
 The phone's Play services are a program of their own. The app asks them for passkeys, for

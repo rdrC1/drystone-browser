@@ -56,8 +56,8 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    Google's terms are gone. The browser no longer asks Google for the time, for signed-in
    accounts, for a video protection key at every start, or for lists that only serve Google
    functions. Security data from Google stays on: revoked certificates, phishing and abusive
-   ads. The check for leaked passwords is off, because it needs a key from Google. Translating
-   pages is off until someone switches it on, because it sends the text to Google.
+   ads. The check for leaked passwords is off, because it needs a key from Google. Drystone
+   doesn't translate pages, because that sends their text to Google.
 7. **Say Drystone in every language.** The texts of the app use its own name. Credits to the
    Chromium project stay.
 8. **Play H.264 and AAC with the phone's decoders.** Both formats are covered by patents, so
@@ -65,8 +65,7 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    adds what was missing: `.aac` files, sounds that web pages decode themselves, and the exact
    start and end of a sound. `patches/ffmpeg/` lets FFmpeg find the packets in `.aac` files.
 9. **No check for dangerous sites through Google.** Chromium's check only works in Google's own
-   Chrome, yet the safety check said that it was on. Drystone says that it does not warn about
-   dangerous sites, and has no switch for it. It also no longer tells Google the address of a
+   Chrome, yet the safety check said that it was on. Google also no longer hears the address of a
    suspicious page, or of a page where you type a password saved for another site.
 10. **Put the address bar at the bottom.** It is easier to reach there. The start page, the tab
    overview, typing an address and searching in a page still have it at the top, as in Chrome.
@@ -76,6 +75,7 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    sends visited addresses to Google stays off and has no switch, and pages are never preloaded
    through Google's servers.
 12. **Update itself.** Connects `updater/` to the browser (patch 0020).
+13. **Warn about dangerous sites** from a public list, on the phone (patch 0022).
 
 ## Updates
 
@@ -86,6 +86,18 @@ not signed with the same key or is older than the installed version. The code is
 
 A workflow looks for new stable Chromium versions every four hours, then builds, signs, tests and
 publishes them. It is not switched on yet. [docs/releasing.md](docs/releasing.md) has the details.
+
+## Dangerous sites
+
+Drystone compares each page with about 1.2 million dangerous sites from four public lists, on the
+phone. No address leaves the phone for this. The warning is Chromium's red page, and you can go on
+if you are sure. The app looks every three hours for a small file with new sites (a few KB) and a
+large one that changes once a day (5 MB). With a data limit, it fetches the large one once a week.
+
+This is a basic protection that misses most new sites. Of 131 phishing hosts that appeared in the
+feed of OpenPhish in the night to 26 December 2026, the lists of the evening before knew 21%.
+Whoever controls this repository controls the lists, as with the app itself.
+[safe_browsing/about-the-list.md](safe_browsing/about-the-list.md) says where they come from.
 
 ## Not settled yet
 
