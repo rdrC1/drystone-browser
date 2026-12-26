@@ -9,8 +9,8 @@ are for, and add them to that page.
     scripts/check_google.py <work folder>
 
 Exit code: 0 = all are explained, 1 = the app has no lock against requests to Google, or
-Google's logging library can send, 2 = the check could not run, 3 = there are new ones. An
-urgent update needn't wait for their explanation.
+Google's logging library can send, 2 = the check could not run, 3 = there are new ones, or it
+could not look at the Java code. An urgent update needn't wait for that.
 """
 
 import pathlib
@@ -35,9 +35,15 @@ DOT_GOOGLE = re.compile(rb"https?://((?:[a-z0-9-]+\.)+google)(?![a-z0-9.-])")
 
 # What Java code uses to open a connection.
 CONNECTION = re.compile(
-    r"Ljava/net/URL;\.open|Ljavax?/net/[a-z/]*[A-Za-z]*Socket[A-Za-z]*;\.(?:<init>|createSocket)"
-    r"|Ljava/nio/channels/\w+;\.open|Landroid/net/Network;\.(?:openConnection|bindSocket|getSocketFactory)"
-    r"|Landroid/net/http/\w+;\.<init>|Landroid/app/DownloadManager;\.enqueue"
+    r"Ljava/net/URL;\.(?:open|getContent)"
+    r"|Ljavax?/net/[a-z/]*[A-Za-z]*Socket[A-Za-z]*;\.(?:<init>|createSocket)"
+    r"|Ljava/nio/channels/[\w/]+;\.open"
+    r"|Landroid/net/Network;\.(?:openConnection|bindSocket|getSocketFactory)"
+    r"|Landroid/net/SSLCertificateSocketFactory;\."
+    r"|Landroid/net/http/[\w$]+;\.<init>"
+    r"|Landroid/app/DownloadManager;\.enqueue"
+    r"|Landroid/media/\w+;\.setDataSource:\((?:Ljava/lang/String|Landroid/content/Context)"
+    r"|Lorg/chromium/net/CronetEngine\$Builder;\.<init>"
     r"|Landroid/webkit/WebView;\.<init>")
 
 # Patch 0013 writes this to the log when it stops a request.
@@ -101,9 +107,15 @@ def main():
     if LOGGING.encode() in manifest or LOGGING.encode("utf-16-le") in manifest:
         print("Google's logging library can send.")
         return 1
-    own = connections(sys.argv[1], path)
-    if "Updater" not in own:
-        raise ValueError("not even the connection of our updater was found")
+    try:
+        own = connections(sys.argv[1], path)
+        if "Updater" not in own:
+            raise ValueError("not even the connection of our updater was found")
+    except (OSError, ValueError, StopIteration) as error:
+        # The lock is proven at this point, so an urgent update shouldn't wait for this part.
+        print(f"Could not look at the Java code: {error!r}", file=sys.stderr)
+        print("The check could not look for Java code with connections of its own. Repair it.")
+        return 3
     found |= {name: "Java code with a connection of its own" for name in own}
 
     explained = set(re.findall(r"`([^`\s]+)`", PAGE.read_text()))
@@ -121,7 +133,6 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     try:
         sys.exit(main())
-    except (OSError, ValueError, zipfile.BadZipFile,
-            StopIteration) as error:
+    except (OSError, ValueError, zipfile.BadZipFile, StopIteration) as error:
         print(f"Could not check: {error}", file=sys.stderr)
         sys.exit(2)
