@@ -132,3 +132,30 @@ index 3b53af6..ee324e9 100644
 +        return false;
      }
  }
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarFeatures.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarFeatures.java
+index 96add38..76dfa62 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarFeatures.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarFeatures.java
+@@ -15,10 +15,7 @@ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.glic.GlicEnabling;
+-import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.readaloud.ReadAloudFeatures;
+ import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+-import org.chromium.components.prefs.PrefService;
+-import org.chromium.components.user_prefs.UserPrefs;
+ import org.chromium.ui.base.DeviceFormFactor;
+ 
+@@ -161,9 +158,6 @@ public class AdaptiveToolbarFeatures {
+      */
+     public static boolean isTranslateEnabled(Profile profile) {
+-        PrefService prefService = UserPrefs.get(profile);
+-        if (prefService.isManagedPreference(Pref.OFFER_TRANSLATE_ENABLED)) {
+-            return prefService.getBoolean(Pref.OFFER_TRANSLATE_ENABLED);
+-        }
+-        return true;
++        // Drystone: translation needs a server of Google, which is never asked.
++        return false;
+     }
+ 
