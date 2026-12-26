@@ -14,6 +14,7 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
 import android.os.Build;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -119,6 +120,8 @@ public class DrystoneDark {
     /** The search field of the new tab page has its own colors, so it is colored here. */
     public static void blackenSearchBox(View field) {
         if (!isWanted(field.getContext())) return;
+        // The field is drawn half transparent, so its transparency has to be replaced too.
+        field.setBackgroundTintMode(PorterDuff.Mode.SRC);
         field.setBackgroundTintList(ColorStateList.valueOf(0xFF101010));
     }
 
