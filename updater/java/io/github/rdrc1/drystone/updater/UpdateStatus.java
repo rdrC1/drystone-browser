@@ -64,13 +64,17 @@ public final class UpdateStatus {
         return new File(context.getNoBackupFilesDir(), "update_status");
     }
 
-    /** Remembers the result of the last check that worked. */
-    static void write(
+    /**
+     * Remembers the result of the last check that worked. Two jobs can get here at the same time,
+     * and both use the same unfinished file.
+     */
+    static synchronized void write(
             Context context,
             Release newest,
             boolean gaveUp,
             boolean stopped,
             boolean downloaded,
+            boolean onClose,
             long checked,
             long waitingSince) {
         File file = file(context);
@@ -83,6 +87,7 @@ public final class UpdateStatus {
                             .put("gaveUp", gaveUp)
                             .put("stopped", stopped)
                             .put("downloaded", downloaded)
+                            .put("onClose", onClose)
                             .put("checked", checked)
                             .put("waitingSince", waitingSince)
                             .toString();
@@ -112,6 +117,15 @@ public final class UpdateStatus {
         long age = System.currentTimeMillis() - known.optLong("checked");
         // Negative after the clock was set back.
         return age > UpdateJob.CHECK_EVERY_MS || age < 0;
+    }
+
+    private static boolean isOnClose(Context context, JSONObject known) {
+        return known != null && known.optBoolean("onClose") && UpdateJob.installsAlone(context);
+    }
+
+    /** Whether an update is there that will be installed when the browser is closed. */
+    static boolean installsOnClose(Context context) {
+        return isOnClose(context, known(context)) && read(context).downloaded != null;
     }
 
     /** Reads the current status. */
@@ -152,9 +166,11 @@ public final class UpdateStatus {
                     context.getString(
                             stopped
                                     ? R.string.drystone_update_stopped_details
-                                    : UpdateJob.installsAlone(context)
-                                            ? R.string.drystone_update_found_text
-                                            : R.string.drystone_update_found_by_hand),
+                                    : isOnClose(context, known)
+                                            ? R.string.drystone_update_found_on_close
+                                            : UpdateJob.installsAlone(context)
+                                                    ? R.string.drystone_update_found_text
+                                                    : R.string.drystone_update_found_by_hand),
                     overdue,
                     downloaded);
         }

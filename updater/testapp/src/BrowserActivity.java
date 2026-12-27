@@ -1,6 +1,7 @@
 package io.github.rdrc1.drystone.updatertest;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.widget.Button;
 
@@ -19,6 +20,13 @@ public final class BrowserActivity extends Activity {
         mButton.setOnClickListener(view -> DrystoneUpdater.open(this));
         setContentView(mButton);
         DrystoneUpdater.onBrowserStarted(this);
+        if (getIntent().getBooleanExtra("question", false)) {
+            // Chromium asks something at its first start, too.
+            new AlertDialog.Builder(this)
+                    .setMessage("A question of the browser")
+                    .setPositiveButton("Answer", null)
+                    .show();
+        }
     }
 
     @Override
