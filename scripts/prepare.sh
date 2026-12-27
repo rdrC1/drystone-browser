@@ -42,6 +42,14 @@ git sparse-checkout set --no-cone '/*' '!/third_party/blink/web_tests/*/'
 git fetch --depth 1 "$chromium" "refs/tags/$version"
 git checkout -q --force FETCH_HEAD
 
+# Google's profile says which code should be fast, and comes with the order of the code in the app.
+# Every phone file is compiled with it, so a new one means compiling them all again. Fixes for the
+# same series of versions hardly change it, so they keep the one that speed-profile.txt names.
+read -r series profile < "$repo/speed-profile.txt"
+if [ "$(cut -d . -f 3 <<< "$version")" = "$series" ]; then
+  echo "$profile" > chrome/build/android-arm64.orderfile.txt
+fi
+
 # The download tools in the version that belongs to this Chromium, and no self-update.
 tools=$(sed -n "s|.*/chromium/tools/depot_tools.git' + '@' + '\([0-9a-f]\{40\}\)'.*|\1|p" DEPS)
 [ -n "$tools" ] || { echo "No depot_tools version found in DEPS." >&2; exit 1; }
