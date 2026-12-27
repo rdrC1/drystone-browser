@@ -118,10 +118,10 @@ index b2808a3..4351fc4 100644
      return DarkModeFilter::ImageType::kIcon;
    }
 diff --git a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
-index a21d147..8ae0859 100644
+index a21d147..e7fd5b3 100644
 --- a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
 +++ b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
-@@ -18,7 +18,21 @@ class LocalFrame;
+@@ -18,7 +18,22 @@ class LocalFrame;
  inline AutoDarkMode PaintAutoDarkMode(const ComputedStyle& style,
                                        DarkModeFilter::ElementRole role) {
 -  return AutoDarkMode(
@@ -133,6 +133,7 @@ index a21d147..8ae0859 100644
 +  if (mode.enabled && role == DarkModeFilter::ElementRole::kBackground) {
 +    if (style.HasMask()) {
 +      mode.role = DarkModeFilter::ElementRole::kShape;
++      mode.zoom = style.EffectiveZoom();
 +    } else {
 +      if (style.BoxShadow() || style.GetPosition() == EPosition::kFixed) {
 +        mode.role = DarkModeFilter::ElementRole::kRaised;
@@ -564,8 +565,47 @@ index 07d9ca0..aa1bb58 100644
 +
    SkColor4f InvertColorIfNeeded(const SkColor4f& color,
                                  ElementRole element_role);
+diff --git a/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc b/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc
+index 701ff5a..0b938ec 100644
+--- a/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc
++++ b/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc
+@@ -31,4 +31,11 @@
+ namespace blink {
+ 
++// Drystone: CSSGradientValue has already darkened the colours, for what they
++// fill. A second time would turn light text dark again.
++static ImageDrawOptions WithoutDarkMode(ImageDrawOptions draw_options) {
++  draw_options.apply_dark_mode = false;
++  return draw_options;
++}
++
+ void GradientGeneratedImage::Draw(cc::PaintCanvas* canvas,
+                                   const cc::PaintFlags& flags,
+@@ -47,5 +54,6 @@ void GradientGeneratedImage::Draw(cc::PaintCanvas* canvas,
+ 
+   cc::PaintFlags gradient_flags(flags);
+-  gradient_->ApplyToFlags(gradient_flags, transform, draw_options);
++  gradient_->ApplyToFlags(gradient_flags, transform,
++                          WithoutDarkMode(draw_options));
+   canvas->drawRect(visible_dest_rect, gradient_flags);
+ }
+@@ -56,5 +64,6 @@ void GradientGeneratedImage::DrawTile(cc::PaintCanvas* canvas,
+   cc::PaintFlags gradient_flags;
+   gradient_flags.setAntiAlias(true);
+-  gradient_->ApplyToFlags(gradient_flags, SkMatrix::I(), draw_options);
++  gradient_->ApplyToFlags(gradient_flags, SkMatrix::I(),
++                          WithoutDarkMode(draw_options));
+   canvas->drawRect(gfx::RectFToSkRect(src_rect), gradient_flags);
+ }
+@@ -65,5 +74,5 @@ bool GradientGeneratedImage::ApplyShader(cc::PaintFlags& flags,
+                                          const ImageDrawOptions& draw_options) {
+   DCHECK(gradient_);
+-  gradient_->ApplyToFlags(flags, local_matrix, draw_options);
++  gradient_->ApplyToFlags(flags, local_matrix, WithoutDarkMode(draw_options));
+   return true;
+ }
 diff --git a/third_party/blink/renderer/platform/graphics/graphics_context.cc b/third_party/blink/renderer/platform/graphics/graphics_context.cc
-index 286af5e..5a5d1a5 100644
+index 286af5e..24acc7a 100644
 --- a/third_party/blink/renderer/platform/graphics/graphics_context.cc
 +++ b/third_party/blink/renderer/platform/graphics/graphics_context.cc
 @@ -256,6 +256,6 @@ DarkModeFilter* GraphicsContext::GetDarkModeFilterForImage(
@@ -577,7 +617,7 @@ index 286af5e..5a5d1a5 100644
 +                                             DarkModeFilter::ImageType::kSeparator);
    return dark_mode_filter;
  }
-@@ -684,9 +684,35 @@ void GraphicsContext::DrawPath(const SkPath& path,
+@@ -684,9 +684,45 @@ void GraphicsContext::DrawPath(const SkPath& path,
  }
  
 +// Drystone: a background's role depends on the size of its box.
@@ -586,6 +626,16 @@ index 286af5e..5a5d1a5 100644
 +                                      const SkRect& rect,
 +                                      bool round = false) {
 +  AutoDarkMode sized(mode.role, mode.enabled, mode.contrast_color);
++  // A masked box is a drawing only at the size of an icon or a logo. A larger
++  // one, such as a text box that fades out, is a background like any other.
++  if (mode.enabled && mode.zoom > 0 &&
++      mode.role == DarkModeFilter::ElementRole::kShape) {
++    const float width = rect.width() / mode.zoom;
++    const float height = rect.height() / mode.zoom;
++    if ((width <= 96 && height <= 96) || (width <= 200 && height <= 48)) {
++      return sized;
++    }
++  }
 +  if (mode.enabled && mode.zoom > 0) {
 +    sized.role = DarkModeFilter::DrystoneBackgroundRole(
 +        flags.getColor4f().toSkColor(), rect.width() / mode.zoom,
@@ -614,7 +664,7 @@ index 286af5e..5a5d1a5 100644
 +                          flags));
  }
  
-@@ -695,5 +721,12 @@ void GraphicsContext::DrawRRect(const SkRRect& rrect,
+@@ -695,5 +731,12 @@ void GraphicsContext::DrawRRect(const SkRRect& rrect,
                                  const AutoDarkMode& auto_dark_mode) {
    DCHECK(canvas_);
 -  canvas_->drawRRect(rrect, DarkModeFlags(this, auto_dark_mode, flags));
