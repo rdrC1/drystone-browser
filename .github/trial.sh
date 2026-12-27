@@ -8,7 +8,7 @@ if [ "$1" = old ]; then
 else
   git checkout "$DARK" -- "${folders[@]}"
   git checkout "$UPDATER" -- updater patches/0020-update-itself.patch patches/0023-come-to-the-front-only-for-the-user.patch
-  scripts/release.py apply "$VERSION" 815411201
+  scripts/release.py apply "$VERSION" "${2:-815411201}"
 fi
 # The compiled files are from before this setting.
 sed -i '/^exclude_unwind_tables/d' args.gn

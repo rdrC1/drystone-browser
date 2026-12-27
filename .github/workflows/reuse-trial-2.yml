@@ -1,0 +1,113 @@
+# TEMPORARY, never merge: another Chromium version, built by sixteen machines that all continue
+# from the output folder of an earlier build.
+name: Trial of reusing a build for another version
+on:
+  push:
+    branches: [claude/project-thread-of6si7]
+    paths: [.github/workflows/reuse-trial-2.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: reuse-trial-2
+  cancel-in-progress: true
+
+env:
+  VERSION: 159.0.8154.107
+  CODE: 815410701
+  TARGET_CPU: arm64
+  BEFORE: 52123309892
+  OLD: 6c80869d55a95a2398176b56a1f5128accc5a3f8
+  DARK: 5ba3615
+  UPDATER: df1315f
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: .github/trial.sh zero "$CODE"
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: out-zero
+          path: ${{ env.WORK }}
+          run-id: ${{ env.BEFORE }}
+          github-token: ${{ github.token }}
+      - name: Unpack
+        run: |
+          scripts/out_folder.sh unpack "$WORK" "$WORK/out.tar.zst"
+          rm "$WORK/out.tar.zst"
+      - name: Prepare
+        run: scripts/compile_share.sh "$WORK" prepare ${{ strategy.job-total }} 95
+      - name: Compile part 1 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 0
+      - name: Compile part 2 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 1
+      - name: Compile part 3 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 2
+      - name: Compile part 4 of 4
+        run: scripts/compile_share.sh "$WORK" part ${{ matrix.share }} 3
+      - name: Help slower machines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/compile_share.sh "$WORK" help ${{ matrix.share }}
+      - name: Pack
+        run: tar -cf "$WORK/share-${{ matrix.share }}.tar" -C "$WORK" ccache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: share-${{ matrix.share }}
+          path: ${{ env.WORK }}/share-${{ matrix.share }}.tar
+          compression-level: 0
+          retention-days: 1
+
+  finish:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: .github/trial.sh zero "$CODE"
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: out-zero
+          path: ${{ env.WORK }}
+          run-id: ${{ env.BEFORE }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: share-*
+          merge-multiple: true
+          path: ${{ env.WORK }}/shares
+      - name: Unpack
+        run: |
+          scripts/out_folder.sh unpack "$WORK" "$WORK/out.tar.zst"
+          rm "$WORK/out.tar.zst"
+          for share in "$WORK"/shares/*.tar; do
+            tar -xf "$share" -C "$WORK"
+            rm "$share"
+          done
+      - name: Build
+        run: scripts/finish.sh "$WORK"
+      - name: Checksums
+        run: cd "$WORK/src/out/release" && sha256sum libchrome.so apks/ChromePublic.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-version
+          path: ${{ env.WORK }}/src/out/release/apks/ChromePublic.apk
+          compression-level: 0
+          retention-days: 2
