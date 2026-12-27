@@ -1,0 +1,16 @@
+Open our own help page
+
+"Help" in the menu opened the support pages of Google Chrome, which describe functions that
+Drystone does not have. docs/help.md describes ours.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java
+index 82443f1..b3fc25c 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/feedback/HelpAndFeedbackLauncherImpl.java
+@@ -40,5 +40,5 @@ import java.util.Map;
+ public class HelpAndFeedbackLauncherImpl implements HelpAndFeedbackLauncher {
+     protected static final String FALLBACK_SUPPORT_URL =
+-            "https://support.google.com/chrome/topic/6069782";
++            "https://github.com/rdrC1/drystone-browser/blob/main/docs/help.md";
+ 
+     private static @Nullable ProfileKeyedMap<HelpAndFeedbackLauncher> sProfileToLauncherMap;
