@@ -84,6 +84,13 @@ Wi-Fi and installs it while nobody uses the phone. On Android 12 and newer this 
 permission, once; on older versions Android asks each time. Android refuses every update that is
 not signed with the same key or is older than the installed version. The code is in `updater/`.
 
+Two switches in Settings > About Drystone > Updates are off at first:
+
+- **Update when I close Drystone** installs a downloaded update as soon as the app is swiped away.
+  Android 12 and newer.
+- **Reopen after an update** opens the app again after "Update now". Android 10 to 16 only allow
+  that with the permission "Display over other apps". Android 17 does it without.
+
 A workflow looks for new stable Chromium versions every four hours, then builds, signs, tests and
 publishes them. It is not switched on yet. [docs/releasing.md](docs/releasing.md) has the details.
 

@@ -523,8 +523,8 @@ def looks_like_the_browser():
         adb("pull", "/sdcard/page.raw", str(Apps.folder / "page.raw"))
         raw = (Apps.folder / "page.raw").read_bytes()
         width, height = struct.unpack("<II", raw[:8])
-        # One pixel of the empty part at the bottom.
-        start = len(raw) - 4 * width * height + 4 * (width * (height * 3 // 4) + width // 2)
+        # One pixel at the edge, beside the cards.
+        start = len(raw) - 4 * width * height + 4 * (width * (height * 3 // 4) + 5)
         brightness = sum(raw[start:start + 3]) / 3
         assert darkest <= brightness <= brightest, (name, brightness)
     print("ok: the page is as light or dark as the browser", flush=True)
@@ -664,8 +664,8 @@ def on_close():
 
     launch()
     press("Not now")
-    press("Status .*")
-    press("Update when I close Drystone")
+    press("Status [^\"]*")
+    press("Update when I close Drystone[^\"]*")
     time.sleep(2)
     shell("input keyevent BACK")
     time.sleep(20)
@@ -677,6 +677,12 @@ def on_close():
     shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
           f" -f 0x10200000 -n {APP}/{APP}.BrowserActivity")
     time.sleep(3)
+    swipe_away()
+    shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+          f" -n {APP}/{APP}.BrowserActivity")
+    time.sleep(15)
+    assert installed() == 1 and "BrowserActivity" in in_front(), "closes the app that is in use"
+    print("ok: gives up if the app is opened again at once", flush=True)
     swipe_away()
     start = time.time()
     wait("update after closing", lambda: installed() == 2)
@@ -693,7 +699,7 @@ def on_close_later():
     fresh(Apps.old())
     offer(Apps.new(), 2)
     shell(f"am start -W -n {PAGE}")
-    press("Update when I close Drystone")
+    press("Update when I close Drystone[^\"]*")
     shell("input keyevent BACK")
     shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
     find_and_download()
@@ -722,13 +728,13 @@ def reopens():
     if sdk < 31:
         assert "when I close" not in screen()
     find_and_download(lambda: downloads() and not job(DOWNLOAD, run=False))
-    press("Reopen after an update")
+    press("Reopen after an update[^\"]*")
     wait("Android's page for the permission", lambda: APP not in in_front())
     shell("input keyevent BACK")
     wait("page", lambda: "Reopen" in screen())
     assert not re.search(r'text="Reopen[^>]*checked="true"', screen()), "on without permission"
     shell(f"appops set {APP} SYSTEM_ALERT_WINDOW allow")
-    press("Reopen after an update")
+    press("Reopen after an update[^\"]*")
     wait("switch", lambda: re.search(r'text="Reopen[^>]*checked="true"', screen()))
     shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
     launch()
@@ -762,8 +768,8 @@ def question_waits():
 SILENT = [question_waits, on_close, on_close_later, silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
           interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
-          bad_descriptions, asks, offered,
-          reopens]
+          bad_descriptions, asks, reopens,
+          offered]
 
 
 def main():
