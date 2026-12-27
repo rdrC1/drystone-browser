@@ -4,6 +4,7 @@
 import datetime
 import json
 import pathlib
+import re
 import tempfile
 import unittest
 import unittest.mock
@@ -83,6 +84,14 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(allowed(30, 26, 2))
         self.assertTrue(allowed(5, 1, commit="def"))
         self.assertTrue(allowed(5, 1, author="stranger"))
+
+    def test_every_part_of_the_app_starts_a_release(self):
+        script = (release.REPO / "scripts/prepare.sh").read_text()
+        copied = re.findall(r'"\$repo"/(\w+)/\{([^}]+)\}', script)
+        self.assertGreaterEqual(len(copied), 3)
+        for folder, names in copied:
+            for name in names.split(","):
+                self.assertIn(f"{folder}/{name}", release.SOURCES)
 
     def test_deleted_releases_stay_used(self):
         with tempfile.NamedTemporaryFile("w") as history:
