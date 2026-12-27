@@ -77,7 +77,7 @@ index 9dd2e84..a75e9fc 100644
    gradient->AddColorStops(desc.stops);
  
 diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-index 9861722..228b0a1 100644
+index 9861722..0870cbb 100644
 --- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 @@ -103,4 +103,5 @@
@@ -86,7 +86,7 @@ index 9861722..228b0a1 100644
 +#include "third_party/blink/renderer/platform/graphics/dark_mode_filter.h"
  #include "third_party/blink/renderer/platform/geometry/length.h"
  #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
-@@ -1328,4 +1329,18 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
+@@ -1328,4 +1329,25 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
    AdjustForForcedColorsMode(builder, state.GetDocument());
  
 +  // Drystone: with darkened websites, a bright and strongly coloured box (a
@@ -99,7 +99,14 @@ index 9861722..228b0a1 100644
 +        builder.GetCurrentColor(), mojom::blink::ColorScheme::kDark);
 +    const SkColor color = background.toSkColor4f().toSkColor();
 +    if (SkColorGetA(color) > 127) {
-+      builder.SetDrystoneKeepColors(DarkModeFilter::DrystoneIsAccent(color));
++      // Only with dark text: light text on such a box reads better when the
++      // box is darkened.
++      const Color text = builder.GetCurrentColor();
++      const bool dark_text = text.Red() * 299 + text.Green() * 587 +
++                                 text.Blue() * 114 <
++                             150000;
++      builder.SetDrystoneKeepColors(
++          dark_text && DarkModeFilter::DrystoneIsAccent(color));
 +    }
 +  }
 +
@@ -233,7 +240,7 @@ index 8660314..bc04a12 100644
      {
        name: "InForcedColorsMode",
 diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
-index 8e2e8e9..d0d30a3 100644
+index 8e2e8e9..3debbd0 100644
 --- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 +++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 @@ -13,4 +13,5 @@
@@ -242,7 +249,7 @@ index 8e2e8e9..d0d30a3 100644
 +#include "cc/paint/color_filter.h"
  #include "third_party/blink/public/common/switches.h"
  #include "third_party/blink/renderer/platform/graphics/color.h"
-@@ -38,4 +39,98 @@ const size_t kMaxCacheSize = 1024u;
+@@ -38,4 +39,123 @@ const size_t kMaxCacheSize = 1024u;
  constexpr SkColor SK_ColorDark = SkColorSetARGB(0xFF, 0x12, 0x12, 0x12);
  
 +// Drystone: the darkening rules work in OKLab, where L is the lightness that
@@ -295,6 +302,9 @@ index 8e2e8e9..d0d30a3 100644
 +bool IsDarkDrawing(const SkPixmap& pixmap, const SkIRect& src) {
 +  if (!pixmap.addr() || src.isEmpty() || !pixmap.bounds().contains(src))
 +    return false;
++  // A few pixels repeated are a pattern behind something, not a drawing.
++  if (src.width() <= 8 || src.height() <= 8)
++    return false;
 +  constexpr int kSteps = 64;
 +  int samples = 0, opaque = 0, dark = 0, light = 0, colors = 0;
 +  uint64_t seen = 0;
@@ -327,6 +337,28 @@ index 8e2e8e9..d0d30a3 100644
 +         colors <= 12;
 +}
 +
++// Drystone: true when the visible pixels of a picture are light on the whole.
++// A thin strip or a pattern that is dark already must stay as it is: inverting
++// it would leave the light text on it unreadable.
++bool IsMostlyLight(const SkPixmap& pixmap, const SkIRect& src) {
++  if (!pixmap.addr() || src.isEmpty() || !pixmap.bounds().contains(src))
++    return false;
++  constexpr int kSteps = 16;
++  int opaque = 0;
++  float lightness = 0;
++  for (int i = 0; i < kSteps; ++i) {
++    for (int j = 0; j < kSteps; ++j) {
++      SkColor c = pixmap.getColor(src.x() + i * src.width() / kSteps,
++                                  src.y() + j * src.height() / kSteps);
++      if (SkColorGetA(c) < 64)
++        continue;
++      ++opaque;
++      lightness += ToDrystoneLab(SkColor4f::FromColor(c)).L;
++    }
++  }
++  return opaque > 0 && lightness > 0.7f * opaque;
++}
++
 +// Drystone: lifts the dark parts of such a drawing and leaves its hues.
 +sk_sp<cc::ColorFilter> DrawingFilter() {
 +  constexpr float kR = -1.5f * 0.2126f;
@@ -341,7 +373,7 @@ index 8e2e8e9..d0d30a3 100644
 +
  bool IsRasterSideDarkModeForImagesEnabled() {
    static bool enabled = base::CommandLine::ForCurrentProcess()->HasSwitch(
-@@ -87,29 +182,4 @@ sk_sp<cc::ColorFilter> GetDarkModeFilterForImageOnMainThread(
+@@ -87,29 +207,4 @@ sk_sp<cc::ColorFilter> GetDarkModeFilterForImageOnMainThread(
  }
  
 -// Drystone: true for logos and line drawings that are almost all dark grey or
@@ -371,7 +403,7 @@ index 8e2e8e9..d0d30a3 100644
 -
  }  // namespace
  
-@@ -120,11 +190,13 @@ class DarkModeInvertedColorCache {
+@@ -120,11 +215,13 @@ class DarkModeInvertedColorCache {
    ~DarkModeInvertedColorCache() = default;
  
 -  SkColor4f GetInvertedColor(DarkModeColorFilter* filter, SkColor4f color) {
@@ -388,14 +420,14 @@ index 8e2e8e9..d0d30a3 100644
 +    SkColor4f inverted_color = DarkModeFilter::DrystoneColor(color, role);
      cache_.Put(key, inverted_color);
      return inverted_color;
-@@ -136,5 +208,5 @@ class DarkModeInvertedColorCache {
+@@ -136,5 +233,5 @@ class DarkModeInvertedColorCache {
  
   private:
 -  base::HashingLRUCache<SkColor, SkColor4f> cache_;
 +  base::HashingLRUCache<uint64_t, SkColor4f> cache_;
  };
  
-@@ -176,15 +248,4 @@ SkColor4f DarkModeFilter::AdjustDarkenColor(
+@@ -176,15 +273,4 @@ SkColor4f DarkModeFilter::AdjustDarkenColor(
  
    switch (role) {
 -    case ElementRole::kBorder: {
@@ -411,7 +443,7 @@ index 8e2e8e9..d0d30a3 100644
 -    }
      case ElementRole::kSelection: {
        if (!immutable_.color_filter)
-@@ -213,7 +274,10 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
+@@ -213,7 +299,10 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
      return color;
  
 +  if (role != ElementRole::kSelection) {
@@ -424,7 +456,7 @@ index 8e2e8e9..d0d30a3 100644
 +    return immutable_.color_filter->InvertColor(color);
    }
  
-@@ -221,4 +285,100 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
+@@ -221,4 +310,100 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
  }
  
 +// static
@@ -525,14 +557,18 @@ index 8e2e8e9..d0d30a3 100644
 +
  void DarkModeFilter::ApplyFilterToImage(Image* image,
                                          cc::PaintFlags* flags,
-@@ -274,5 +434,5 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
+@@ -274,5 +459,9 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
  
    if (only_dark_on_transparent_) {
 -    return IsDarkOnTransparent(pixmap, src) ? immutable_.image_filter : nullptr;
 +    return IsDarkDrawing(pixmap, src) ? DrawingFilter() : nullptr;
++  }
++
++  if (!IsMostlyLight(pixmap, src)) {
++    return nullptr;
    }
  
-@@ -297,8 +457,5 @@ std::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
+@@ -297,8 +486,5 @@ std::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
    cc::PaintFlags dark_mode_flags = flags;
    SkColor4f flags_color = flags.getColor4f();
 -  if (ShouldApplyToColor(flags_color, role)) {
