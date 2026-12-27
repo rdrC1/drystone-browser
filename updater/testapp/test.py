@@ -540,6 +540,7 @@ def asks():
     assert not job(INSTALL) and installed() == 1
     shell(f"am start -W -n {PAGE}")
     wait("page", lambda: "1.0.0.2" in screen())
+    assert "when I close" not in screen(), "offers what Android would not do alone"
     # The emulator's graphics driver for Android 17 cannot take pictures.
     if sdk < 37:
         looks_like_the_browser()
@@ -717,43 +718,6 @@ def on_close_later():
     print("ok: also installs if the app was left long ago", flush=True)
 
 
-def reopens():
-    """Opens the app again after the update, if the user allows that."""
-    fresh(Apps.old(), allowed=True)
-    offer(Apps.new(), 2)
-    shell(f"am start -W -n {PAGE}")
-    if sdk >= 37:
-        assert "Reopen" not in screen()
-        return
-    if sdk < 31:
-        assert "when I close" not in screen()
-    find_and_download(lambda: downloads() and not job(DOWNLOAD, run=False))
-    press("Reopen after an update[^\"]*")
-    wait("Android's page for the permission", lambda: APP not in in_front())
-    shell("input keyevent BACK")
-    wait("page", lambda: "Reopen" in screen())
-    assert not re.search(r'text="Reopen[^>]*checked="true"', screen()), "on without permission"
-    shell(f"appops set {APP} SYSTEM_ALERT_WINDOW allow")
-    press("Reopen after an update[^\"]*")
-    wait("switch", lambda: re.search(r'text="Reopen[^>]*checked="true"', screen()))
-    shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
-    launch()
-    press("Update now")
-    if sdk < 31:
-        press("Install|Update")
-    wait("update", lambda: installed() == 2)
-    wait("browser", lambda: "BrowserActivity" in in_front(), seconds=30)
-    time.sleep(8)
-    assert "BrowserActivity" in in_front() and not told()
-    print("ok: opens again by itself with the permission", flush=True)
-    shell(f"am start -W -n {PAGE}")
-    press("Reopen after an update[^\"]*")
-    wait("Android's page to take it back", lambda: APP not in in_front())
-    shell("input keyevent BACK")
-    wait("hint", lambda: "still allows" in screen())
-    print("ok: leads to Android's page when switched off", flush=True)
-
-
 def question_waits():
     """The question for the permission does not cover another question at the first start."""
     fresh(Apps.old())
@@ -774,8 +738,7 @@ def question_waits():
 SILENT = [question_waits, on_close, on_close_later, silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
           interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
-          bad_descriptions, asks, reopens,
-          offered]
+          bad_descriptions, asks, offered]
 
 
 def main():

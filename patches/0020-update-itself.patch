@@ -45,17 +45,15 @@ diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/Andro
 index d168258..2e5d1b8 100644
 --- a/chrome/android/java/AndroidManifest.xml
 +++ b/chrome/android/java/AndroidManifest.xml
-@@ -67,6 +67,9 @@ by a child template that "extends" this file.
+@@ -67,6 +67,7 @@ by a child template that "extends" this file.
  
      <!--  Needed for allowing downloaded APKs to be installed. -->
      <uses-permission-sdk-23 android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 +    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
-+    <!-- Only to open again after an update, and only if the user wants that. -->
-+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
  
      <uses-permission android:name="android.permission.CAMERA" />
      <uses-permission android:name="android.permission.CAPTURE_KEYBOARD" />
-@@ -580,6 +583,33 @@ by a child template that "extends" this file.
+@@ -580,6 +581,33 @@ by a child template that "extends" this file.
              </intent-filter>
          </receiver>
  

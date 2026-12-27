@@ -40,9 +40,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                                 Boolean visible = wasVisible(context, updated.takeHandedOver());
                                 if (visible == null) visible = byHand;
                                 // Someone may have opened the browser in the last moment.
-                                if (byHand || visible) {
-                                    goBack(context, visible && updated.reopens());
-                                }
+                                if (byHand || visible) goBack(context);
                                 result.finish();
                             },
                             "DrystoneUpdater")
@@ -120,19 +118,17 @@ public final class InstallResultReceiver extends BroadcastReceiver {
 
     /**
      * Leads back to the browser, which Android ended for the update. Android 17 opens it again by
-     * itself. Older versions only let an app do that which may display over other apps. Otherwise a
-     * notification shows the way, which the browser removes again.
+     * itself. Older versions don't let an app do that, so a notification shows the way, which the
+     * browser removes again.
      *
      * <p>Android removes the notifications of an app that it replaces, and sometimes gets to that
      * only after this one is there. So this looks again a moment later.
      */
-    private static void goBack(Context context, boolean reopen) {
+    private static void goBack(Context context) {
         Intent browser =
                 context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (browser == null) return;
-        boolean androidReopens = Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA;
-        if (reopen && !androidReopens) context.startActivity(browser);
-        if (reopen || androidReopens) {
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA) {
             SystemClock.sleep(LOOK_AGAIN_MS);
             if (UpdateJob.isInUse(context)) return;
         }

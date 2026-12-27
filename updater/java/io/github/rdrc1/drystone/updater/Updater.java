@@ -13,7 +13,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.provider.Settings;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -71,7 +70,6 @@ final class Updater {
     private static final String PREF_STOPPED_AT = "stopped_at";
     private static final String PREF_BY_HAND = "by_hand";
     private static final String PREF_ON_CLOSE = "on_close";
-    private static final String PREF_REOPEN = "reopen";
     private static final String PREF_HANDED_OVER = "handed_over";
     private static final String PREF_USER_VERSION = "user_version";
     private static final String PREF_USER_AT = "user_at";
@@ -148,15 +146,6 @@ final class Updater {
     void chooseOnClose(boolean chosen) {
         mPrefs.edit().putBoolean(PREF_ON_CLOSE, chosen).commit();
         tellBrowser();
-    }
-
-    /** Whether the user wants the browser to open again after an update, and Android lets it. */
-    boolean reopens() {
-        return mPrefs.getBoolean(PREF_REOPEN, false) && Settings.canDrawOverlays(mContext);
-    }
-
-    void chooseReopen(boolean chosen) {
-        mPrefs.edit().putBoolean(PREF_REOPEN, chosen).commit();
     }
 
     /** When Android got the update that was just installed, or 0 if it is not ours. Only once. */

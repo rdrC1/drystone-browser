@@ -77,8 +77,6 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    through Google's servers.
 12. **Update itself.** Connects `updater/` to the browser (patch 0020).
 13. **Warn about dangerous sites** from a public list, on the phone (patch 0022).
-14. **Come to the front only for the user**, also with the permission that "Reopen after an update"
-   needs (patch 0023).
 
 ## Updates
 
@@ -87,12 +85,11 @@ Wi-Fi and installs it while nobody uses the phone. On Android 12 and newer this 
 permission, once; on older versions Android asks each time. Android refuses every update that is
 not signed with the same key or is older than the installed version. The code is in `updater/`.
 
-Two switches in Settings > About Drystone > Updates are off at first:
+**Update when I close Drystone** in Settings > About Drystone > Updates installs a downloaded update
+as soon as the app is swiped away. It is off at first and needs Android 12 or newer.
 
-- **Update when I close Drystone** installs a downloaded update as soon as the app is swiped away.
-  Android 12 and newer.
-- **Reopen after an update** opens the app again after "Update now". Android 10 to 16 only allow
-  that with the permission "Display over other apps". Android 17 does it without.
+After "Update now", Android 17 opens the app again. Older versions don't, so a notification leads
+back to the open tabs.
 
 A workflow looks for new stable Chromium versions every four hours, then builds, signs, tests and
 publishes them. It is not switched on yet. [docs/releasing.md](docs/releasing.md) has the details.

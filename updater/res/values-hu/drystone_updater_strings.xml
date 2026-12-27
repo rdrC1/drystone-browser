@@ -27,10 +27,6 @@ found in the LICENSE file.
     <string name="drystone_update_not_now">Most nem</string>
     <string name="drystone_update_on_close">Frissítés a Drystone bezárásakor</string>
     <string name="drystone_update_on_close_text">Amikor elhúzza a Drystone-t a legutóbbi alkalmazások közül, kérdés nélkül telepíti a már letöltött frissítést. Ez néhány másodpercig tart. Ha közben megnyitja a Drystone-t, még egyszer bezárulhat. A lapjai visszajönnek.</string>
-    <string name="drystone_update_reopen">Újranyitás frissítés után</string>
-    <string name="drystone_update_reopen_text">A „Frissítés most” után az Android nem engedi, hogy a Drystone magától újra megnyíljon, ezért egy értesítés vezet vissza. A „Megjelenítés más alkalmazások felett” engedéllyel megnyílhat. A Drystone másra nem használja ezt az engedélyt.</string>
-    <string name="drystone_update_reopen_restricted">Ha az Android szerint ez korlátozott beállítás: tartsa ujját a Drystone ikonján, nyissa meg az „Alkalmazásinfó” oldalt, koppintson a ⋮ jelre, majd a korlátozott beállítások engedélyezésére.</string>
-    <string name="drystone_update_reopen_allowed">Az Android továbbra is engedi, hogy a Drystone más alkalmazások felett jelenjen meg. Ezt az „Alkalmazásinfó” oldalon vonhatja vissza.</string>
     <string name="drystone_update_back">Visszatérés frissítés után</string>
     <string name="drystone_update_ready_title">Frissítés telepíthető</string>
     <string name="drystone_update_ready_text">Koppintson a(z) %1$s verzió telepítéséhez.</string>

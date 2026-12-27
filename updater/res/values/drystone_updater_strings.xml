@@ -27,10 +27,6 @@ found in the LICENSE file.
     <string name="drystone_update_not_now">Not now</string>
     <string name="drystone_update_on_close">Update when I close Drystone</string>
     <string name="drystone_update_on_close_text">When you swipe Drystone away, it installs an update that is already downloaded, without asking. That takes a few seconds. If you open Drystone during that time, it may close once more. Your tabs come back.</string>
-    <string name="drystone_update_reopen">Reopen after an update</string>
-    <string name="drystone_update_reopen_text">After \"Update now\", Android does not let Drystone open again by itself, and a notification leads back. With the permission \"Display over other apps\", it can. Drystone uses this permission for nothing else.</string>
-    <string name="drystone_update_reopen_restricted">If Android calls it a restricted setting: long-press Drystone\'s icon, open \"App info\", tap ⋮ and then \"Allow restricted settings\".</string>
-    <string name="drystone_update_reopen_allowed">Android still allows Drystone to display over other apps. You can take that back in App info.</string>
     <string name="drystone_update_back">Way back after an update</string>
     <string name="drystone_update_ready_title">Update ready</string>
     <string name="drystone_update_ready_text">Tap to install version %1$s.</string>
