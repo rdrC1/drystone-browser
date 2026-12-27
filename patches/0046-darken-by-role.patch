@@ -77,7 +77,7 @@ index 9dd2e84..a75e9fc 100644
    gradient->AddColorStops(desc.stops);
  
 diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-index 9861722..d6aa759 100644
+index 9861722..a2edfb1 100644
 --- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 @@ -31,4 +31,6 @@
@@ -175,7 +175,7 @@ index 9861722..d6aa759 100644
 +    }
 +    // A large picture as the background of a box with dark text: the text is
 +    // meant for the picture, so the box keeps the site's colours.
-+    const FillLayer& layer = builder.BackgroundLayers();
++    const FillLayer& layer = builder.BackgroundInternal();
 +    if (dark_text && layer.GetImage() && !layer.GetImage()->IsGeneratedImage() &&
 +        (layer.SizeType() == EFillSizeType::kContain ||
 +         layer.SizeType() == EFillSizeType::kCover) &&
