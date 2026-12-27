@@ -146,6 +146,8 @@ final class DangerListStore {
                 list.verify();
                 checkTime(list, old);
             } catch (IOException e) {
+                // The file may be good, but there was no room to unpack it.
+                if (folder.getUsableSpace() < DangerList.MAX_BYTES) throw e;
                 // It would be the same file the next time.
                 mPrefs.edit()
                         .putString(PREF_REFUSED + name, etag)
