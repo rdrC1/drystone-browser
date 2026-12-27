@@ -26,6 +26,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ADB = os.path.join(os.environ["ANDROID_HOME"], "platform-tools", "adb")
 APP = "io.github.rdrc1.drystone.updatertest"
 CHECK, DOWNLOAD, INSTALL = 1_900_000_001, 1_900_000_002, 1_900_000_003
+INSTALL_ONCE_CLOSED = 1_900_000_005
 PAGE = f"{APP}/io.github.rdrc1.drystone.updater.UpdateActivity"
 
 
@@ -522,8 +523,8 @@ def looks_like_the_browser():
         adb("pull", "/sdcard/page.raw", str(Apps.folder / "page.raw"))
         raw = (Apps.folder / "page.raw").read_bytes()
         width, height = struct.unpack("<II", raw[:8])
-        # One pixel of the empty part at the bottom.
-        start = len(raw) - 4 * width * height + 4 * (width * (height * 3 // 4) + width // 2)
+        # One pixel at the edge, beside the cards.
+        start = len(raw) - 4 * width * height + 4 * (width * (height * 3 // 4) + 5)
         brightness = sum(raw[start:start + 3]) / 3
         assert darkest <= brightness <= brightest, (name, brightness)
     print("ok: the page is as light or dark as the browser", flush=True)
@@ -539,6 +540,7 @@ def asks():
     assert not job(INSTALL) and installed() == 1
     shell(f"am start -W -n {PAGE}")
     wait("page", lambda: "1.0.0.2" in screen())
+    assert "when I close" not in screen(), "offers what Android would not do alone"
     # The emulator's graphics driver for Android 17 cannot take pictures.
     if sdk < 37:
         looks_like_the_browser()
@@ -636,7 +638,105 @@ def offered():
     print("ok: goes on with the browser after the update", flush=True)
 
 
-SILENT = [silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
+def swipe_away():
+    """Removes the app from the recent apps, as the user does. Android then ends it."""
+    task = re.search(rf"\* Recent #\d+: Task\{{\S+ #(\d+) [^\n]*{re.escape(APP)}",
+                     shell("dumpsys activity recents"))
+    shell(f"am stack remove {task[1]}")
+
+
+def told():
+    """The updater's notification, if there is one now."""
+    text = shell("dumpsys notification --noredact").split("Notification List:")[1]
+    return re.search(rf"NotificationRecord\([^\n]*pkg={re.escape(APP)} ",
+                     text.split("\n  \n")[0])
+
+
+def on_close():
+    """If the user wants it, a waiting update is installed as soon as the app is swiped away."""
+    fresh(Apps.old())
+    offer(Apps.new(), 2)
+    shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
+    find_and_download()
+    swipe_away()
+    time.sleep(15)
+    assert installed() == 1, "installs without being asked to"
+    print("ok: off at first", flush=True)
+
+    launch()
+    press("Not now")
+    press("Status [^\"]*")
+    press("Update when I close Drystone[^\"]*")
+    time.sleep(2)
+    shell("input keyevent BACK")
+    time.sleep(20)
+    assert installed() == 1, "installed while the app was open"
+    shell("input keyevent HOME")
+    time.sleep(20)
+    assert installed() == 1, "installed although the app was only left"
+    print("ok: waits until the app is closed", flush=True)
+    shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+          f" -f 0x10200000 -n {APP}/{APP}.BrowserActivity")
+    time.sleep(3)
+    swipe_away()
+    shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+          f" -n {APP}/{APP}.BrowserActivity")
+    time.sleep(15)
+    assert installed() == 1 and "BrowserActivity" in in_front(), "closes the app that is in use"
+    print("ok: gives up if the app is opened again at once", flush=True)
+    swipe_away()
+    start = time.time()
+    # Android looks for delayed jobs at most every 30 seconds.
+    wait("update after closing", lambda: installed() == 2, seconds=50)
+    print(f"ok: installed {time.time() - start:.0f} seconds after closing", flush=True)
+    time.sleep(10)
+    assert not told() and APP not in in_front()
+    print("ok: says nothing", flush=True)
+    launch()
+    assert "is downloaded" not in screen() and "CURRENT" in screen(), words(screen())
+
+
+def on_close_later():
+    """Android ends the service soon after the app was left. Then a job has to notice."""
+    fresh(Apps.old())
+    offer(Apps.new(), 2)
+    shell(f"am start -W -n {PAGE}")
+    press("Update when I close Drystone[^\"]*")
+    shell("input keyevent BACK")
+    shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
+    find_and_download()
+    launch()
+    assert "is downloaded" not in screen(), "asks although it should not"
+    shell("input keyevent HOME")
+    shell(f"am make-uid-idle {APP}")
+    wait("end of the service", lambda: "CloseService" not in shell(
+        f"dumpsys activity services {APP}"))
+    swipe_away()
+    time.sleep(5)
+    assert installed() == 1
+    wait("job", lambda: job(INSTALL_ONCE_CLOSED) or installed() == 2)
+    wait("update found by the job", lambda: installed() == 2)
+    print("ok: also installs if the app was left long ago", flush=True)
+
+
+def question_waits():
+    """The question for the permission does not cover another question at the first start."""
+    fresh(Apps.old())
+    shell(f"pm clear {APP}")
+    shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES deny")
+    shell(f"am start -W --ez question true -n {APP}/{APP}.BrowserActivity")
+    time.sleep(8)
+    assert "A question of the browser" in screen(), words(screen())
+    press("Answer")
+    wait("question", lambda: "Install updates automatically?" in screen(), seconds=30)
+    press("Not now")
+    launch()
+    time.sleep(6)
+    assert "Install updates automatically?" not in screen(), "asks again"
+    print("ok: waits for other questions", flush=True)
+
+
+SILENT = [question_waits, on_close, on_close_later, silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
           interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
           bad_descriptions, asks, offered]

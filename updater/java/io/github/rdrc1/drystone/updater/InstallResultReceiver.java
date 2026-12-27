@@ -4,10 +4,13 @@
 
 package io.github.rdrc1.drystone.updater;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.os.Build;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -33,7 +36,11 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                             () -> {
                                 Updater updated = new Updater(context);
                                 updated.cleanUp();
-                                if (updated.wasByHand()) showWayBack(context);
+                                boolean byHand = updated.wasByHand();
+                                Boolean visible = wasVisible(context, updated.takeHandedOver());
+                                if (visible == null) visible = byHand;
+                                // Someone may have opened the browser in the last moment.
+                                if (byHand || visible) goBack(context);
                                 result.finish();
                             },
                             "DrystoneUpdater")
@@ -53,6 +60,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                 Intent question = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (!UpdateActivity.ask(question)) {
                     // In the background Android would not let us show the question.
+                    updater.needsUser(intent.getLongExtra(EXTRA_VERSION, 0));
                     Release release = updater.pending();
                     if (release != null) UpdateNotification.showReady(context, release);
                 }
@@ -89,16 +97,41 @@ public final class InstallResultReceiver extends BroadcastReceiver {
     }
 
     /**
-     * Shows the way back to the browser, which Android ended for the update. Android 17 opens it
-     * again by itself, older versions do not let an app do that. The browser removes this again.
+     * Whether the user was looking at this app when Android ended it for the update. Null if that
+     * is unknown.
+     */
+    private static Boolean wasVisible(Context context, long handedOver) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
+        for (ApplicationExitInfo ended :
+                manager.getHistoricalProcessExitReasons(context.getPackageName(), 0, 0)) {
+            // Before that, the user may have swiped it away.
+            if (handedOver != 0
+                    && ended.getTimestamp() >= handedOver
+                    && ended.getImportance()
+                            <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Leads back to the browser, which Android ended for the update. Android 17 opens it again by
+     * itself. Older versions don't let an app do that, so a notification shows the way, which the
+     * browser removes again.
      *
      * <p>Android removes the notifications of an app that it replaces, and sometimes gets to that
      * only after this one is there. So this looks again a moment later.
      */
-    private static void showWayBack(Context context) {
+    private static void goBack(Context context) {
         Intent browser =
                 context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (browser == null) return;
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA) {
+            SystemClock.sleep(LOOK_AGAIN_MS);
+            if (UpdateJob.isInUse(context)) return;
+        }
         UpdateNotification.showDone(context, browser);
         SystemClock.sleep(LOOK_AGAIN_MS);
         if (!UpdateNotification.isShown(context) && !UpdateJob.isInUse(context)) {

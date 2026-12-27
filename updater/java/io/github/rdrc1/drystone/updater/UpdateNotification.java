@@ -15,6 +15,8 @@ import android.service.notification.StatusBarNotification;
 /** The one notification of the updater, for when it cannot go on without the user. */
 final class UpdateNotification {
     private static final String CHANNEL = "drystone_updates";
+    /** Pops up on the screen, because someone is waiting for the browser to come back. */
+    private static final String CHANNEL_BACK = "drystone_updates_back";
     private static final String TAG = "drystone_updater";
 
     private UpdateNotification() {}
@@ -38,7 +40,8 @@ final class UpdateNotification {
                 context,
                 context.getString(R.string.drystone_update_newest),
                 context.getString(R.string.drystone_update_done_text),
-                browser);
+                browser,
+                backChannel(context));
     }
 
     static void showOutdated(Context context) {
@@ -61,18 +64,30 @@ final class UpdateNotification {
     }
 
     private static void show(Context context, String title, String text) {
-        show(context, title, text, new Intent(context, UpdateActivity.class));
-    }
-
-    private static void show(Context context, String title, String text, Intent page) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(
+        NotificationChannel channel =
                 new NotificationChannel(
                         CHANNEL,
                         context.getString(R.string.drystone_updates),
-                        NotificationManager.IMPORTANCE_LOW));
+                        NotificationManager.IMPORTANCE_LOW);
+        show(context, title, text, new Intent(context, UpdateActivity.class), channel);
+    }
+
+    private static NotificationChannel backChannel(Context context) {
+        NotificationChannel channel =
+                new NotificationChannel(
+                        CHANNEL_BACK,
+                        context.getString(R.string.drystone_update_back),
+                        NotificationManager.IMPORTANCE_HIGH);
+        channel.setSound(null, null);
+        return channel;
+    }
+
+    private static void show(
+            Context context, String title, String text, Intent page, NotificationChannel channel) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(channel);
         Notification notification =
-                new Notification.Builder(context, CHANNEL)
+                new Notification.Builder(context, channel.getId())
                         .setSmallIcon(R.drawable.drystone_update)
                         .setContentTitle(title)
                         .setContentText(text)
