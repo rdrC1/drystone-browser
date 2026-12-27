@@ -33,9 +33,10 @@ public final class CloseService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null) return START_STICKY;
-        // Android ended this process and starts the service again. That also happens when the app
-        // is swiped away, sometimes before onTaskRemoved was called.
+        // Without an intent, Android ended this process and starts the service again. That also
+        // happens when the app is swiped away, sometimes before onTaskRemoved was called. If nothing
+        // is open, the app was swiped away before this service had started.
+        if (intent != null && UpdateJob.hasTask(this)) return START_STICKY;
         UpdateJob.installOnceClosed(this, 0);
         stopSelf();
         return START_NOT_STICKY;

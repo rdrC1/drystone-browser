@@ -191,7 +191,7 @@ public final class UpdateJob extends JobService {
     }
 
     /** Whether the browser is in the list of recent apps, visible or not. */
-    private static boolean hasTask(Context context) {
+    static boolean hasTask(Context context) {
         return !context.getSystemService(ActivityManager.class).getAppTasks().isEmpty();
     }
 

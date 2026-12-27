@@ -178,12 +178,18 @@ public final class DrystoneUpdater {
         return true;
     }
 
-    /** Gets ready for the end of the browser each time that the user may be about to leave it. */
+    /** Gets ready for the end of the browser. */
     private static void listen(Application application) {
         if (sListening) return;
         sListening = true;
         application.registerActivityLifecycleCallbacks(
                 new Application.ActivityLifecycleCallbacks() {
+                    @Override
+                    public void onActivityResumed(Activity activity) {
+                        CloseService.startIfNeeded(activity);
+                    }
+
+                    // Again, because an update may have been downloaded in the meantime.
                     @Override
                     public void onActivityPaused(Activity activity) {
                         CloseService.startIfNeeded(activity);
@@ -194,9 +200,6 @@ public final class DrystoneUpdater {
 
                     @Override
                     public void onActivityStarted(Activity activity) {}
-
-                    @Override
-                    public void onActivityResumed(Activity activity) {}
 
                     @Override
                     public void onActivityStopped(Activity activity) {}
