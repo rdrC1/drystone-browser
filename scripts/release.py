@@ -27,9 +27,9 @@ FINAL_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone"'
 # Every release there ever was, also deleted ones: their version codes are used up.
 HISTORY = REPO / "releases.txt"
 # A change in one of these changes the app.
-SOURCES = ["args.gn", "icons/overlay", "patches", "safe_browsing/BUILD.gn", "safe_browsing/java",
-           "safe_browsing/res", "scripts/prepare.sh", "updater/BUILD.gn", "updater/java",
-           "updater/res"]
+SOURCES = ["args.gn", "dark/BUILD.gn", "dark/edge", "dark/java", "dark/res", "icons/overlay",
+           "patches", "safe_browsing/BUILD.gn", "safe_browsing/java", "safe_browsing/res",
+           "scripts/prepare.sh", "updater/BUILD.gn", "updater/java", "updater/res"]
 
 
 def version_code(version, revision):
@@ -134,7 +134,9 @@ def apply(version, code):
     if text.count(TEST_ID) != 1:
         raise ValueError("args.gn does not have the test id exactly once")
     path.write_text(text.replace(TEST_ID, FINAL_ID)
-                    + f'\n# Version of this release.\ndrystone_version_code = "{code}"\n')
+                    + f'\n# Version of this release.\ndrystone_version_code = "{code}"\n'
+                    + "\n# 22 MB of tables that only make crash reports readable. There are none.\n"
+                    + "exclude_unwind_tables = true\n")
 
 
 def describe(tag, code, folder):
