@@ -88,11 +88,12 @@ public final class UpdateJob extends JobService {
 
     /** Installs a waiting update as soon as nothing of the browser is open, if that is chosen. */
     static void installOnceClosed(Context context, long delay) {
-        // A moment later, because Android first ends all processes of an app that is swiped away.
+        // A moment later, because Android ends all processes of an app one second after it was swiped
+        // away. A job that is starting at that moment is ended too and only tried again much later.
         context.getSystemService(JobScheduler.class)
                 .schedule(
                         job(context, INSTALL_ONCE_CLOSED)
-                                .setMinimumLatency(delay + TimeUnit.SECONDS.toMillis(1))
+                                .setMinimumLatency(delay + TimeUnit.SECONDS.toMillis(3))
                                 .build());
     }
 
