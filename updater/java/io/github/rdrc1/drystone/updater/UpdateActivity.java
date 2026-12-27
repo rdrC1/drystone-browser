@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.ProgressBar;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.IOException;
@@ -61,6 +62,7 @@ public final class UpdateActivity extends Activity {
     private ProgressBar mProgress;
     private Button mAction;
     private View mAllow;
+    private View mOnClose;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -101,6 +103,14 @@ public final class UpdateActivity extends Activity {
         mAction.setOnClickListener(view -> act());
         findViewById(R.id.drystone_updates_allow_button)
                 .setOnClickListener(view -> DrystoneUpdater.askAndroid(this));
+        mOnClose = findViewById(R.id.drystone_updates_on_close);
+        Switch onClose = findViewById(R.id.drystone_updates_on_close_switch);
+        onClose.setChecked(mUpdater.isOnCloseChosen());
+        onClose.setOnCheckedChangeListener(
+                (view, chosen) -> {
+                    mUpdater.chooseOnClose(chosen);
+                    UpdateJob.scheduleNextStep(this, mUpdater);
+                });
         UpdateJob.schedule(this);
         UpdateNotification.hide(this);
         if (getIntent().getBooleanExtra(EXTRA_INSTALL, false)) {
@@ -151,6 +161,7 @@ public final class UpdateActivity extends Activity {
     @Override
     protected void onPause() {
         mVisible = false;
+        CloseService.startIfNeeded(this);
         super.onPause();
     }
 
@@ -207,7 +218,9 @@ public final class UpdateActivity extends Activity {
                                         work(
                                                 State.INSTALLING,
                                                 R.string.drystone_update_not_installed,
-                                                () -> mUpdater.install(release, true)));
+                                                () ->
+                                                        mUpdater.install(
+                                                                release, true, () -> false)));
                     });
         }
     }
@@ -322,5 +335,7 @@ public final class UpdateActivity extends Activity {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !UpdateJob.installsAlone(this)
                         ? View.VISIBLE
                         : View.GONE);
+        // Android asks each time otherwise.
+        mOnClose.setVisibility(UpdateJob.installsAlone(this) ? View.VISIBLE : View.GONE);
     }
 }
