@@ -59,6 +59,8 @@ Protect may offer to scan an update. If you let it, Google receives the app file
 
 Drystone asks for the camera, the microphone, your location and similar things only when you or
 a site you allow needs them. To update itself it asks once for permission to install apps.
+If you switch on "Reopen after an update", it also asks for the permission to display over other
+apps. It uses that only to open again after an update, and never draws over other apps.
 
 ## Dangerous sites
 

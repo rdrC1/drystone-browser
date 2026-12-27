@@ -13,6 +13,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.provider.Settings;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -69,6 +70,9 @@ final class Updater {
     private static final String PREF_STOPPED_VERSION = "stopped_version";
     private static final String PREF_STOPPED_AT = "stopped_at";
     private static final String PREF_BY_HAND = "by_hand";
+    private static final String PREF_ON_CLOSE = "on_close";
+    private static final String PREF_REOPEN = "reopen";
+    private static final String PREF_HANDED_OVER = "handed_over";
 
     /** Held while files are written or installed, because a job and the screen could both do it. */
     private static final Object sLock = new Object();
@@ -132,6 +136,30 @@ final class Updater {
     void forgetFailures() {
         mPrefs.edit().remove(PREF_FAILED_VERSION).remove(PREF_FAILURES).commit();
         tellBrowser();
+    }
+
+    /** Whether the user wants waiting updates to be installed when the browser is closed. */
+    boolean isOnCloseChosen() {
+        return mPrefs.getBoolean(PREF_ON_CLOSE, false);
+    }
+
+    void chooseOnClose(boolean chosen) {
+        mPrefs.edit().putBoolean(PREF_ON_CLOSE, chosen).commit();
+        tellBrowser();
+    }
+
+    /** Whether the user wants the browser to open again after an update, and Android lets it. */
+    boolean reopens() {
+        return mPrefs.getBoolean(PREF_REOPEN, false) && Settings.canDrawOverlays(mContext);
+    }
+
+    void chooseReopen(boolean chosen) {
+        mPrefs.edit().putBoolean(PREF_REOPEN, chosen).commit();
+    }
+
+    /** When Android last got an update to install, or 0. */
+    long handedOver() {
+        return mPrefs.getLong(PREF_HANDED_OVER, 0);
     }
 
     /** Time of the last check that worked, or 0. */
@@ -296,8 +324,9 @@ final class Updater {
      * {@link InstallResultReceiver} why not. An update is replaced completely or not at all.
      *
      * @param byHand whether someone is waiting for it and wants to go on afterwards.
+     * @param stop is asked now and then whether to give up, until Android has everything.
      */
-    void install(Release release, boolean byHand) throws IOException {
+    void install(Release release, boolean byHand, BooleanSupplier stop) throws IOException {
         synchronized (sLock) {
             mPrefs.edit()
                     .putLong(PREF_BY_HAND, byHand ? System.currentTimeMillis() : 0)
@@ -319,9 +348,11 @@ final class Updater {
             boolean committed = false;
             try (PackageInstaller.Session session = installer.openSession(id)) {
                 try (OutputStream out = session.openWrite("base.apk", 0, release.apkSize)) {
-                    unpack(release, out);
+                    unpack(release, out, stop);
                     session.fsync(out);
                 }
+                if (stop.getAsBoolean()) throw new IOException("Stopped");
+                mPrefs.edit().putLong(PREF_HANDED_OVER, System.currentTimeMillis()).commit();
                 Intent result =
                         new Intent(mContext, InstallResultReceiver.class)
                                 .putExtra(
@@ -345,14 +376,17 @@ final class Updater {
         }
     }
 
-    private void unpack(Release release, OutputStream out) throws IOException {
+    private void unpack(Release release, OutputStream out, BooleanSupplier stop)
+            throws IOException {
         long total = 0;
+        int reads = 0;
         try (InputStream in =
                 new GZIPInputStream(new FileInputStream(downloaded(release)), 64 * 1024)) {
             byte[] buffer = new byte[64 * 1024];
             for (int n; (n = in.read(buffer)) != -1; ) {
                 total += n;
                 if (total > release.apkSize) break;
+                if (++reads % 100 == 0 && stop.getAsBoolean()) throw new IOException("Stopped");
                 out.write(buffer, 0, n);
             }
         } catch (ZipException e) {
@@ -445,6 +479,7 @@ final class Updater {
                     failures(newest) >= MAX_FAILURES,
                     wasStopped(newest),
                     isDownloaded(newest),
+                    isOnCloseChosen(),
                     lastChecked(),
                     mPrefs.getLong(PREF_WAITING_SINCE, 0));
         } catch (JSONException e) {

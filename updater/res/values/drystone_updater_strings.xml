@@ -25,6 +25,11 @@ found in the LICENSE file.
     <string name="drystone_update_allow_text">Updates close security holes. If you allow Drystone to install apps, it updates itself while you are not using the phone. Android still asks you before anything else is installed.</string>
     <string name="drystone_update_allow">Allow</string>
     <string name="drystone_update_not_now">Not now</string>
+    <string name="drystone_update_on_close">Update when I close Drystone</string>
+    <string name="drystone_update_on_close_text">When you swipe Drystone away, it installs an update that is already downloaded, without asking. That takes a few seconds. If you open Drystone during that time, it may close once more. Your tabs come back.</string>
+    <string name="drystone_update_reopen">Reopen after an update</string>
+    <string name="drystone_update_reopen_text">After \"Update now\", Android does not let Drystone open again by itself, and a notification leads back. With the permission \"Display over other apps\", it can. Drystone uses this permission for nothing else.</string>
+    <string name="drystone_update_reopen_restricted">If Android calls it a restricted setting: long-press Drystone\'s icon, open \"App info\", tap ⋮ and then \"Allow restricted settings\".</string>
     <string name="drystone_update_ready_title">Update ready</string>
     <string name="drystone_update_ready_text">Tap to install version %1$s.</string>
     <string name="drystone_update_offer">Version %1$s is downloaded. Installing it takes a few seconds. Drystone closes for that, and your tabs come back afterwards. Incognito tabs and text that you have not sent may be lost.</string>
@@ -41,6 +46,7 @@ found in the LICENSE file.
     <string name="drystone_update_gave_up">Version %1$s could not be installed</string>
     <string name="drystone_update_gave_up_text">Drystone tried it several times. Without updates, security holes stay open.</string>
     <string name="drystone_update_found_text">Drystone installs it while you are not using the phone.</string>
+    <string name="drystone_update_found_on_close">Drystone installs it when you close it.</string>
     <string name="drystone_update_found_by_hand">Drystone needs your permission to install it.</string>
     <string name="drystone_update_old_check">No check for updates for days</string>
     <string name="drystone_update_unknown_text">Drystone cannot tell yet whether there is a newer version.</string>

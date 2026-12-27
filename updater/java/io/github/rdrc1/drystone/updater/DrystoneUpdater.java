@@ -6,12 +6,15 @@ package io.github.rdrc1.drystone.updater;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
 
 import java.util.concurrent.TimeUnit;
 
@@ -23,6 +26,8 @@ public final class DrystoneUpdater {
     private static final String PREF_OFFERED = "offered";
     private static final String PREF_OFFERED_VERSION = "offered_version";
     private static final long OFFER_EVERY_MS = TimeUnit.DAYS.toMillis(1);
+
+    private static boolean sListening;
 
     private DrystoneUpdater() {}
 
@@ -77,6 +82,7 @@ public final class DrystoneUpdater {
     public static void onBrowserStarted(Activity activity) {
         if (!isAvailable(activity)) return;
         UpdateNotification.hide(activity);
+        listen(activity.getApplication());
         // Some phones end the regular checks when the app is swiped away.
         UpdateJob.schedule(activity);
         if (UpdateStatus.isCheckDue(activity)) UpdateJob.checkSoon(activity);
@@ -100,6 +106,10 @@ public final class DrystoneUpdater {
                 || prefs.getBoolean(PREF_ASKED, false)) {
             return;
         }
+        whenNothingCoversIt(activity, () -> askForPermission(activity, prefs));
+    }
+
+    private static void askForPermission(Activity activity, SharedPreferences prefs) {
         prefs.edit().putBoolean(PREF_ASKED, true).apply();
         new AlertDialog.Builder(activity)
                 .setTitle(R.string.drystone_update_allow_title)
@@ -110,10 +120,37 @@ public final class DrystoneUpdater {
                 .show();
     }
 
+    /**
+     * Waits until the browser has been in front for a moment, because Chromium has questions of its
+     * own at the first start. Gives up after a few minutes, until the next start.
+     */
+    private static void whenNothingCoversIt(Activity activity, Runnable question) {
+        View window = activity.getWindow().getDecorView();
+        window.postDelayed(
+                new Runnable() {
+                    private int mLooks;
+                    private int mFree;
+
+                    @Override
+                    public void run() {
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        mFree = activity.hasWindowFocus() ? mFree + 1 : 0;
+                        if (mFree == 3) {
+                            question.run();
+                        } else if (++mLooks < 300) {
+                            window.postDelayed(this, 1000);
+                        }
+                    }
+                },
+                1000);
+    }
+
     /** Offers an update, but not to someone who only wants to open a link. */
     private static boolean offer(Activity activity, SharedPreferences prefs, UpdateStatus status) {
         boolean opened = Intent.ACTION_MAIN.equals(activity.getIntent().getAction());
-        String version = opened && status.downloaded != null ? status.downloaded : status.overdue;
+        // Someone who chose to update on closing does not want to be asked, unless it never works.
+        boolean ask = opened && !UpdateStatus.installsOnClose(activity);
+        String version = ask && status.downloaded != null ? status.downloaded : status.overdue;
         if (version == null) return false;
         // Once a day at most, but at once for the next version.
         if (!isTime(prefs, PREF_OFFERED, OFFER_EVERY_MS)
@@ -139,6 +176,37 @@ public final class DrystoneUpdater {
                 .setNegativeButton(R.string.drystone_update_not_now, null)
                 .show();
         return true;
+    }
+
+    /** Gets ready for the end of the browser each time that the user may be about to leave it. */
+    private static void listen(Application application) {
+        if (sListening) return;
+        sListening = true;
+        application.registerActivityLifecycleCallbacks(
+                new Application.ActivityLifecycleCallbacks() {
+                    @Override
+                    public void onActivityPaused(Activity activity) {
+                        CloseService.startIfNeeded(activity);
+                    }
+
+                    @Override
+                    public void onActivityCreated(Activity activity, Bundle state) {}
+
+                    @Override
+                    public void onActivityStarted(Activity activity) {}
+
+                    @Override
+                    public void onActivityResumed(Activity activity) {}
+
+                    @Override
+                    public void onActivityStopped(Activity activity) {}
+
+                    @Override
+                    public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+
+                    @Override
+                    public void onActivityDestroyed(Activity activity) {}
+                });
     }
 
     /** Whether something was last done so long ago that it may be done again, and notes it. */

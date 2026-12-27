@@ -5,6 +5,7 @@
 package io.github.rdrc1.drystone.updater;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -12,8 +13,10 @@ import android.content.pm.PackageInstaller;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
 import android.util.Log;
@@ -21,6 +24,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.ProgressBar;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.IOException;
@@ -61,6 +65,9 @@ public final class UpdateActivity extends Activity {
     private ProgressBar mProgress;
     private Button mAction;
     private View mAllow;
+    private View mOnClose;
+    private View mReopen;
+    private Switch mReopenSwitch;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -101,6 +108,17 @@ public final class UpdateActivity extends Activity {
         mAction.setOnClickListener(view -> act());
         findViewById(R.id.drystone_updates_allow_button)
                 .setOnClickListener(view -> DrystoneUpdater.askAndroid(this));
+        mOnClose = findViewById(R.id.drystone_updates_on_close);
+        mReopen = findViewById(R.id.drystone_updates_reopen);
+        mReopenSwitch = findViewById(R.id.drystone_updates_reopen_switch);
+        mReopenSwitch.setOnCheckedChangeListener((view, chosen) -> chooseReopen(chosen));
+        Switch onClose = findViewById(R.id.drystone_updates_on_close_switch);
+        onClose.setChecked(mUpdater.isOnCloseChosen());
+        onClose.setOnCheckedChangeListener(
+                (view, chosen) -> {
+                    mUpdater.chooseOnClose(chosen);
+                    UpdateJob.scheduleNextStep(this, mUpdater);
+                });
         UpdateJob.schedule(this);
         UpdateNotification.hide(this);
         if (getIntent().getBooleanExtra(EXTRA_INSTALL, false)) {
@@ -110,6 +128,22 @@ public final class UpdateActivity extends Activity {
             } else if (state == null && isPendingDownloaded()) {
                 act();
             }
+        }
+    }
+
+    private void chooseReopen(boolean chosen) {
+        // Also called when this page itself moves the switch.
+        if (chosen == mUpdater.reopens()) return;
+        mUpdater.chooseReopen(chosen);
+        if (!chosen || Settings.canDrawOverlays(this)) return;
+        try {
+            startActivity(
+                    new Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.fromParts("package", getPackageName(), null)));
+        } catch (ActivityNotFoundException e) {
+            Log.w(TAG, "No such setting", e);
+            mReopenSwitch.setChecked(false);
         }
     }
 
@@ -151,6 +185,7 @@ public final class UpdateActivity extends Activity {
     @Override
     protected void onPause() {
         mVisible = false;
+        CloseService.startIfNeeded(this);
         super.onPause();
     }
 
@@ -207,7 +242,9 @@ public final class UpdateActivity extends Activity {
                                         work(
                                                 State.INSTALLING,
                                                 R.string.drystone_update_not_installed,
-                                                () -> mUpdater.install(release, true)));
+                                                () ->
+                                                        mUpdater.install(
+                                                                release, true, () -> false)));
                     });
         }
     }
@@ -322,5 +359,17 @@ public final class UpdateActivity extends Activity {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !UpdateJob.installsAlone(this)
                         ? View.VISIBLE
                         : View.GONE);
+        // Newer versions of Android do it themselves.
+        mReopen.setVisibility(
+                Build.VERSION.SDK_INT <= Build.VERSION_CODES.BAKLAVA ? View.VISIBLE : View.GONE);
+        mReopenSwitch.setChecked(mUpdater.reopens());
+        findViewById(R.id.drystone_updates_reopen_restricted)
+                .setVisibility(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+                                        && !Settings.canDrawOverlays(this)
+                                ? View.VISIBLE
+                                : View.GONE);
+        // Android asks each time otherwise.
+        mOnClose.setVisibility(UpdateJob.installsAlone(this) ? View.VISIBLE : View.GONE);
     }
 }

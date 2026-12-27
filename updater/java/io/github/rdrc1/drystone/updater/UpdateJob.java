@@ -13,6 +13,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.os.Build;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
@@ -31,10 +32,14 @@ public final class UpdateJob extends JobService {
     static final int DOWNLOAD = 1_900_000_002;
     static final int INSTALL = 1_900_000_003;
     static final int CHECK_NOW = 1_900_000_004;
+    static final int INSTALL_ONCE_CLOSED = 1_900_000_005;
 
     static final long CHECK_EVERY_MS = TimeUnit.HOURS.toMillis(6);
     /** Chromium has a new version at least every two weeks. */
     private static final long OUTDATED_AFTER_MS = TimeUnit.DAYS.toMillis(35);
+
+    /** How often to look whether the browser was closed, if Android did not say so. */
+    private static final long LOOK_EVERY_MS = TimeUnit.MINUTES.toMillis(15);
 
     private volatile boolean mDownloadStopped;
 
@@ -68,6 +73,7 @@ public final class UpdateJob extends JobService {
         if (release == null) {
             scheduler.cancel(DOWNLOAD);
             scheduler.cancel(INSTALL);
+            scheduler.cancel(INSTALL_ONCE_CLOSED);
         } else if (!updater.isDownloaded(release)) {
             scheduler.schedule(
                     job(context, DOWNLOAD)
@@ -76,7 +82,18 @@ public final class UpdateJob extends JobService {
                             .build());
         } else if (installsAlone(context)) {
             scheduler.schedule(job(context, INSTALL).setRequiresDeviceIdle(true).build());
+            if (updater.isOnCloseChosen()) installOnceClosed(context, 0);
         }
+    }
+
+    /** Installs a waiting update as soon as nothing of the browser is open, if that is chosen. */
+    static void installOnceClosed(Context context, long delay) {
+        // A moment later, because Android first ends all processes of an app that is swiped away.
+        context.getSystemService(JobScheduler.class)
+                .schedule(
+                        job(context, INSTALL_ONCE_CLOSED)
+                                .setMinimumLatency(delay + TimeUnit.SECONDS.toMillis(1))
+                                .build());
     }
 
     /** Whether Android lets this app update itself without asking each time. */
@@ -146,11 +163,45 @@ public final class UpdateJob extends JobService {
                 if (release == null || !updater.isDownloaded(release)) return;
                 // Installing ends the app, and someone may be listening to music in it.
                 if (isInUse(this) || updater.wasStoppedLately(release)) return;
-                updater.install(release, false);
+                updater.install(release, false, () -> false);
+                break;
+            case INSTALL_ONCE_CLOSED:
+                Release waiting = updater.pending();
+                if (waiting == null
+                        || !updater.isDownloaded(waiting)
+                        || !updater.isOnCloseChosen()
+                        || !installsAlone(this)
+                        || updater.wasStoppedLately(waiting)) {
+                    return;
+                }
+                boolean handedOver = false;
+                try {
+                    if (isClosed(this)) {
+                        updater.install(waiting, false, () -> hasTask(this));
+                        handedOver = true;
+                    }
+                } finally {
+                    if (!handedOver) installOnceClosed(this, LOOK_EVERY_MS);
+                }
                 break;
             default:
                 break;
         }
+    }
+
+    /** Whether the browser is in the list of recent apps, visible or not. */
+    private static boolean hasTask(Context context) {
+        return !context.getSystemService(ActivityManager.class).getAppTasks().isEmpty();
+    }
+
+    /** Whether nothing of the browser is open or at work. Gives it a few seconds to end. */
+    private static boolean isClosed(Context context) {
+        for (int i = 0; i < 20; i++) {
+            if (hasTask(context)) return false;
+            if (!isInUse(context)) return true;
+            SystemClock.sleep(500);
+        }
+        return false;
     }
 
     /** Whether another process of this app is visible, plays something or downloads. */
