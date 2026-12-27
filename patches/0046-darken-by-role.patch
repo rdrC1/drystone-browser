@@ -267,16 +267,22 @@ index a21d147..fe50e09 100644
  }
  
 diff --git a/third_party/blink/renderer/core/paint/svg_root_painter.cc b/third_party/blink/renderer/core/paint/svg_root_painter.cc
-index 28d61a8..0f7b501 100644
+index 28d61a8..ce8b4d5 100644
 --- a/third_party/blink/renderer/core/paint/svg_root_painter.cc
 +++ b/third_party/blink/renderer/core/paint/svg_root_painter.cc
-@@ -10,4 +10,5 @@
+@@ -5,4 +5,5 @@
+ #include "third_party/blink/renderer/core/paint/svg_root_painter.h"
+ 
++#include <algorithm>
+ #include <optional>
+ 
+@@ -10,4 +11,5 @@
  #include "third_party/blink/renderer/core/layout/svg/layout_svg_foreign_object.h"
  #include "third_party/blink/renderer/core/layout/svg/layout_svg_root.h"
 +#include "third_party/blink/renderer/core/css/properties/longhands.h"
  #include "third_party/blink/renderer/core/paint/paint_auto_dark_mode.h"
  #include "third_party/blink/renderer/core/paint/paint_info.h"
-@@ -20,4 +21,77 @@
+@@ -20,4 +22,83 @@
  namespace blink {
  
 +namespace {
@@ -284,7 +290,7 @@ index 28d61a8..0f7b501 100644
 +// Drystone: true for a large drawing that is safe to darken: nothing in it
 +// paints a light area, a gradient, a pattern or a picture, so lightening its
 +// dark lines cannot make them disappear into it.
-+bool IsDrystoneLineDrawing(const LayoutObject& root) {
++bool IsDrystoneLineDrawing(const LayoutObject& root, bool accents = false) {
 +  for (const LayoutObject* object = root.SlowFirstChild(); object;
 +       object = object->NextInPreOrder(&root)) {
 +    if (object->IsSVGImage() || object->IsSVGForeignObject()) {
@@ -301,6 +307,12 @@ index 28d61a8..0f7b501 100644
 +      return false;
 +    }
 +    const Color fill = style.VisitedDependentColor(GetCSSPropertyFill());
++    // In a small icon, a strong colour beside the dark lines is no ground.
++    if (accents && std::max({fill.Red(), fill.Green(), fill.Blue()}) -
++                           std::min({fill.Red(), fill.Green(), fill.Blue()}) >=
++                       80) {
++      continue;
++    }
 +    if (fill.Alpha() > 0.25f &&
 +        fill.Red() * 299 + fill.Green() * 587 + fill.Blue() * 114 > 140000) {
 +      return false;
@@ -354,13 +366,13 @@ index 28d61a8..0f7b501 100644
 +
  gfx::Rect SVGRootPainter::PixelSnappedSize(
      const PhysicalOffset& paint_offset) const {
-@@ -87,4 +161,5 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+@@ -87,4 +168,5 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
  
    std::optional<GraphicsContext::ScopedAutoDarkModeState> dark_mode_state;
 +  bool sprite_sheet = false;
    if (RuntimeEnabledFeatures::AutoDarkModeSVGSizeThresholdEnabled() &&
        layout_svg_root_.Style().ForceDark()) {
-@@ -97,8 +172,13 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+@@ -97,8 +179,13 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
      // icon-sized SVG embedded inside a larger (paused) SVG re-enable inversion
      // for itself.
 +    // Drystone: each icon of a sheet is judged by itself, further down.
@@ -377,14 +389,14 @@ index 28d61a8..0f7b501 100644
 +          !IsDrystoneLineDrawing(layout_svg_root_)));
      dark_mode_state.emplace(paint_info.context, pause_dark_mode);
    }
-@@ -110,4 +190,10 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+@@ -110,4 +197,10 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
            .PaintLayerForReplacedNormalFlowStackingContext(paint_info);
      } else {
 +      std::optional<GraphicsContext::ScopedAutoDarkModeState> part_state;
 +      if (sprite_sheet && child->IsSVGViewportContainer()) {
 +        part_state.emplace(paint_info.context,
 +                           HasDrystoneOwnGround(*child) ||
-+                               !IsDrystoneLineDrawing(*child));
++                               !IsDrystoneLineDrawing(*child, true));
 +      }
        child->Paint(paint_info);
      }
