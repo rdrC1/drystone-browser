@@ -48,8 +48,10 @@ runs:
           echo "::warning::The last build is gone. Building from nothing."
         elif ! sha256sum --check --status <<< "$SUM  last-build.tar.zst"; then
           echo "::warning::The last build is not the one in last-build.txt. Building from nothing."
+        elif ! scripts/out_folder.sh unpack "$WORK" last-build.tar.zst; then
+          echo "::warning::The last build can't be unpacked. Building from nothing."
+          rm -rf "$WORK/src/out"
         else
-          scripts/out_folder.sh unpack "$WORK" last-build.tar.zst
           found=true
         fi
         rm -f last-build.tar.zst

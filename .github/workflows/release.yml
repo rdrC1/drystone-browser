@@ -25,6 +25,8 @@ jobs:
     permissions:
       contents: read
       issues: read
+      # To see whether the last release passed its comparison.
+      actions: read
     outputs:
       needed: ${{ steps.decide.outputs.needed }}
       version: ${{ steps.plan.outputs.version }}
@@ -74,6 +76,7 @@ jobs:
     environment: release
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
+      app: ${{ steps.app.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +90,10 @@ jobs:
         env:
           CODE: ${{ needs.plan.outputs.code }}
         run: scripts/check_apk.sh unsigned/ChromePublic.apk "$CODE"
+      # For the comparison. The machine that built the app must not vouch for it.
+      - name: Remember which app gets signed
+        id: app
+        run: echo "sum=$(sha256sum < unsigned/ChromePublic.apk | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -158,12 +165,15 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           TAG: ${{ needs.plan.outputs.tag }}
           FOLDER: ${{ needs.build.outputs.folder }}
-        run: scripts/publish.sh "$VERSION" "$TAG" signed "$FOLDER"
+          # Only a release that continued from another has to pass a comparison.
+          APP: ${{ needs.plan.outputs.last_build && (needs.sign.outputs.app || 'unknown') || '' }}
+        run: scripts/publish.sh "$VERSION" "$TAG" signed "$FOLDER" "$APP"
 
-  # Did continuing from the last release give the same app as a build from nothing?
+  # Did continuing from the last release give the same app as a build from nothing? Until that is
+  # known, the next release does not continue from this one.
   compare:
-    needs: [plan, build, publish]
-    if: needs.build.outputs.again == 'true'
+    needs: [plan, sign, publish]
+    if: needs.plan.outputs.last_build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -174,7 +184,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
           CODE: ${{ needs.plan.outputs.code }}
-          APP: ${{ needs.build.outputs.app }}
+          APP: ${{ needs.sign.outputs.app }}
         run: |
           gh workflow run compare.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f version="$VERSION" -f code="$CODE" -f ref="$GITHUB_SHA" -f app="$APP"

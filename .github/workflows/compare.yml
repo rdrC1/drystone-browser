@@ -1,7 +1,10 @@
 name: Compare a release with a build from nothing
 
-# release.yml starts this after each release that continued from the one before. If the two apps
-# differ in a single byte, an issue opens, and while it is open, all releases are built from nothing.
+# release.yml starts this after each release that continued from the one before. The next release only
+# continues from it if this run succeeded: last_build() in scripts/release.py finds it by its name,
+# which has to end with the checksum. If the two apps differ in a single byte, an issue opens.
+run-name: Compare ${{ inputs.version }} (${{ inputs.code }}), app ${{ inputs.app }}
+
 on:
   workflow_dispatch:
     inputs:
@@ -25,10 +28,8 @@ on:
 permissions:
   contents: read
 
-# Only the newest release matters.
 concurrency:
   group: compare
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -67,5 +68,5 @@ jobs:
             --description "A release is not the same as its build from nothing" --color B60205
           gh issue create --repo "$GITHUB_REPOSITORY" --label build-differs \
             --title "Release $VERSION ($CODE) differs from its build from nothing" \
-            --body "Released: $RELEASED, from nothing: $FROM_NOTHING. Find out why before closing this. Until then, every release is built from nothing. [Log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            --body "Released: $RELEASED, from nothing: $FROM_NOTHING. Phones are still getting this release. To stop that, mark the last good one as latest: \`gh release edit <tag> --latest\`. Then find out why they differ. While this is open, every release is built from nothing, and nothing ever continues from this one. [Log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
           exit 1

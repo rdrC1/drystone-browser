@@ -25,21 +25,16 @@ outputs:
   new_addresses:
     description: Google addresses in the app that docs/google-addresses.md doesn't explain
     value: ${{ steps.google.outputs.new }}
-  app:
-    description: SHA-256 checksum of the unsigned app
-    value: ${{ steps.app.outputs.sum }}
 
 runs:
   using: composite
   steps:
     - name: Show the APK
-      id: app
       shell: bash
       run: |
         df -h / "$WORK"
         cd "$WORK/src/out/release/apks"
         { echo '```'; ls -l ChromePublic.apk; sha256sum ChromePublic.apk; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-        echo "sum=$(sha256sum < ChromePublic.apk | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
     - name: Check that the APK may be published
       if: inputs.version
       shell: bash

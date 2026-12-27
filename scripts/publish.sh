@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Publishes a signed and tested release. Runs on GitHub, in the checkout the release is built from.
-# Usage: scripts/publish.sh <Chromium version> <tag> <folder with the files> [<name and checksum of the output folder>]
+# Usage: scripts/publish.sh <Chromium version> <tag> <folder with the files> [<name and checksum of the output folder> [<checksum of the unsigned app>]]
+# The last one is for a release that continued from another: the next one only continues from it if
+# a comparison of this app succeeded.
 # The files must have been checked before.
 set -euo pipefail
 
@@ -9,6 +11,7 @@ version=${1:?$usage}
 tag=${2:?$usage}
 folder=$(realpath "${3:?$usage}")
 last_build=${4:-}
+app=${5:-}
 cd "$(dirname "$0")/.."
 
 # Clear away what a failed attempt left behind. A published release is never touched.
@@ -29,6 +32,9 @@ git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 echo "$version" > chromium-version.txt
 grep -qxF "$tag" releases.txt || echo "$tag" >> releases.txt
 # The next release continues from this one, or starts from nothing if its folder was not kept.
+# The line comes from the machine that built the app, so nothing but the known form gets in.
+last_build="$last_build${app:+ $app}"
+if ! [[ "$last_build" =~ ^last-build-[A-Za-z0-9_-]+(\ [0-9a-f]{64}){1,2}$ ]]; then last_build=; fi
 echo "$last_build" > last-build.txt
 # The first release of a new series brings Google's speed profile, and the others keep it:
 # scripts/prepare.sh. Without this file they would only take longer to build.

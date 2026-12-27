@@ -51,7 +51,7 @@ on:
         type: boolean
         required: true
       ref:
-        description: The commit to build, if not the newest
+        description: For a comparison, the commit to build. Only the app's checksum is wanted then.
         type: string
     outputs:
       new_addresses:
@@ -61,11 +61,8 @@ on:
         description: Name and checksum of the kept output folder
         value: ${{ jobs.again.outputs.folder || jobs.finish.outputs.folder }}
       app:
-        description: SHA-256 checksum of the unsigned app
-        value: ${{ jobs.again.outputs.app || jobs.finish.outputs.app }}
-      again:
-        description: '"true" if the build continued from the last one'
-        value: ${{ jobs.again.outputs.done }}
+        description: For a comparison, the SHA-256 checksum of the unsigned app
+        value: ${{ jobs.finish.outputs.app }}
 
 permissions:
   contents: read
@@ -88,7 +85,6 @@ jobs:
       done: ${{ steps.done.outputs.done }}
       new_addresses: ${{ steps.done.outputs.done && steps.app.outputs.new_addresses || '' }}
       folder: ${{ steps.done.outputs.done && steps.app.outputs.folder || '' }}
-      app: ${{ steps.done.outputs.done && steps.app.outputs.app || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -189,7 +185,7 @@ jobs:
     outputs:
       new_addresses: ${{ steps.app.outputs.new_addresses }}
       folder: ${{ steps.app.outputs.folder }}
-      app: ${{ steps.app.outputs.app }}
+      app: ${{ steps.sum.outputs.sum }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
@@ -220,7 +216,15 @@ jobs:
           done
       - name: Build the APK
         run: scripts/finish.sh "$WORK"
+      # The release itself went through all the checks. A failure there must not stop a comparison.
+      - name: Checksum for the comparison
+        if: inputs.ref
+        id: sum
+        run: |
+          sum=$(sha256sum < "$WORK/src/out/release/apks/ChromePublic.apk" | cut -d ' ' -f 1)
+          echo "sum=$sum" | tee -a "$GITHUB_OUTPUT"
       - uses: ./.github/actions/app
+        if: "!inputs.ref"
         id: app
         with:
           version: ${{ inputs.version }}

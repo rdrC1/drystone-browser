@@ -47,14 +47,20 @@ A kept folder becomes part of what gets signed, so:
 - **How a release knows it is the right one.** The job that publishes a release writes the folder's
   name and SHA-256 checksum to `last-build.txt`, in the commit that gets the tag. So only the folder of
   a release that was signed, tested and published counts, and changing that file takes the right to
-  change `main`. Any other content is refused.
-- **What happens if it is missing, damaged or different.** The build starts from nothing. The same goes
-  for the second attempt of a release that failed. GitHub deletes a folder that nobody read for seven days.
+  change `main`. Any other content is refused, and so is any other form of that line.
+- **What happens if it is missing, damaged or different.** The build starts from nothing. If the folder
+  is the right one but the build fails with it, the release fails, and its second attempt starts from
+  nothing. GitHub deletes a folder that nobody read for seven days.
 - **What still gets checked.** Everything after the build is the same: codecs, addresses, signature,
   update and start in an emulator.
 - **The comparison.** After each release that continued from another, `compare.yml` builds the same
-  commit from nothing on fresh machines. Both apps must be the same, byte for byte. If not, an issue
-  with the label `build-differs` opens, and all releases are built from nothing until somebody closes it.
+  commit from nothing on fresh machines. Both apps must be the same, byte for byte. The checksum of the
+  released one comes from the job that signs it, not from the machine that built it.
+- **No answer counts as no.** The next release continues from this one only if the comparison
+  succeeded. While it still runs, or if it failed or never started, the next release is built from
+  nothing. That one needs no comparison, so the one after it can continue again.
+- **If the two differ,** an issue with the label `build-differs` opens, and all releases are built from
+  nothing until somebody closes it. Follow "A bad release" below first, because phones still get it.
 
 The comparison ends about four hours after the release. If a machine is broken into while it builds a
 release, that release is lost in either way of building. With a kept folder, the next ones would be
