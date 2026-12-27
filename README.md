@@ -76,6 +76,8 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
    through Google's servers.
 12. **Update itself.** Connects `updater/` to the browser (patch 0020).
 13. **Warn about dangerous sites** from a public list, on the phone (patch 0022).
+14. **Come to the front only for the user**, also with the permission that "Reopen after an update"
+   needs (patch 0023).
 
 ## Updates
 

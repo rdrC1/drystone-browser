@@ -37,7 +37,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                                 Updater updated = new Updater(context);
                                 updated.cleanUp();
                                 boolean byHand = updated.wasByHand();
-                                Boolean visible = wasVisible(context, updated.handedOver());
+                                Boolean visible = wasVisible(context, updated.takeHandedOver());
                                 if (visible == null) visible = byHand;
                                 // Someone may have opened the browser in the last moment.
                                 if (byHand || visible) {
@@ -62,6 +62,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
                 Intent question = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (!UpdateActivity.ask(question)) {
                     // In the background Android would not let us show the question.
+                    updater.needsUser(intent.getLongExtra(EXTRA_VERSION, 0));
                     Release release = updater.pending();
                     if (release != null) UpdateNotification.showReady(context, release);
                 }
@@ -107,7 +108,8 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         for (ApplicationExitInfo ended :
                 manager.getHistoricalProcessExitReasons(context.getPackageName(), 0, 0)) {
             // Before that, the user may have swiped it away.
-            if (ended.getTimestamp() >= handedOver
+            if (handedOver != 0
+                    && ended.getTimestamp() >= handedOver
                     && ended.getImportance()
                             <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
                 return true;
@@ -128,8 +130,9 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         Intent browser =
                 context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (browser == null) return;
-        if (reopen) {
-            context.startActivity(browser);
+        boolean androidReopens = Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA;
+        if (reopen && !androidReopens) context.startActivity(browser);
+        if (reopen || androidReopens) {
             SystemClock.sleep(LOOK_AGAIN_MS);
             if (UpdateJob.isInUse(context)) return;
         }

@@ -73,6 +73,8 @@ final class Updater {
     private static final String PREF_ON_CLOSE = "on_close";
     private static final String PREF_REOPEN = "reopen";
     private static final String PREF_HANDED_OVER = "handed_over";
+    private static final String PREF_USER_VERSION = "user_version";
+    private static final String PREF_USER_AT = "user_at";
 
     /** Held while files are written or installed, because a job and the screen could both do it. */
     private static final Object sLock = new Object();
@@ -157,9 +159,34 @@ final class Updater {
         mPrefs.edit().putBoolean(PREF_REOPEN, chosen).commit();
     }
 
-    /** When Android last got an update to install, or 0. */
-    long handedOver() {
-        return mPrefs.getLong(PREF_HANDED_OVER, 0);
+    /** When Android got the update that was just installed, or 0 if it is not ours. Only once. */
+    long takeHandedOver() {
+        long time = mPrefs.getLong(PREF_HANDED_OVER, 0);
+        mPrefs.edit().remove(PREF_HANDED_OVER).commit();
+        return isRecent(time) ? time : 0;
+    }
+
+    /** Whether something happened so lately that someone may still wait for the result. */
+    private static boolean isRecent(long time) {
+        long since = System.currentTimeMillis() - time;
+        // Negative after the clock was set back.
+        return since >= 0 && since < TimeUnit.MINUTES.toMillis(10);
+    }
+
+    /** Remembers that Android wanted to ask the user, although nobody was there to answer. */
+    void needsUser(long versionCode) {
+        mPrefs.edit()
+                .putLong(PREF_USER_VERSION, versionCode)
+                .putLong(PREF_USER_AT, System.currentTimeMillis())
+                .commit();
+    }
+
+    /** Whether trying again now would only lead to the same question. */
+    boolean neededUserLately(Release release) {
+        long since = System.currentTimeMillis() - mPrefs.getLong(PREF_USER_AT, 0);
+        return mPrefs.getLong(PREF_USER_VERSION, 0) == release.versionCode
+                && since >= 0
+                && since < STOPPED_PAUSE_MS;
     }
 
     /** Time of the last check that worked, or 0. */
@@ -426,10 +453,9 @@ final class Updater {
 
     /** Whether the update that was just installed was started by hand. Only true once. */
     boolean wasByHand() {
-        long since = System.currentTimeMillis() - mPrefs.getLong(PREF_BY_HAND, 0);
+        long time = mPrefs.getLong(PREF_BY_HAND, 0);
         mPrefs.edit().remove(PREF_BY_HAND).commit();
-        // Someone who started it long ago no longer waits for it.
-        return since >= 0 && since < TimeUnit.MINUTES.toMillis(10);
+        return isRecent(time);
     }
 
     /** Remembers that Google Play Protect did not let a version through, or got no answer. */

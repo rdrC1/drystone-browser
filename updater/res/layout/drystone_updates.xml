@@ -154,12 +154,11 @@ found in the LICENSE file.
                 android:textColor="?android:attr/textColorSecondary" />
 
             <TextView
-                android:id="@+id/drystone_updates_reopen_restricted"
+                android:id="@+id/drystone_updates_reopen_note"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:lineSpacingExtra="4dp"
-                android:text="@string/drystone_update_reopen_restricted"
                 android:textAppearance="?android:attr/textAppearanceSmall"
                 android:textColor="?android:attr/textColorSecondary" />
         </LinearLayout>

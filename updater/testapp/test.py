@@ -746,6 +746,12 @@ def reopens():
     time.sleep(8)
     assert "BrowserActivity" in in_front() and not told()
     print("ok: opens again by itself with the permission", flush=True)
+    shell(f"am start -W -n {PAGE}")
+    press("Reopen after an update[^\"]*")
+    wait("Android's page to take it back", lambda: APP not in in_front())
+    shell("input keyevent BACK")
+    wait("hint", lambda: "still allows" in screen())
+    print("ok: leads to Android's page when switched off", flush=True)
 
 
 def question_waits():

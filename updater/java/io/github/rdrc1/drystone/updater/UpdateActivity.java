@@ -135,7 +135,11 @@ public final class UpdateActivity extends Activity {
         // Also called when this page itself moves the switch.
         if (chosen == mUpdater.reopens()) return;
         mUpdater.chooseReopen(chosen);
-        if (!chosen || Settings.canDrawOverlays(this)) return;
+        // Android's page is the only place to give the permission, and to take it back.
+        if (chosen == Settings.canDrawOverlays(this)) {
+            show();
+            return;
+        }
         try {
             startActivity(
                     new Intent(
@@ -143,7 +147,7 @@ public final class UpdateActivity extends Activity {
                             Uri.fromParts("package", getPackageName(), null)));
         } catch (ActivityNotFoundException e) {
             Log.w(TAG, "No such setting", e);
-            mReopenSwitch.setChecked(false);
+            show();
         }
     }
 
@@ -363,12 +367,15 @@ public final class UpdateActivity extends Activity {
         mReopen.setVisibility(
                 Build.VERSION.SDK_INT <= Build.VERSION_CODES.BAKLAVA ? View.VISIBLE : View.GONE);
         mReopenSwitch.setChecked(mUpdater.reopens());
-        findViewById(R.id.drystone_updates_reopen_restricted)
-                .setVisibility(
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-                                        && !Settings.canDrawOverlays(this)
-                                ? View.VISIBLE
-                                : View.GONE);
+        boolean allowed = Settings.canDrawOverlays(this);
+        boolean restricts = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM;
+        TextView note = findViewById(R.id.drystone_updates_reopen_note);
+        note.setText(
+                allowed
+                        ? R.string.drystone_update_reopen_allowed
+                        : R.string.drystone_update_reopen_restricted);
+        note.setVisibility(
+                (allowed ? !mUpdater.reopens() : restricts) ? View.VISIBLE : View.GONE);
         // Android asks each time otherwise.
         mOnClose.setVisibility(UpdateJob.installsAlone(this) ? View.VISIBLE : View.GONE);
     }

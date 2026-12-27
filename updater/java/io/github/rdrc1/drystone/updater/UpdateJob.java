@@ -171,7 +171,8 @@ public final class UpdateJob extends JobService {
                         || !updater.isDownloaded(waiting)
                         || !updater.isOnCloseChosen()
                         || !installsAlone(this)
-                        || updater.wasStoppedLately(waiting)) {
+                        || updater.wasStoppedLately(waiting)
+                        || updater.neededUserLately(waiting)) {
                     return;
                 }
                 boolean handedOver = false;
