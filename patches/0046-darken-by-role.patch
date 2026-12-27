@@ -77,16 +77,52 @@ index 9dd2e84..a75e9fc 100644
    gradient->AddColorStops(desc.stops);
  
 diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-index 9861722..d76dfe4 100644
+index 9861722..d6aa759 100644
 --- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-@@ -103,4 +103,5 @@
+@@ -31,4 +31,6 @@
+ #include "third_party/blink/renderer/core/css/resolver/style_adjuster.h"
+ 
++#include <cmath>
++
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/renderer/core/css/properties/longhands.h"
+@@ -93,4 +95,6 @@
+ #include "third_party/blink/renderer/core/style/computed_style_base_constants.h"
+ #include "third_party/blink/renderer/core/style/computed_style_constants.h"
++#include "third_party/blink/renderer/core/style/fill_layer.h"
++#include "third_party/blink/renderer/core/style/style_image.h"
+ #include "third_party/blink/renderer/core/style/style_intrinsic_length.h"
+ #include "third_party/blink/renderer/core/svg/svg_foreign_object_element.h"
+@@ -103,4 +107,5 @@
  #include "third_party/blink/renderer/core/view_transition/view_transition.h"
  #include "third_party/blink/renderer/core/view_transition/view_transition_utils.h"
 +#include "third_party/blink/renderer/platform/graphics/dark_mode_filter.h"
  #include "third_party/blink/renderer/platform/geometry/length.h"
  #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
-@@ -1328,4 +1329,50 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
+@@ -116,4 +121,21 @@ using mojom::blink::FormControlType;
+ namespace {
+ 
++// Drystone: the contrast of two colours, as WCAG defines it.
++float DrystoneLuminance(int r, int g, int b) {
++  auto linear = [](int v) {
++    float c = v / 255.0f;
++    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
++  };
++  return 0.2126f * linear(r) + 0.7152f * linear(g) + 0.0722f * linear(b);
++}
++
++float DrystoneContrast(const Color& text, SkColor box) {
++  float a = DrystoneLuminance(text.Red(), text.Green(), text.Blue()) + 0.05f;
++  float b = DrystoneLuminance(SkColorGetR(box), SkColorGetG(box),
++                              SkColorGetB(box)) +
++            0.05f;
++  return a > b ? a / b : b / a;
++}
++
+ bool IsOverflowClipOrVisible(EOverflow overflow) {
+   return overflow == EOverflow::kClip || overflow == EOverflow::kVisible;
+@@ -1328,4 +1350,82 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
    AdjustForForcedColorsMode(builder, state.GetDocument());
  
 +  // Drystone: with darkened websites, a bright and strongly coloured box (a
@@ -98,21 +134,53 @@ index 9861722..d76dfe4 100644
 +    const Color background = builder.BackgroundColor().Resolve(
 +        builder.GetCurrentColor(), mojom::blink::ColorScheme::kDark);
 +    const SkColor color = background.toSkColor4f().toSkColor();
-+    if (SkColorGetA(color) > 127) {
-+      // Only with dark text: light text on such a box reads better when the
-+      // box is darkened.
-+      const Color text = builder.GetCurrentColor();
-+      const bool dark_text = text.Red() * 299 + text.Green() * 587 +
-+                                 text.Blue() * 114 <
-+                             150000;
++    const Color text = builder.GetCurrentColor();
++    const bool dark_text =
++        text.Red() * 299 + text.Green() * 587 + text.Blue() * 114 < 150000;
++    // A dark box inside a box that keeps its colours, such as a bar of a menu
++    // icon, keeps them too.
++    const bool dark_box = SkColorGetR(color) * 299 + SkColorGetG(color) * 587 +
++                              SkColorGetB(color) * 114 <
++                          100000;
++    if (SkColorGetA(color) > 127 && !dark_box) {
 +      // An empty layer laid behind its neighbour's text cannot tell what
 +      // colour that text is, so it is darkened and the text is lightened.
 +      const bool backdrop = builder.HasOutOfFlowPosition() &&
 +                            !element->hasChildren() &&
 +                            builder.Top() == Length::Fixed(0) &&
 +                            builder.Left() == Length::Fixed(0);
-+      builder.SetDrystoneKeepColors(dark_text && !backdrop &&
-+                                    DarkModeFilter::DrystoneIsAccent(color));
++      // A box in the colour of the whole page is part of the page.
++      bool page_color = false;
++      for (const Element* page : {state.GetDocument().documentElement(),
++                                  static_cast<Element*>(
++                                      state.GetDocument().body())}) {
++        const ComputedStyle* page_style =
++            page ? page->GetComputedStyle() : nullptr;
++        if (page_style &&
++            page_style->BackgroundColor()
++                    .Resolve(page_style->GetCurrentColor(),
++                             mojom::blink::ColorScheme::kDark)
++                    .toSkColor4f()
++                    .toSkColor() == color) {
++          page_color = true;
++        }
++      }
++      // Dark text keeps such a box as it is made. So does light text that is
++      // readable on it as made; fainter light text reads better on a darker
++      // box.
++      builder.SetDrystoneKeepColors(
++          !backdrop && !page_color &&
++          DarkModeFilter::DrystoneIsAccent(color) &&
++          (dark_text || DrystoneContrast(text, color) >= 2.4f));
++    }
++    // A large picture as the background of a box with dark text: the text is
++    // meant for the picture, so the box keeps the site's colours.
++    const FillLayer& layer = builder.BackgroundLayers();
++    if (dark_text && layer.GetImage() && !layer.GetImage()->IsGeneratedImage() &&
++        (layer.SizeType() == EFillSizeType::kContain ||
++         layer.SizeType() == EFillSizeType::kCover) &&
++        ElementTraversal::FirstChild(*element)) {
++      builder.SetDrystoneKeepColors(true);
 +    }
 +  }
 +
@@ -150,10 +218,10 @@ index b2808a3..4351fc4 100644
      return DarkModeFilter::ImageType::kIcon;
    }
 diff --git a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
-index a21d147..e7fd5b3 100644
+index a21d147..570d5d4 100644
 --- a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
 +++ b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
-@@ -18,7 +18,22 @@ class LocalFrame;
+@@ -18,7 +18,30 @@ class LocalFrame;
  inline AutoDarkMode PaintAutoDarkMode(const ComputedStyle& style,
                                        DarkModeFilter::ElementRole role) {
 -  return AutoDarkMode(
@@ -172,6 +240,14 @@ index a21d147..e7fd5b3 100644
 +      }
 +      mode.zoom = style.EffectiveZoom();
 +      mode.borderless = !style.HasBorder();
++    }
++  }
++  // Drystone: on a part of the page with light text, a light line or a
++  // triangle drawn with borders is meant for a dark or coloured ground.
++  if (mode.enabled && role == DarkModeFilter::ElementRole::kBorder) {
++    const Color text = style.VisitedDependentColorFast(GetCSSPropertyColor());
++    if (text.Red() * 299 + text.Green() * 587 + text.Blue() * 114 > 200000) {
++      mode.enabled = false;
 +    }
 +  }
 +  return mode;
@@ -265,7 +341,7 @@ index 8660314..bc04a12 100644
      {
        name: "InForcedColorsMode",
 diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
-index 8e2e8e9..1d32063 100644
+index 8e2e8e9..08ba9dc 100644
 --- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 +++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 @@ -13,4 +13,5 @@
@@ -481,7 +557,7 @@ index 8e2e8e9..1d32063 100644
 +    return immutable_.color_filter->InvertColor(color);
    }
  
-@@ -221,4 +310,102 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
+@@ -221,4 +310,105 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
  }
  
 +// static
@@ -500,6 +576,9 @@ index 8e2e8e9..1d32063 100644
 +  bool dark = lab.L < 0.6f;
 +  bool tiny = (height <= 8 && width <= 64) || (width <= 8 && height <= 64);
 +  if (dark ? tiny : (height <= 6 && width >= 10 && width <= 40))
++    return ElementRole::kShape;
++  // A small coloured square, such as a list bullet, keeps its colour.
++  if (width <= 16 && height <= 16 && lab.Chroma() > 0.03f)
 +    return ElementRole::kShape;
 +  if (height <= 2 && width > 64)
 +    return ElementRole::kBorder;
@@ -584,7 +663,7 @@ index 8e2e8e9..1d32063 100644
 +
  void DarkModeFilter::ApplyFilterToImage(Image* image,
                                          cc::PaintFlags* flags,
-@@ -274,5 +461,9 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
+@@ -274,5 +464,9 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
  
    if (only_dark_on_transparent_) {
 -    return IsDarkOnTransparent(pixmap, src) ? immutable_.image_filter : nullptr;
@@ -595,7 +674,7 @@ index 8e2e8e9..1d32063 100644
 +    return nullptr;
    }
  
-@@ -297,8 +488,5 @@ std::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
+@@ -297,8 +491,5 @@ std::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
    cc::PaintFlags dark_mode_flags = flags;
    SkColor4f flags_color = flags.getColor4f();
 -  if (ShouldApplyToColor(flags_color, role)) {

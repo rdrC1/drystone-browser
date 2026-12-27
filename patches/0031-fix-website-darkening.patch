@@ -1,7 +1,7 @@
 Fix faults of website darkening
 
 Dark text on light grey turned white on light grey, dark logos on transparency
-vanished, pages asking for "only light" stayed bright, and a page without style yet could
+vanished, and a page without style yet could
 paint white.
 
 diff --git a/third_party/blink/renderer/core/css/style_engine.cc b/third_party/blink/renderer/core/css/style_engine.cc
@@ -19,21 +19,6 @@ index 24c3564..f5b014e 100644
 +                                 : mojom::blink::ColorScheme::kLight;
      if (auto* root_element = GetDocument().documentElement()) {
        if (const ComputedStyle* style = root_element->GetComputedStyle()) {
-diff --git a/third_party/blink/renderer/core/style/computed_style.cc b/third_party/blink/renderer/core/style/computed_style.cc
-index f6f08ef..fbf1edd 100644
---- a/third_party/blink/renderer/core/style/computed_style.cc
-+++ b/third_party/blink/renderer/core/style/computed_style.cc
-@@ -3438,5 +3438,9 @@ void ComputedStyleBuilder::SetUsedColorScheme(
-   bool has_light =
-       flags & static_cast<ColorSchemeFlags>(ColorSchemeFlag::kLight);
--  bool has_only = flags & static_cast<ColorSchemeFlags>(ColorSchemeFlag::kOnly);
-+  // Drystone: a page that asks for "only light" is darkened too when the user
-+  // chose to darken websites. There is a switch for each site.
-+  bool has_only =
-+      !force_dark &&
-+      (flags & static_cast<ColorSchemeFlags>(ColorSchemeFlag::kOnly));
-   // The 'only' keyword forbids the UA from overriding the color scheme chosen
-   // by the element, which includes forced darkening.
 diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.cc b/third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.cc
 index 3473c32..3640cf7 100644
 --- a/third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.cc
