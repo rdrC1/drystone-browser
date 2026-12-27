@@ -112,10 +112,15 @@ def last_build(tag):
 
 def passed_comparison(app):
     """Whether a build from nothing gave the same app. No answer yet counts as no."""
-    runs = json.loads(run("gh", "api", "-X", "GET",
-                          "repos/{owner}/{repo}/actions/workflows/compare.yml/runs",
-                          "-f", "branch=main", "-f", "event=workflow_dispatch",
-                          "-f", "status=success", "-f", "per_page=100"))["workflow_runs"]
+    try:
+        runs = json.loads(run("gh", "api", "-X", "GET",
+                              "repos/{owner}/{repo}/actions/workflows/compare.yml/runs",
+                              "-f", "branch=main", "-f", "event=workflow_dispatch",
+                              "-f", "status=success", "-f", "per_page=100"))["workflow_runs"]
+    except (subprocess.CalledProcessError, ValueError) as error:
+        # A release from nothing takes longer, but it must not wait for GitHub to answer.
+        print(f"Can't look up the comparisons: {error}", file=sys.stderr)
+        return False
     return any(r["conclusion"] == "success" and r["head_branch"] == "main"
                and r["display_title"].endswith(f", app {app}") for r in runs)
 

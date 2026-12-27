@@ -116,6 +116,8 @@ class ReleaseTest(unittest.TestCase):
         def last_build(line, runs=(), **issues):
             def run(*command):
                 if any("compare.yml" in part for part in command):
+                    if runs is None:
+                        raise release.subprocess.CalledProcessError(1, command)
                     return json.dumps({"workflow_runs": list(runs)})
                 label = next(part[7:] for part in command if part.startswith("labels="))
                 return json.dumps([{"title": title} for title in issues.get(label[:5], [])])
@@ -143,6 +145,7 @@ class ReleaseTest(unittest.TestCase):
         line = f"{folder} {app}\n"
         self.assertEqual(last_build(line, [good]), folder)
         self.assertEqual(last_build(line), "")
+        self.assertEqual(last_build(line, None), "")
         for bad in ({"conclusion": "failure"}, {"conclusion": "cancelled"}, {"conclusion": None},
                     {"head_branch": "other"}, {"display_title": "Compare 1, app " + "c" * 64}):
             self.assertEqual(last_build(line, [good | bad]), "", bad)
