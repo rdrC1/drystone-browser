@@ -233,7 +233,7 @@ index 8660314..bc04a12 100644
      {
        name: "InForcedColorsMode",
 diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
-index 8e2e8e9..5cf8ec3 100644
+index 8e2e8e9..d0d30a3 100644
 --- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 +++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
 @@ -13,4 +13,5 @@
@@ -424,7 +424,7 @@ index 8e2e8e9..5cf8ec3 100644
 +    return immutable_.color_filter->InvertColor(color);
    }
  
-@@ -221,4 +285,91 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
+@@ -221,4 +285,100 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
  }
  
 +// static
@@ -509,21 +509,30 @@ index 8e2e8e9..5cf8ec3 100644
 +      n = 0.7f;
 +    }
 +  }
-+  if (n == L && k == 1)
++  float alpha = color.fA;
++  // A faded dark text, such as the hint in an empty field, loses more on a
++  // dark page than it did on a white one, so it is faded a little less.
++  if (role == ElementRole::kForeground && L < 0.62f && alpha >= 0.35f &&
++      alpha < 0.9f) {
++    if (chroma > 0.06f)
++      n = std::max(n, 0.78f);
++    alpha = std::max(alpha, std::min(0.9f, 0.62f / n));
++  }
++  if (n == L && k == 1 && alpha == color.fA)
 +    return color;
-+  return FromDrystoneLab({n, lab.a * k, lab.b * k}, color.fA);
++  return FromDrystoneLab({n, lab.a * k, lab.b * k}, alpha);
 +}
 +
  void DarkModeFilter::ApplyFilterToImage(Image* image,
                                          cc::PaintFlags* flags,
-@@ -274,5 +425,5 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
+@@ -274,5 +434,5 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
  
    if (only_dark_on_transparent_) {
 -    return IsDarkOnTransparent(pixmap, src) ? immutable_.image_filter : nullptr;
 +    return IsDarkDrawing(pixmap, src) ? DrawingFilter() : nullptr;
    }
  
-@@ -297,8 +448,5 @@ std::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
+@@ -297,8 +457,5 @@ std::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
    cc::PaintFlags dark_mode_flags = flags;
    SkColor4f flags_color = flags.getColor4f();
 -  if (ShouldApplyToColor(flags_color, role)) {
