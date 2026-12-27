@@ -11,7 +11,7 @@ cd "$work/src"
 
 # A fresh download has new file times. The shared compiler module contains them, so
 # without this no machine could use what another one compiled.
-find . -path ./out -prune -o -type f -print0 | xargs -0 touch --no-dereference --date=2020-01-01
+"$repo/scripts/reuse.py" date "$work"
 
 mkdir -p out/release
 {

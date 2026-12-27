@@ -1,0 +1,108 @@
+# TEMPORARY, never merge: measures how fast a build is that continues from an earlier one.
+name: Trial of reusing a build
+on:
+  push:
+    branches: [claude/project-thread-of6si7]
+    paths: [.github/workflows/reuse-trial.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: reuse-trial
+  cancel-in-progress: true
+
+env:
+  VERSION: 159.0.8154.112
+  TARGET_CPU: arm64
+  # Its compiled files are still there.
+  SHARES: 52035667530
+  OLD: 6c80869d55a95a2398176b56a1f5128accc5a3f8
+  DARK: 5ba3615
+  UPDATER: df1315f
+
+jobs:
+  # "old": the app of last night, and its output folder is kept.
+  # "zero": the changed app from nothing, to compare with.
+  whole:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [old, zero]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the app's files
+        env:
+          APP: ${{ matrix.app }}
+        run: .github/trial.sh "$APP"
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: share-*
+          merge-multiple: true
+          path: ${{ env.WORK }}/shares
+          run-id: ${{ env.SHARES }}
+          github-token: ${{ github.token }}
+      - name: Unpack
+        run: |
+          for share in "$WORK"/shares/*.tar; do
+            tar -xf "$share" -C "$WORK"
+            rm "$share"
+          done
+      - name: Build
+        run: scripts/finish.sh "$WORK"
+      - name: Checksums
+        run: cd "$WORK/src/out/release" && sha256sum libchrome.so apks/ChromePublic.apk
+      - name: Remember the source
+        run: time scripts/reuse.py remember "$WORK"
+      - name: Pack
+        run: time scripts/out_folder.sh pack "$WORK" "$WORK/out.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: out-${{ matrix.app }}
+          path: ${{ env.WORK }}/out.tar.zst
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-${{ matrix.app }}
+          path: ${{ env.WORK }}/src/out/release/apks/ChromePublic.apk
+          compression-level: 0
+          retention-days: 2
+
+  again:
+    needs: whole
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the app's files
+        run: .github/trial.sh zero
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: out-old
+          path: ${{ env.WORK }}
+      - name: Unpack
+        run: |
+          scripts/out_folder.sh unpack "$WORK" "$WORK/out.tar.zst"
+          rm "$WORK/out.tar.zst"
+      - name: Build
+        run: scripts/finish.sh "$WORK"
+      - name: Checksums
+        run: cd "$WORK/src/out/release" && sha256sum libchrome.so apks/ChromePublic.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-again
+          path: ${{ env.WORK }}/src/out/release/apks/ChromePublic.apk
+          compression-level: 0
+          retention-days: 2
