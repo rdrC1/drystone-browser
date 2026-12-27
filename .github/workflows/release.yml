@@ -30,6 +30,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       code: ${{ steps.plan.outputs.code }}
+      last_build: ${{ steps.plan.outputs.last_build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +63,8 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
       code: ${{ needs.plan.outputs.code }}
       upload: true
+      last_build: ${{ needs.plan.outputs.last_build }}
+      keep: true
 
   # The only job that sees the key. It runs nothing but our own scripts and Android's tools.
   sign:
@@ -132,7 +135,7 @@ jobs:
         run: scripts/test_signed_app.sh signed/Drystone.apk
 
   publish:
-    needs: [plan, sign, test]
+    needs: [plan, build, sign, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -154,7 +157,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: scripts/publish.sh "$VERSION" "$TAG" signed
+          FOLDER: ${{ needs.build.outputs.folder }}
+        run: scripts/publish.sh "$VERSION" "$TAG" signed "$FOLDER"
+
+  # Did continuing from the last release give the same app as a build from nothing?
+  compare:
+    needs: [plan, build, publish]
+    if: needs.build.outputs.again == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          CODE: ${{ needs.plan.outputs.code }}
+          APP: ${{ needs.build.outputs.app }}
+        run: |
+          gh workflow run compare.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f version="$VERSION" -f code="$CODE" -f ref="$GITHUB_SHA" -f app="$APP"
 
   new-addresses:
     needs: [plan, build]

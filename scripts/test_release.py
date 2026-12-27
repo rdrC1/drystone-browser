@@ -108,6 +108,27 @@ class ReleaseTest(unittest.TestCase):
                 release.plan()
             self.assertEqual((result["tag"], result["code"]), ("160.0.8195.60-1", 819506001))
 
+    def test_continues_only_from_a_sound_build(self):
+        def last_build(line, **issues):
+            def run(*command):
+                label = next(part[7:] for part in command if part.startswith("labels="))
+                return json.dumps([{"title": title} for title in issues.get(label[:5], [])])
+            with tempfile.TemporaryDirectory() as folder:
+                path = pathlib.Path(folder, "last-build.txt")
+                if line is not None:
+                    path.write_text(line)
+                with (unittest.mock.patch.object(release, "LAST_BUILD", path),
+                      unittest.mock.patch.object(release, "run", run)):
+                    return release.last_build("1.0.1.1")
+
+        self.assertEqual(last_build("last-build-arm64-1-1-finish abc\n"),
+                         "last-build-arm64-1-1-finish abc")
+        self.assertEqual(last_build(None), "")
+        self.assertEqual(last_build(" \n"), "")
+        self.assertEqual(last_build("a b\n", build=["Release 1 differs"]), "")
+        self.assertEqual(last_build("a b\n", relea=["Release 1.0.1.1 failed"]), "")
+        self.assertEqual(last_build("a b\n", relea=["Release 1.0.1.2 failed"]), "a b")
+
     def test_never_goes_back(self):
         old, new = "159.0.8154.112", "160.0.8195.60"
         self.assertIsNone(release.next_release(old, [new], False))

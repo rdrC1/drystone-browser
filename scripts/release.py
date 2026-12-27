@@ -26,10 +26,13 @@ TEST_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone.test"'
 FINAL_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone"'
 # Every release there ever was, also deleted ones: their version codes are used up.
 HISTORY = REPO / "releases.txt"
+# The output folder that the last release left: its name in GitHub's cache and its checksum.
+LAST_BUILD = REPO / "last-build.txt"
 # A change in one of these changes the app.
 SOURCES = ["args.gn", "dark/BUILD.gn", "dark/edge", "dark/java", "dark/res", "icons/overlay",
            "patches", "safe_browsing/BUILD.gn", "safe_browsing/java", "safe_browsing/res",
-           "scripts/prepare.sh", "updater/BUILD.gn", "updater/java", "updater/res"]
+           "scripts/prepare.sh", "speed-profile.txt", "updater/BUILD.gn", "updater/java",
+           "updater/res"]
 
 
 def version_code(version, revision):
@@ -90,6 +93,19 @@ def attempt_allowed(tag, commit, now=None):
     return len(times) < 2 or now - times[-1] > datetime.timedelta(hours=20)
 
 
+def last_build(tag):
+    """What the next build may continue from, or nothing for a build from nothing."""
+    def issues(label):
+        return json.loads(run("gh", "api", "-X", "GET", "repos/{owner}/{repo}/issues",
+                              "-f", "state=open", "-f", f"labels={label}", "-f", "per_page=100"))
+    if not LAST_BUILD.exists() or issues("build-differs"):
+        return ""
+    # A second attempt must not fail for the same reason.
+    if any(issue["title"] == failure_title(tag) for issue in issues("release-failed")):
+        return ""
+    return LAST_BUILD.read_text().strip()
+
+
 def failure_title(tag):
     return f"Release {tag} failed"
 
@@ -114,7 +130,8 @@ def plan():
         print(f"{tag} failed twice with these changes. The next attempt is a day after the last.")
         return output(needed="false")
     print(f"Next release: {tag}")
-    output(needed="true", version=result[0], tag=tag, code=version_code(*result))
+    output(needed="true", version=result[0], tag=tag, code=version_code(*result),
+           last_build=last_build(tag))
 
 
 def output(**values):

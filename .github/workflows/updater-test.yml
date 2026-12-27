@@ -65,6 +65,8 @@ jobs:
       - run: scripts/test_release.py
       - run: scripts/test_next_part.py
       - run: scripts/test_list_objects.py
+      - run: scripts/test_reuse.py
+      - run: scripts/test_small_build.py
       # As in a rehearsal of a release: everything has to work without the preinstalled tools.
       - uses: ./.github/actions/make-room
       # Before the emulator, which would install them too.

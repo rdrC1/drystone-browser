@@ -30,7 +30,8 @@ The repository holds only our changes, not Chromium itself.
 | `scripts/release.py`, `scripts/sign.sh`, `scripts/publish.sh` | The steps of a release |
 | `tools/signing-key.html` | Creates and checks the signing key, without a network |
 | `.github/workflows/release.yml` | Follows new Chromium versions |
-| `.github/workflows/fast-build.yml` | Builds the app on 16 machines at once, started by hand |
+| `.github/workflows/fast-build.yml` | Builds the app: small changes on one machine, everything on 16, started by hand |
+| `.github/workflows/compare.yml` | Builds a release again from nothing and compares the two |
 
 ## Build
 
