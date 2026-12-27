@@ -25,6 +25,7 @@ The repository holds only our changes, not Chromium itself.
 | `scripts/configure.sh`, `scripts/environment.sh` | Settings both of these use |
 | `scripts/compressed_disk.sh` | Makes room for the build on a small disk |
 | `safe_browsing/` | Texts about dangerous sites |
+| `docs/help.md` | The page behind "Help" in the menu |
 | `updater/` | The app's own updater, with a test app |
 | `scripts/release.py`, `scripts/sign.sh`, `scripts/publish.sh` | The steps of a release |
 | `tools/signing-key.html` | Creates and checks the signing key, without a network |

@@ -93,6 +93,10 @@ final class DangerListStore {
     /** Fetches a newer file if there is one. Without success, the old one stays. */
     void update(String name) throws IOException {
         synchronized (sLock) {
+            // Room for the packed and the unpacked file. Without it, each try would download in vain.
+            if (mContext.getNoBackupFilesDir().getUsableSpace() < 2L * DangerList.MAX_BYTES) {
+                throw new IOException("Not enough free space");
+            }
             DangerList old = load(name);
             HttpURLConnection connection =
                     (HttpURLConnection) new URL(address(name)).openConnection();
@@ -146,6 +150,8 @@ final class DangerListStore {
                 list.verify();
                 checkTime(list, old);
             } catch (IOException e) {
+                // The file may be good, but there was no room to unpack it.
+                if (folder.getUsableSpace() < DangerList.MAX_BYTES) throw e;
                 // It would be the same file the next time.
                 mPrefs.edit()
                         .putString(PREF_REFUSED + name, etag)
