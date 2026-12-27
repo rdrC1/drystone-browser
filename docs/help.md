@@ -14,8 +14,8 @@ browser first.
 
 ## Updates
 
-Drystone looks for updates by itself. You can also do it by hand under **Settings > Updates**. Google
-Play Protect may offer to scan a new version, because it asks about apps that it hasn't seen yet.
+Drystone looks for updates by itself. You can also do it by hand under **Settings > About Drystone >
+Updates**. Google Play Protect may offer to scan a new version, because it asks about apps that it hasn't seen yet.
 
 Please don't leave updates out: they close security holes.
 
@@ -27,8 +27,8 @@ Please don't leave updates out: they close security holes.
   yet**.
 - **3D graphics or AI on a page don't work:** a few sites need WebGPU, which is off. The switch is
   under **Settings > Privacy and security**.
-- **A site looks wrong when it is dark:** switch the darkening off for that site in the menu, or for
-  all sites under **Settings > Theme**.
+- **A site looks wrong when it is dark:** switch "Dark theme" off in the menu for that site, or for
+  all sites under **Settings > Appearance > Theme**.
 
 ## A red warning page
 
