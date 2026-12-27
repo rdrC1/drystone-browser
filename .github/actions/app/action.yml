@@ -76,7 +76,7 @@ runs:
         scripts/out_folder.sh pack "$WORK" last-build.tar.zst
         sum=$(sha256sum < last-build.tar.zst | cut -d ' ' -f 1)
         { echo "key=$KEY"; echo "sum=$sum"; } >> "$GITHUB_OUTPUT"
-        echo "Output folder: \`$KEY $sum\`" >> "$GITHUB_STEP_SUMMARY"
+        echo "Output folder: \`$KEY $sum\`" | tee -a "$GITHUB_STEP_SUMMARY"
     # The app is ready without it, so a failure here must not stop a release.
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.keep == 'true'
