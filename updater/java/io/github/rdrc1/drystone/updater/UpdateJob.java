@@ -90,6 +90,7 @@ public final class UpdateJob extends JobService {
     static void installOnceClosed(Context context, long delay) {
         // A moment later, because Android ends all processes of an app one second after it was swiped
         // away. A job that is starting at that moment is ended too and only tried again much later.
+        // It can take half a minute anyway: Android looks for delayed jobs at most every 30 seconds.
         context.getSystemService(JobScheduler.class)
                 .schedule(
                         job(context, INSTALL_ONCE_CLOSED)

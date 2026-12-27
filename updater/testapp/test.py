@@ -686,7 +686,8 @@ def on_close():
     print("ok: gives up if the app is opened again at once", flush=True)
     swipe_away()
     start = time.time()
-    wait("update after closing", lambda: installed() == 2, seconds=20)
+    # Android looks for delayed jobs at most every 30 seconds.
+    wait("update after closing", lambda: installed() == 2, seconds=50)
     print(f"ok: installed {time.time() - start:.0f} seconds after closing", flush=True)
     time.sleep(10)
     assert not told() and APP not in in_front()
