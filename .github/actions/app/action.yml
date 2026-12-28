@@ -34,7 +34,8 @@ runs:
       run: |
         df -h / "$WORK"
         cd "$WORK/src/out/release/apks"
-        { echo '```'; ls -l ChromePublic.apk; sha256sum ChromePublic.apk; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        { echo '```'; ls -l ChromePublic.apk; sha256sum ChromePublic.apk; echo '```'; } |
+          tee -a "$GITHUB_STEP_SUMMARY"
     - name: Check that the APK may be published
       if: inputs.version
       shell: bash
