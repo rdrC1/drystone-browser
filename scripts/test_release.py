@@ -55,6 +55,14 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(newest(("159.0.8154.58", 0.4975), ("159.0.8154.107", 0.24875)),
                          "159.0.8154.107")
         self.assertEqual(newest(("99.0.1.1", 0.5), ("100.0.1.1", 0.5)), "100.0.1.1")
+        # Lacks fixes that 159.0.8154.112 has, however many phones get it.
+        last = ("159.0.8154.112", 0.5)
+        for version in "160.0.8195.60", "160.0.8195.77":
+            self.assertEqual(newest((version, 0.5), last), last[0])
+            with self.assertRaises(ValueError):
+                newest((version, 1))
+        for version in "160.0.8195.78", "160.0.8200.1", "161.0.8230.5":
+            self.assertEqual(newest((version, 0.5), last), version)
         withdrawn = {"version": "161.0.1.1", "fraction": 1, "serving": {"endTime": "2026-12-25"}}
         nothing = {"version": "161.0.1.1", "fraction": None, "serving": {}}
         for answer in {"releases": [withdrawn]}, {"releases": [nothing]}, {}, [], None:
