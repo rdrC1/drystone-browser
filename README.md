@@ -3,7 +3,24 @@
 The goal: a Chromium browser for Android without Google's sign-in, usage reports and tracking.
 Passwords and passkeys go to whichever password manager the phone uses.
 
-**Status: early. There is no installable app yet.**
+**Status: early.** Please report what doesn't work.
+
+## Install
+
+You need Android 10 or newer on a 64-bit ARM phone, which nearly all current phones are.
+
+1. Open the [newest release](https://github.com/rdrC1/drystone-browser/releases/latest) on the phone
+   and download `Drystone.apk`.
+2. Open the file. Android asks once whether your browser may install apps.
+3. From then on Drystone [updates itself](#updates).
+
+Every release is signed with the same key. This is the SHA-256 of its certificate, which
+`apksigner verify --print-certs Drystone.apk` shows as well:
+
+    5aaca47977677f788bc4a35eca76db37688341b86f97f68115f459fe58c2a1b5
+
+[Help](docs/help.md) says what is different from other browsers. Google Password Manager doesn't
+offer passkeys in Drystone yet. Others, such as Bitwarden, do.
 
 ## How it works
 
@@ -38,6 +55,9 @@ You need x86-64 Ubuntu 24.04 with at least 16 GB of memory and 70 GB of free dis
 
     scripts/prepare.sh ~/drystone-work
     scripts/build.sh ~/drystone-work
+
+This makes a test app. It has the id `io.github.rdrc1.drystone.test` and Chromium's public test key,
+never turns into the real app and does not receive updates.
 
 ## Patches
 
@@ -92,7 +112,7 @@ After "Update now", Android 17 opens the app again. Older versions don't, so a n
 back to the open tabs.
 
 A workflow looks for new stable Chromium versions every four hours, then builds, signs, tests and
-publishes them. It is not switched on yet. [docs/releasing.md](docs/releasing.md) has the details.
+publishes them. [docs/releasing.md](docs/releasing.md) has the details.
 
 ## Dangerous sites
 
@@ -105,11 +125,6 @@ This is a basic protection that misses most new sites. Of 131 phishing hosts tha
 feed of OpenPhish in the night to 26 December 2026, the lists of the evening before knew 21%.
 Whoever controls this repository controls the lists, as with the app itself.
 [safe_browsing/about-the-list.md](safe_browsing/about-the-list.md) says where they come from.
-
-## Not settled yet
-
-- Test builds use the id `io.github.rdrc1.drystone.test` and Chromium's public test key.
-  They never turn into the real app and do not receive updates.
 
 ## Privacy and terms
 

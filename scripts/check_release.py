@@ -27,6 +27,8 @@ RELEASES = ("https://versionhistory.googleapis.com/v1/chrome/platforms/android/c
 # Google gives the next major version to 0.25% of phones a week or two early. Fixes for the version
 # that everybody else has can still be missing there, and phones never go back to an older one.
 MIN_SHARE = 0.05
+# The first 160 that has all fixes of 159.0.8154.112. Earlier ones are never released.
+FIRST_160 = (160, 0, 8195, 78)
 CHROMIUM = "https://chromium.googlesource.com/chromium/src/+/refs/tags/{}/"
 MOVED = pathlib.Path(
     "chrome/browser/ui/android/theme/java/res/drawable/chrome_logo_24dp.xml")
@@ -55,7 +57,8 @@ def newest_stable():
     try:
         # The filter already leaves out versions that were taken back. Better check it.
         versions = [r["version"] for r in json.loads(fetch(RELEASES))["releases"]
-                    if "endTime" not in r["serving"] and r.get("fraction", 0) >= MIN_SHARE]
+                    if "endTime" not in r["serving"] and r.get("fraction", 0) >= MIN_SHARE
+                    and not (160,) <= as_numbers(r["version"]) < FIRST_160]
     except (KeyError, TypeError) as error:
         raise ValueError(f"unknown answer from Google's version history: {error!r}") from error
     if not versions:
