@@ -77,7 +77,7 @@ index 9dd2e84..a75e9fc 100644
    gradient->AddColorStops(desc.stops);
  
 diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-index 9861722..0affe6f 100644
+index 9861722..8775f86 100644
 --- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 @@ -31,4 +31,6 @@
@@ -122,7 +122,7 @@ index 9861722..0affe6f 100644
 +
  bool IsOverflowClipOrVisible(EOverflow overflow) {
    return overflow == EOverflow::kClip || overflow == EOverflow::kVisible;
-@@ -1328,4 +1350,122 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
+@@ -1328,4 +1350,106 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
    AdjustForForcedColorsMode(builder, state.GetDocument());
  
 +  // Drystone: with darkened websites, a bright and strongly coloured box (a
@@ -201,22 +201,6 @@ index 9861722..0affe6f 100644
 +        !(behind->Width().IsFixed() && behind->Width().Pixels() < 200) &&
 +        text.Red() * 299 + text.Green() * 587 + text.Blue() * 114 < 150000) {
 +      builder.SetDrystoneKeepColors(true);
-+    }
-+  }
-+
-+  // Drystone: dark text laid over a <picture> beside it, such as the headline
-+  // of a shop's card, is meant for that picture, so it stays dark.
-+  if (builder.DarkColorScheme() && builder.ColorSchemeForced() && element &&
-+      builder.HasOutOfFlowPosition() && element->parentNode()) {
-+    const Color text = builder.GetCurrentColor();
-+    if (text.Red() * 299 + text.Green() * 587 + text.Blue() * 114 < 150000 &&
-+        ElementTraversal::FirstChild(*element)) {
-+      for (const Element& sibling :
-+           ElementTraversal::ChildrenOf(*element->parentNode())) {
-+        if (sibling.HasTagName(html_names::kPictureTag)) {
-+          builder.SetDrystoneKeepColors(true);
-+        }
-+      }
 +    }
 +  }
 +
