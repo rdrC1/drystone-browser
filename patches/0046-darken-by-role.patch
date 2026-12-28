@@ -77,7 +77,7 @@ index 9dd2e84..a75e9fc 100644
    gradient->AddColorStops(desc.stops);
  
 diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-index 9861722..17ab3e2 100644
+index 9861722..8775f86 100644
 --- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 @@ -31,4 +31,6 @@
@@ -122,7 +122,7 @@ index 9861722..17ab3e2 100644
 +
  bool IsOverflowClipOrVisible(EOverflow overflow) {
    return overflow == EOverflow::kClip || overflow == EOverflow::kVisible;
-@@ -1328,4 +1350,104 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
+@@ -1328,4 +1350,106 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
    AdjustForForcedColorsMode(builder, state.GetDocument());
  
 +  // Drystone: with darkened websites, a bright and strongly coloured box (a
@@ -208,7 +208,9 @@ index 9861722..17ab3e2 100644
 +  // a black close button made white, counts on the colours as made.
 +  if (builder.DarkColorScheme() && builder.ColorSchemeForced()) {
 +    for (const auto& operation : builder.Filter().Operations()) {
-+      if (operation->GetType() == FilterOperation::OperationType::kInvert) {
++      if (operation->GetType() == FilterOperation::OperationType::kInvert &&
++          To<BasicComponentTransferFilterOperation>(*operation).Amount() >
++              0.5) {
 +        builder.SetDrystoneKeepColors(true);
 +      }
 +    }
