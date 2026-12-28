@@ -1,0 +1,52 @@
+name: Trial, last job of both night builds with checksums
+on:
+  push:
+    branches: [claude/project-thread-of6si7]
+permissions:
+  contents: read
+  actions: read
+env:
+  TARGET_CPU: arm64
+jobs:
+  finish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - way: continued
+            run: 52179421978
+            line: last-build-arm64-52150643546-1-finish 8467779065c11c59edbd997d7877f1738e015e9fe98455967c833e2378cfe475
+          - way: nothing
+            run: 52184269520
+            line: ''
+    name: ${{ matrix.way }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/release.py apply 159.0.8154.107 815410700
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/last-build
+        with:
+          line: ${{ matrix.line }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: share-*
+          merge-multiple: true
+          path: ${{ env.WORK }}/shares
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - name: Unpack
+        run: |
+          for share in "$WORK"/shares/*.tar; do
+            tar -xf "$share" -C "$WORK"
+            rm "$share"
+          done
+      - run: scripts/finish.sh "$WORK"
+      - name: Checksums
+        run: |
+          cd "$WORK/src/out/release"
+          sha256sum libchrome.so apks/ChromePublic.apk
+          unzip -v apks/ChromePublic.apk | sort -k 8
