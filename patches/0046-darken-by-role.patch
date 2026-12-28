@@ -77,7 +77,7 @@ index 9dd2e84..a75e9fc 100644
    gradient->AddColorStops(desc.stops);
  
 diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-index 9861722..d4fdb22 100644
+index 9861722..17ab3e2 100644
 --- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 @@ -31,4 +31,6 @@
@@ -207,7 +207,7 @@ index 9861722..d4fdb22 100644
 +  // Drystone: a site that turns something over with an invert filter, such as
 +  // a black close button made white, counts on the colours as made.
 +  if (builder.DarkColorScheme() && builder.ColorSchemeForced()) {
-+    for (const auto& operation : builder.FilterInternal().Operations()) {
++    for (const auto& operation : builder.Filter().Operations()) {
 +      if (operation->GetType() == FilterOperation::OperationType::kInvert) {
 +        builder.SetDrystoneKeepColors(true);
 +      }
