@@ -54,9 +54,13 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content) - start))
         self.end_headers()
         end = len(content)
-        if Releases.cut_after and not self.path.endswith(".json"):
-            end, Releases.cut_after = start + Releases.cut_after, None
+        cut = Releases.cut_after if not self.path.endswith(".json") else None
+        if cut:
+            end = start + cut
         self.wfile.write(content[start:end])
+        # Android may stop the job before it got this far. Then the next request is cut instead.
+        if cut:
+            Releases.cut_after = None
         self.close_connection = True
 
     def redirect(self, path):
