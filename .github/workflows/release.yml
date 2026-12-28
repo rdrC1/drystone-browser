@@ -15,8 +15,8 @@ concurrency:
   group: release
 
 env:
-  # "yes" starts automatic releases. Before that, only the plan runs.
-  RELEASES: 'no'
+  # Anything but "yes" stops automatic releases: only the plan runs then.
+  RELEASES: 'yes'
 
 jobs:
   plan:
