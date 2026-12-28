@@ -77,7 +77,7 @@ index 9dd2e84..a75e9fc 100644
    gradient->AddColorStops(desc.stops);
  
 diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
-index 9861722..74d91ea 100644
+index 9861722..e9b9211 100644
 --- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
 @@ -29,6 +29,9 @@
@@ -125,7 +125,7 @@ index 9861722..74d91ea 100644
 +
  bool IsOverflowClipOrVisible(EOverflow overflow) {
    return overflow == EOverflow::kClip || overflow == EOverflow::kVisible;
-@@ -1328,4 +1351,110 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
+@@ -1328,4 +1351,114 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
    AdjustForForcedColorsMode(builder, state.GetDocument());
  
 +  // Drystone: with darkened websites, a bright and strongly coloured box (a
@@ -180,15 +180,19 @@ index 9861722..74d91ea 100644
 +    // meant for the picture, so the box keeps the site's colours.
 +    const FillLayer& layer = builder.BackgroundInternal();
 +    if (dark_text && layer.GetImage() && !layer.GetImage()->IsGeneratedImage() &&
-+        // A vector picture is darkened inside itself, so its text has to be
-+        // darkened with it.
-+        !layer.GetImage()->CssValue()->CssText().Contains(".svg") &&
-+        !layer.GetImage()->CssValue()->CssText().Contains("image/svg") &&
 +        (layer.SizeType() == EFillSizeType::kContain ||
 +         layer.SizeType() == EFillSizeType::kCover) &&
 +        !(builder.Width().IsFixed() && builder.Width().Pixels() < 200) &&
 +        ElementTraversal::FirstChild(*element)) {
-+      builder.SetDrystoneKeepColors(true);
++      // A vector picture may be see-through. In a box without a colour of its
++      // own the text then lies on the darkened page, so it is darkened too.
++      const bool see_through_vector =
++          SkColorGetA(color) < 128 &&
++          (layer.GetImage()->CssValue()->CssText().contains(".svg") ||
++           layer.GetImage()->CssValue()->CssText().contains("image/svg"));
++      if (!see_through_vector) {
++        builder.SetDrystoneKeepColors(true);
++      }
 +    }
 +  }
 +
