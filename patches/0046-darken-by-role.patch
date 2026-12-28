@@ -267,7 +267,7 @@ index a21d147..fe50e09 100644
  }
  
 diff --git a/third_party/blink/renderer/core/paint/svg_root_painter.cc b/third_party/blink/renderer/core/paint/svg_root_painter.cc
-index 28d61a8..ce8b4d5 100644
+index 28d61a8..4049c1a 100644
 --- a/third_party/blink/renderer/core/paint/svg_root_painter.cc
 +++ b/third_party/blink/renderer/core/paint/svg_root_painter.cc
 @@ -5,4 +5,5 @@
@@ -282,7 +282,7 @@ index 28d61a8..ce8b4d5 100644
 +#include "third_party/blink/renderer/core/css/properties/longhands.h"
  #include "third_party/blink/renderer/core/paint/paint_auto_dark_mode.h"
  #include "third_party/blink/renderer/core/paint/paint_info.h"
-@@ -20,4 +22,83 @@
+@@ -20,4 +22,86 @@
  namespace blink {
  
 +namespace {
@@ -332,10 +332,13 @@ index 28d61a8..ce8b4d5 100644
 +      object = object->NextInPreOrderAfterChildren(&root);
 +      continue;
 +    }
++    if (object->IsSVGShape()) {
++      // Lines without a fill count too: a plate has to carry them as well.
++      all.Union(object->ObjectBoundingBox());
++    }
 +    if (object->IsSVGShape() && object->Style().HasFill() &&
 +        object->Style().FillPaint().IsColor()) {
 +      const gfx::RectF box = object->ObjectBoundingBox();
-+      all.Union(box);
 +      const Color fill =
 +          object->Style().VisitedDependentColor(GetCSSPropertyFill());
 +      if (fill.Alpha() > 0.5f &&
@@ -366,13 +369,13 @@ index 28d61a8..ce8b4d5 100644
 +
  gfx::Rect SVGRootPainter::PixelSnappedSize(
      const PhysicalOffset& paint_offset) const {
-@@ -87,4 +168,5 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+@@ -87,4 +171,5 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
  
    std::optional<GraphicsContext::ScopedAutoDarkModeState> dark_mode_state;
 +  bool sprite_sheet = false;
    if (RuntimeEnabledFeatures::AutoDarkModeSVGSizeThresholdEnabled() &&
        layout_svg_root_.Style().ForceDark()) {
-@@ -97,8 +179,13 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+@@ -97,8 +182,13 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
      // icon-sized SVG embedded inside a larger (paused) SVG re-enable inversion
      // for itself.
 +    // Drystone: each icon of a sheet is judged by itself, further down.
@@ -389,7 +392,7 @@ index 28d61a8..ce8b4d5 100644
 +          !IsDrystoneLineDrawing(layout_svg_root_)));
      dark_mode_state.emplace(paint_info.context, pause_dark_mode);
    }
-@@ -110,4 +197,10 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+@@ -110,4 +200,10 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
            .PaintLayerForReplacedNormalFlowStackingContext(paint_info);
      } else {
 +      std::optional<GraphicsContext::ScopedAutoDarkModeState> part_state;
