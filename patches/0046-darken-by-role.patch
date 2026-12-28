@@ -1,0 +1,965 @@
+Darken websites by what each colour is used for
+
+Backgrounds, borders, text and drawings each have their own rule, in the lightness the
+eye sees, so that surfaces stay apart and hues are kept. Bright coloured boxes keep their
+colours, gradients and dark logos are handled, and the red warning page stays red.
+
+diff --git a/chrome/renderer/chrome_render_frame_observer.cc b/chrome/renderer/chrome_render_frame_observer.cc
+index 5807ed6..b4a96dc 100644
+--- a/chrome/renderer/chrome_render_frame_observer.cc
++++ b/chrome/renderer/chrome_render_frame_observer.cc
+@@ -352,5 +352,6 @@ void ChromeRenderFrameObserver::DidCreateNewDocument() {
+               " --color-sys-base: #000; --color-sys-surface: #000;"
+               " --color-primary-background: #000; }"
+-              "html, body { background: #000 !important; } }"),
++              "html:not(:has(> body.safe-browsing)),"
++              "body:not(.safe-browsing) { background: #000 !important; } }"),
+           nullptr, blink::WebCssOrigin::kUser);
+     }
+diff --git a/third_party/blink/renderer/core/css/css_gradient_value.cc b/third_party/blink/renderer/core/css/css_gradient_value.cc
+index 9dd2e84..a75e9fc 100644
+--- a/third_party/blink/renderer/core/css/css_gradient_value.cc
++++ b/third_party/blink/renderer/core/css/css_gradient_value.cc
+@@ -51,4 +51,5 @@
+ #include "third_party/blink/renderer/core/css_value_keywords.h"
+ #include "third_party/blink/renderer/core/dom/text_link_colors.h"
++#include "third_party/blink/renderer/platform/graphics/dark_mode_filter.h"
+ #include "third_party/blink/renderer/platform/geometry/calculation_expression_node.h"
+ #include "third_party/blink/renderer/platform/geometry/evaluation_input.h"
+@@ -657,4 +658,25 @@ void AdjustGradientRadiiForOffsetRange(CSSGradientValue::GradientDesc& desc,
+ }  // namespace
+ 
++// Drystone: on a darkened page the colours of a gradient are darkened like
++// other backgrounds, or lightened when the gradient fills text.
++static void DarkenGradientStops(CSSGradientValue::GradientDesc& desc,
++                                const ComputedStyle& style) {
++  if (!style.ForceDark()) {
++    return;
++  }
++  // Text that is filled by its background has no colour of its own.
++  const bool fills_text =
++      style.BackgroundLayers().Clip() == EFillBox::kText ||
++      style.VisitedDependentColor(GetCSSPropertyWebkitTextFillColor())
++          .IsFullyTransparent();
++  const auto role = fills_text
++                        ? DarkModeFilter::ElementRole::kForeground
++                        : DarkModeFilter::ElementRole::kBackground;
++  for (auto& stop : desc.stops) {
++    stop.color = Color::FromSkColor4f(
++        DarkModeFilter::DrystoneColor(stop.color.toSkColor4f(), role));
++  }
++}
++
+ void CSSGradientValue::AddStops(
+     CSSGradientValue::GradientDesc& desc,
+@@ -1461,4 +1483,5 @@ std::unique_ptr<Gradient> CSSLinearGradientValue::CreateGradient(
+   gradient->SetColorInterpolationSpace(color_interpolation_space_,
+                                        hue_interpolation_method_);
++  DarkenGradientStops(desc, style);
+   gradient->AddColorStops(desc.stops);
+ 
+@@ -2021,4 +2044,5 @@ std::unique_ptr<Gradient> CSSRadialGradientValue::CreateGradient(
+   gradient->SetColorInterpolationSpace(color_interpolation_space_,
+                                        hue_interpolation_method_);
++  DarkenGradientStops(desc, style);
+   gradient->AddColorStops(desc.stops);
+ 
+@@ -2274,4 +2298,5 @@ std::unique_ptr<Gradient> CSSConicGradientValue::CreateGradient(
+   gradient->SetColorInterpolationSpace(color_interpolation_space_,
+                                        hue_interpolation_method_);
++  DarkenGradientStops(desc, style);
+   gradient->AddColorStops(desc.stops);
+ 
+@@ -2422,4 +2447,5 @@ std::unique_ptr<Gradient> CSSConstantGradientValue::CreateGradient(
+   gradient->SetColorInterpolationSpace(color_interpolation_space_,
+                                        hue_interpolation_method_);
++  DarkenGradientStops(desc, style);
+   gradient->AddColorStops(desc.stops);
+ 
+diff --git a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
+index 9861722..e9b9211 100644
+--- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
++++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
+@@ -29,6 +29,9 @@
+  */
+ 
++#include "third_party/blink/renderer/core/css/css_value.h"
+ #include "third_party/blink/renderer/core/css/resolver/style_adjuster.h"
+ 
++#include <cmath>
++
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/renderer/core/css/properties/longhands.h"
+@@ -93,4 +96,6 @@
+ #include "third_party/blink/renderer/core/style/computed_style_base_constants.h"
+ #include "third_party/blink/renderer/core/style/computed_style_constants.h"
++#include "third_party/blink/renderer/core/style/fill_layer.h"
++#include "third_party/blink/renderer/core/style/style_image.h"
+ #include "third_party/blink/renderer/core/style/style_intrinsic_length.h"
+ #include "third_party/blink/renderer/core/svg/svg_foreign_object_element.h"
+@@ -103,4 +108,5 @@
+ #include "third_party/blink/renderer/core/view_transition/view_transition.h"
+ #include "third_party/blink/renderer/core/view_transition/view_transition_utils.h"
++#include "third_party/blink/renderer/platform/graphics/dark_mode_filter.h"
+ #include "third_party/blink/renderer/platform/geometry/length.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+@@ -116,4 +122,21 @@ using mojom::blink::FormControlType;
+ namespace {
+ 
++// Drystone: the contrast of two colours, as WCAG defines it.
++float DrystoneLuminance(int r, int g, int b) {
++  auto linear = [](int v) {
++    float c = v / 255.0f;
++    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
++  };
++  return 0.2126f * linear(r) + 0.7152f * linear(g) + 0.0722f * linear(b);
++}
++
++float DrystoneContrast(const Color& text, SkColor box) {
++  float a = DrystoneLuminance(text.Red(), text.Green(), text.Blue()) + 0.05f;
++  float b = DrystoneLuminance(SkColorGetR(box), SkColorGetG(box),
++                              SkColorGetB(box)) +
++            0.05f;
++  return a > b ? a / b : b / a;
++}
++
+ bool IsOverflowClipOrVisible(EOverflow overflow) {
+   return overflow == EOverflow::kClip || overflow == EOverflow::kVisible;
+@@ -1328,4 +1351,114 @@ void StyleAdjuster::AdjustComputedStyle(StyleResolverState& state,
+   AdjustForForcedColorsMode(builder, state.GetDocument());
+ 
++  // Drystone: with darkened websites, a bright and strongly coloured box (a
++  // button, a banner) keeps its own colours, text included. A box inside it
++  // with a background of another kind is darkened again.
++  if (builder.DarkColorScheme() && builder.ColorSchemeForced() && element &&
++      element != state.GetDocument().documentElement() &&
++      element != state.GetDocument().body()) {
++    const Color background = builder.BackgroundColor().Resolve(
++        builder.GetCurrentColor(), mojom::blink::ColorScheme::kDark);
++    const SkColor color = background.toSkColor4f().toSkColor();
++    const Color text = builder.GetCurrentColor();
++    const bool dark_text =
++        text.Red() * 299 + text.Green() * 587 + text.Blue() * 114 < 150000;
++    // A dark box inside a box that keeps its colours, such as a bar of a menu
++    // icon, keeps them too.
++    const bool dark_box = SkColorGetR(color) * 299 + SkColorGetG(color) * 587 +
++                              SkColorGetB(color) * 114 <
++                          100000;
++    if (SkColorGetA(color) > 127 && !dark_box) {
++      // An empty layer laid behind its neighbour's text cannot tell what
++      // colour that text is, so it is darkened and the text is lightened.
++      const bool backdrop = builder.HasOutOfFlowPosition() &&
++                            !element->hasChildren() &&
++                            builder.Top() == Length::Fixed(0) &&
++                            builder.Left() == Length::Fixed(0);
++      // A box in the colour of the whole page is part of the page.
++      bool page_color = false;
++      for (const Element* page : {state.GetDocument().documentElement(),
++                                  static_cast<Element*>(
++                                      state.GetDocument().body())}) {
++        const ComputedStyle* page_style =
++            page ? page->GetComputedStyle() : nullptr;
++        if (page_style &&
++            page_style->BackgroundColor()
++                    .Resolve(page_style->GetCurrentColor(),
++                             mojom::blink::ColorScheme::kDark)
++                    .toSkColor4f()
++                    .toSkColor() == color) {
++          page_color = true;
++        }
++      }
++      // Dark text keeps such a box as it is made. So does light text that is
++      // readable on it as made; fainter light text reads better on a darker
++      // box.
++      builder.SetDrystoneKeepColors(
++          !backdrop && !page_color &&
++          DarkModeFilter::DrystoneIsAccent(color) &&
++          (dark_text || DrystoneContrast(text, color) >= 2.4f));
++    }
++    // A large picture as the background of a box with dark text: the text is
++    // meant for the picture, so the box keeps the site's colours.
++    const FillLayer& layer = builder.BackgroundInternal();
++    if (dark_text && layer.GetImage() && !layer.GetImage()->IsGeneratedImage() &&
++        (layer.SizeType() == EFillSizeType::kContain ||
++         layer.SizeType() == EFillSizeType::kCover) &&
++        !(builder.Width().IsFixed() && builder.Width().Pixels() < 200) &&
++        ElementTraversal::FirstChild(*element)) {
++      // A vector picture may be see-through. In a box without a colour of its
++      // own the text then lies on the darkened page, so it is darkened too.
++      const bool see_through_vector =
++          SkColorGetA(color) < 128 &&
++          (layer.GetImage()->CssValue()->CssText().contains(".svg") ||
++           layer.GetImage()->CssValue()->CssText().contains("image/svg"));
++      if (!see_through_vector) {
++        builder.SetDrystoneKeepColors(true);
++      }
++    }
++  }
++
++  // Drystone: a box laid over a picture that fills the same place holds text
++  // meant for that picture, so it keeps the site's colours.
++  if (builder.DarkColorScheme() && builder.ColorSchemeForced() && element &&
++      builder.HasOutOfFlowPosition() && builder.Top() == Length::Fixed(0) &&
++      builder.Left() == Length::Fixed(0)) {
++    const auto* picture = DynamicTo<HTMLImageElement>(
++        ElementTraversal::PreviousSibling(*element));
++    const ComputedStyle* behind =
++        picture ? picture->GetComputedStyle() : nullptr;
++    const Color text = builder.GetCurrentColor();
++    if (behind && behind->HasOutOfFlowPosition() &&
++        behind->Top() == Length::Fixed(0) &&
++        behind->Left() == Length::Fixed(0) &&
++        !(behind->Width().IsFixed() && behind->Width().Pixels() < 200) &&
++        text.Red() * 299 + text.Green() * 587 + text.Blue() * 114 < 150000) {
++      builder.SetDrystoneKeepColors(true);
++    }
++  }
++
++  // Drystone: a site that turns something over with an invert filter, such as
++  // a black close button made white, counts on the colours as made.
++  if (builder.DarkColorScheme() && builder.ColorSchemeForced()) {
++    for (const auto& operation : builder.Filter().Operations()) {
++      if (operation->GetType() == FilterOperation::OperationType::kInvert &&
++          To<BasicComponentTransferFilterOperation>(*operation).Amount() >
++              0.5) {
++        builder.SetDrystoneKeepColors(true);
++      }
++    }
++  }
++
++  // Drystone: a picture multiplied onto what used to be a white card turns
++  // black on a dark one, so it is drawn as it is.
++  if (builder.DarkColorScheme() && builder.ColorSchemeForced() &&
++      !builder.DrystoneKeepColors() &&
++      (builder.GetBlendMode() == BlendMode::kMultiply ||
++       builder.GetBlendMode() == BlendMode::kDarken ||
++       builder.GetBlendMode() == BlendMode::kColorBurn)) {
++    builder.SetBlendMode(BlendMode::kNormal);
++    builder.SetIsolation(EIsolation::kIsolate);
++  }
++
+   if (element && IsSliderContainer(*element)) {
+     // NOTE: This needs to come before AdjustEffectiveTouchAction().
+diff --git a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.cc b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.cc
+index b2808a3..4351fc4 100644
+--- a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.cc
++++ b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.cc
+@@ -87,5 +87,6 @@ DarkModeFilter::ImageType ImageClassifierHelper::GetSVGDocumentType(
+   const float unzoomed_height =
+       layout_zoom > 0.f ? size.height() / layout_zoom : size.height();
+-  if (unzoomed_width <= kMaxImageLength && unzoomed_height <= kMaxImageLength) {
++  // Drystone: logos are wider than they are high.
++  if (unzoomed_width <= 5 * kMaxImageLength && unzoomed_height <= 80) {
+     return DarkModeFilter::ImageType::kIcon;
+   }
+diff --git a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
+index a21d147..fe50e09 100644
+--- a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
++++ b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
+@@ -18,7 +18,31 @@ class LocalFrame;
+ inline AutoDarkMode PaintAutoDarkMode(const ComputedStyle& style,
+                                       DarkModeFilter::ElementRole role) {
+-  return AutoDarkMode(
++  AutoDarkMode mode(
+       role, style.ForceDark(),
+       style.VisitedDependentColorFast(GetCSSPropertyBackgroundColor()).Rgb());
++  // Drystone: a masked box is a drawing, and a box with a shadow or fixed in
++  // place is raised above the page.
++  if (mode.enabled && role == DarkModeFilter::ElementRole::kBackground) {
++    if (style.HasMask()) {
++      mode.role = DarkModeFilter::ElementRole::kShape;
++      mode.zoom = style.EffectiveZoom();
++    } else {
++      if (style.BoxShadow() || style.GetPosition() == EPosition::kFixed) {
++        mode.role = DarkModeFilter::ElementRole::kRaised;
++      }
++      mode.zoom = style.EffectiveZoom();
++      mode.borderless = !style.HasBorder();
++    }
++  }
++  // Drystone: on a part of the page with light text, a light line or a
++  // triangle drawn with borders is meant for a dark or coloured ground.
++  if (mode.enabled && role == DarkModeFilter::ElementRole::kBorder) {
++    const Color text = style.VisitedDependentColorFast(GetCSSPropertyColor());
++    if (text.Red() * 299 + text.Green() * 587 + text.Blue() * 114 > 200000) {
++      // Drawn as a shape: light stays light, dark is lightened.
++      mode.role = DarkModeFilter::ElementRole::kShape;
++    }
++  }
++  return mode;
+ }
+ 
+diff --git a/third_party/blink/renderer/core/paint/svg_root_painter.cc b/third_party/blink/renderer/core/paint/svg_root_painter.cc
+index 28d61a8..4049c1a 100644
+--- a/third_party/blink/renderer/core/paint/svg_root_painter.cc
++++ b/third_party/blink/renderer/core/paint/svg_root_painter.cc
+@@ -5,4 +5,5 @@
+ #include "third_party/blink/renderer/core/paint/svg_root_painter.h"
+ 
++#include <algorithm>
+ #include <optional>
+ 
+@@ -10,4 +11,5 @@
+ #include "third_party/blink/renderer/core/layout/svg/layout_svg_foreign_object.h"
+ #include "third_party/blink/renderer/core/layout/svg/layout_svg_root.h"
++#include "third_party/blink/renderer/core/css/properties/longhands.h"
+ #include "third_party/blink/renderer/core/paint/paint_auto_dark_mode.h"
+ #include "third_party/blink/renderer/core/paint/paint_info.h"
+@@ -20,4 +22,86 @@
+ namespace blink {
+ 
++namespace {
++
++// Drystone: true for a large drawing that is safe to darken: nothing in it
++// paints a light area, a gradient, a pattern or a picture, so lightening its
++// dark lines cannot make them disappear into it.
++bool IsDrystoneLineDrawing(const LayoutObject& root, bool accents = false) {
++  for (const LayoutObject* object = root.SlowFirstChild(); object;
++       object = object->NextInPreOrder(&root)) {
++    if (object->IsSVGImage() || object->IsSVGForeignObject()) {
++      return false;
++    }
++    if (!object->IsSVGShape()) {
++      continue;
++    }
++    const ComputedStyle& style = object->Style();
++    if (!style.HasFill()) {
++      continue;
++    }
++    if (!style.FillPaint().IsColor()) {
++      return false;
++    }
++    const Color fill = style.VisitedDependentColor(GetCSSPropertyFill());
++    // In a small icon, a strong colour beside the dark lines is no ground.
++    if (accents && std::max({fill.Red(), fill.Green(), fill.Blue()}) -
++                           std::min({fill.Red(), fill.Green(), fill.Blue()}) >=
++                       80) {
++      continue;
++    }
++    if (fill.Alpha() > 0.25f &&
++        fill.Red() * 299 + fill.Green() * 587 + fill.Blue() * 114 > 140000) {
++      return false;
++    }
++  }
++  return true;
++}
++
++// Drystone: true when a drawing brings its own light ground, such as a logo on
++// a coloured plate: what is dark in it is meant to lie on that ground.
++bool HasDrystoneOwnGround(const LayoutObject& root) {
++  gfx::RectF all;
++  gfx::RectF ground;
++  const LayoutObject* object = root.SlowFirstChild();
++  while (object) {
++    if (object->IsSVGResourceContainer()) {
++      object = object->NextInPreOrderAfterChildren(&root);
++      continue;
++    }
++    if (object->IsSVGShape()) {
++      // Lines without a fill count too: a plate has to carry them as well.
++      all.Union(object->ObjectBoundingBox());
++    }
++    if (object->IsSVGShape() && object->Style().HasFill() &&
++        object->Style().FillPaint().IsColor()) {
++      const gfx::RectF box = object->ObjectBoundingBox();
++      const Color fill =
++          object->Style().VisitedDependentColor(GetCSSPropertyFill());
++      if (fill.Alpha() > 0.5f &&
++          fill.Red() * 299 + fill.Green() * 587 + fill.Blue() * 114 > 140000 &&
++          box.width() * box.height() > ground.width() * ground.height()) {
++        ground = box;
++      }
++    }
++    object = object->NextInPreOrder(&root);
++  }
++  return !ground.IsEmpty() &&
++         ground.width() * ground.height() >= 0.7f * all.width() * all.height();
++}
++
++// Drystone: a sheet of icons is one SVG made of many smaller ones.
++bool IsDrystoneSpriteSheet(const LayoutSVGRoot& root) {
++  int parts = 0;
++  for (const LayoutObject* child = root.FirstChild(); child;
++       child = child->NextSibling()) {
++    if (child->IsSVGViewportContainer() && ++parts >= 2) {
++      return true;
++    }
++  }
++  return false;
++}
++
++}  // namespace
++
+ gfx::Rect SVGRootPainter::PixelSnappedSize(
+     const PhysicalOffset& paint_offset) const {
+@@ -87,4 +171,5 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+ 
+   std::optional<GraphicsContext::ScopedAutoDarkModeState> dark_mode_state;
++  bool sprite_sheet = false;
+   if (RuntimeEnabledFeatures::AutoDarkModeSVGSizeThresholdEnabled() &&
+       layout_svg_root_.Style().ForceDark()) {
+@@ -97,8 +182,13 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+     // icon-sized SVG embedded inside a larger (paused) SVG re-enable inversion
+     // for itself.
++    // Drystone: each icon of a sheet is judged by itself, further down.
++    sprite_sheet = IsDrystoneSpriteSheet(layout_svg_root_);
+     const bool pause_dark_mode =
+-        ImageClassifierHelper::GetSVGDocumentType(*layout_svg_root_.GetFrame(),
+-                                                  snapped_size) !=
+-        DarkModeFilter::ImageType::kIcon;
++        !sprite_sheet &&
++        (HasDrystoneOwnGround(layout_svg_root_) ||
++         (ImageClassifierHelper::GetSVGDocumentType(
++              *layout_svg_root_.GetFrame(), snapped_size) !=
++              DarkModeFilter::ImageType::kIcon &&
++          !IsDrystoneLineDrawing(layout_svg_root_)));
+     dark_mode_state.emplace(paint_info.context, pause_dark_mode);
+   }
+@@ -110,4 +200,10 @@ void SVGRootPainter::PaintReplaced(const PaintInfo& paint_info,
+           .PaintLayerForReplacedNormalFlowStackingContext(paint_info);
+     } else {
++      std::optional<GraphicsContext::ScopedAutoDarkModeState> part_state;
++      if (sprite_sheet && child->IsSVGViewportContainer()) {
++        part_state.emplace(paint_info.context,
++                           HasDrystoneOwnGround(*child) ||
++                               !IsDrystoneLineDrawing(*child, true));
++      }
+       child->Paint(paint_info);
+     }
+diff --git a/third_party/blink/renderer/core/style/computed_style.h b/third_party/blink/renderer/core/style/computed_style.h
+index e497a93..b806ab1 100644
+--- a/third_party/blink/renderer/core/style/computed_style.h
++++ b/third_party/blink/renderer/core/style/computed_style.h
+@@ -2639,5 +2639,8 @@ class ComputedStyle final : public ComputedStyleBase {
+   }
+ 
+-  bool ForceDark() const { return DarkColorScheme() && ColorSchemeForced(); }
++  bool ForceDark() const {
++    // Drystone: DrystoneKeepColors() is a box that keeps its own colours.
++    return DarkColorScheme() && ColorSchemeForced() && !DrystoneKeepColors();
++  }
+ 
+   bool HasStaticViewportUnits() const {
+diff --git a/third_party/blink/renderer/core/style/computed_style_extra_fields.json5 b/third_party/blink/renderer/core/style/computed_style_extra_fields.json5
+index 8660314..bc04a12 100644
+--- a/third_party/blink/renderer/core/style/computed_style_extra_fields.json5
++++ b/third_party/blink/renderer/core/style/computed_style_extra_fields.json5
+@@ -93,4 +93,13 @@
+       // from all the other such properties, so we treat it as a separate case.
+     },
++    {
++      name: "DrystoneKeepColors",
++      field_template: "primitive",
++      field_group: "inherited",
++      default_value: "false",
++      type_name: "bool",
++      inherited: true,
++      invalidate: ["paint"],
++    },
+     {
+       name: "InForcedColorsMode",
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
+index 8e2e8e9..d849840 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
+@@ -13,4 +13,5 @@
+ #include "base/containers/hashing_lru_cache.h"
+ #include "base/notreached.h"
++#include "cc/paint/color_filter.h"
+ #include "third_party/blink/public/common/switches.h"
+ #include "third_party/blink/renderer/platform/graphics/color.h"
+@@ -38,4 +39,123 @@ const size_t kMaxCacheSize = 1024u;
+ constexpr SkColor SK_ColorDark = SkColorSetARGB(0xFF, 0x12, 0x12, 0x12);
+ 
++// Drystone: the darkening rules work in OKLab, where L is the lightness that
++// the eye sees and a and b are the hue, which is kept.
++struct DrystoneLab {
++  float L, a, b;
++  float Chroma() const { return std::hypot(a, b); }
++};
++
++float DrystoneLinear(float c) {
++  return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
++}
++
++float DrystoneGamma(float c) {
++  c = std::max(c, 0.0f);
++  return std::min(
++      c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1 / 2.4f) - 0.055f,
++      1.0f);
++}
++
++DrystoneLab ToDrystoneLab(const SkColor4f& color) {
++  float r = DrystoneLinear(color.fR);
++  float g = DrystoneLinear(color.fG);
++  float b = DrystoneLinear(color.fB);
++  float l = std::cbrt(0.4122214708f * r + 0.5363325363f * g +
++                      0.0514459929f * b);
++  float m = std::cbrt(0.2119034982f * r + 0.6806995451f * g +
++                      0.1073969566f * b);
++  float s = std::cbrt(0.0883024619f * r + 0.2817188376f * g +
++                      0.6299787005f * b);
++  return {0.2104542553f * l + 0.793617785f * m - 0.0040720468f * s,
++          1.9779984951f * l - 2.428592205f * m + 0.4505937099f * s,
++          0.0259040371f * l + 0.7827717662f * m - 0.808675766f * s};
++}
++
++SkColor4f FromDrystoneLab(const DrystoneLab& lab, float alpha) {
++  float l = std::pow(lab.L + 0.3963377774f * lab.a + 0.2158037573f * lab.b, 3);
++  float m = std::pow(lab.L - 0.1055613458f * lab.a - 0.0638541728f * lab.b, 3);
++  float s = std::pow(lab.L - 0.0894841775f * lab.a - 1.291485548f * lab.b, 3);
++  return {
++      DrystoneGamma(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s),
++      DrystoneGamma(-1.2684380046f * l + 2.6097574011f * m -
++                    0.3413193965f * s),
++      DrystoneGamma(-0.0041960863f * l - 0.7034186147f * m + 1.707614701f * s),
++      alpha};
++}
++
++// Drystone: true for logos and line drawings on a transparent background that
++// are partly dark and have few colours. Photos and product pictures have many.
++bool IsDarkDrawing(const SkPixmap& pixmap, const SkIRect& src) {
++  if (!pixmap.addr() || src.isEmpty() || !pixmap.bounds().contains(src))
++    return false;
++  // A few pixels repeated are a pattern behind something, not a drawing.
++  if (src.width() <= 8 || src.height() <= 8)
++    return false;
++  constexpr int kSteps = 64;
++  int samples = 0, opaque = 0, dark = 0, light = 0, colors = 0;
++  uint64_t seen = 0;
++  for (int i = 0; i < kSteps; ++i) {
++    for (int j = 0; j < kSteps; ++j) {
++      SkColor c = pixmap.getColor(src.x() + i * src.width() / kSteps,
++                                  src.y() + j * src.height() / kSteps);
++      ++samples;
++      if (SkColorGetA(c) < 128)
++        continue;
++      ++opaque;
++      DrystoneLab lab = ToDrystoneLab(SkColor4f::FromColor(c));
++      if (lab.L < 0.6f)
++        ++dark;
++      else if (lab.L > 0.85f && lab.Chroma() < 0.05f)
++        ++light;
++      if (SkColorGetA(c) > 250) {
++        uint64_t bit = uint64_t{1} << ((SkColorGetR(c) >> 6) << 4 |
++                                       (SkColorGetG(c) >> 6) << 2 |
++                                       (SkColorGetB(c) >> 6));
++        if (!(seen & bit)) {
++          seen |= bit;
++          ++colors;
++        }
++      }
++    }
++  }
++  return opaque > 0 && (samples - opaque) * 5 >= samples &&
++         dark * 100 >= opaque * 35 && light * 100 < opaque * 15 &&
++         colors <= 12;
++}
++
++// Drystone: true when the visible pixels of a picture are light on the whole.
++// A thin strip or a pattern that is dark already must stay as it is: inverting
++// it would leave the light text on it unreadable.
++bool IsMostlyLight(const SkPixmap& pixmap, const SkIRect& src) {
++  if (!pixmap.addr() || src.isEmpty() || !pixmap.bounds().contains(src))
++    return false;
++  constexpr int kSteps = 16;
++  int opaque = 0;
++  float lightness = 0;
++  for (int i = 0; i < kSteps; ++i) {
++    for (int j = 0; j < kSteps; ++j) {
++      SkColor c = pixmap.getColor(src.x() + i * src.width() / kSteps,
++                                  src.y() + j * src.height() / kSteps);
++      if (SkColorGetA(c) < 64)
++        continue;
++      ++opaque;
++      lightness += ToDrystoneLab(SkColor4f::FromColor(c)).L;
++    }
++  }
++  return opaque > 0 && lightness > 0.7f * opaque;
++}
++
++// Drystone: lifts the dark parts of such a drawing and leaves its hues.
++sk_sp<cc::ColorFilter> DrawingFilter() {
++  constexpr float kR = -1.5f * 0.2126f;
++  constexpr float kG = -1.5f * 0.7152f;
++  constexpr float kB = -1.5f * 0.0722f;
++  const float matrix[20] = {1 + kR, kG,     kB,     0, 0.9f,  //
++                            kR,     1 + kG, kB,     0, 0.9f,  //
++                            kR,     kG,     1 + kB, 0, 0.9f,  //
++                            0,      0,      0,      1, 0};
++  return cc::ColorFilter::MakeMatrix(matrix);
++}
++
+ bool IsRasterSideDarkModeForImagesEnabled() {
+   static bool enabled = base::CommandLine::ForCurrentProcess()->HasSwitch(
+@@ -87,29 +207,4 @@ sk_sp<cc::ColorFilter> GetDarkModeFilterForImageOnMainThread(
+ }
+ 
+-// Drystone: true for logos and line drawings that are almost all dark grey or
+-// black on a transparent background. Photos do not pass this.
+-bool IsDarkOnTransparent(const SkPixmap& pixmap, const SkIRect& src) {
+-  if (!pixmap.addr() || src.isEmpty() || !pixmap.bounds().contains(src))
+-    return false;
+-  constexpr int kSteps = 64;
+-  int samples = 0, opaque = 0, dark = 0;
+-  for (int i = 0; i < kSteps; ++i) {
+-    for (int j = 0; j < kSteps; ++j) {
+-      SkColor c = pixmap.getColor(src.x() + i * src.width() / kSteps,
+-                                  src.y() + j * src.height() / kSteps);
+-      ++samples;
+-      if (SkColorGetA(c) < 128)
+-        continue;
+-      ++opaque;
+-      int r = SkColorGetR(c), g = SkColorGetG(c), b = SkColorGetB(c);
+-      int chroma = std::max({r, g, b}) - std::min({r, g, b});
+-      if ((r * 299 + g * 587 + b * 114) / 1000 < 80 && chroma < 40)
+-        ++dark;
+-    }
+-  }
+-  return opaque > 0 && (samples - opaque) * 5 >= samples &&
+-         dark * 10 >= opaque * 9;
+-}
+-
+ }  // namespace
+ 
+@@ -120,11 +215,13 @@ class DarkModeInvertedColorCache {
+   ~DarkModeInvertedColorCache() = default;
+ 
+-  SkColor4f GetInvertedColor(DarkModeColorFilter* filter, SkColor4f color) {
+-    SkColor key = color.toSkColor();
++  SkColor4f GetInvertedColor(const SkColor4f& color,
++                             DarkModeFilter::ElementRole role) {
++    uint64_t key = uint64_t{color.toSkColor()} << 8 |
++                   static_cast<uint64_t>(role);
+     auto it = cache_.Get(key);
+     if (it != cache_.end())
+       return it->second;
+ 
+-    SkColor4f inverted_color = filter->InvertColor(color);
++    SkColor4f inverted_color = DarkModeFilter::DrystoneColor(color, role);
+     cache_.Put(key, inverted_color);
+     return inverted_color;
+@@ -136,5 +233,5 @@ class DarkModeInvertedColorCache {
+ 
+  private:
+-  base::HashingLRUCache<SkColor, SkColor4f> cache_;
++  base::HashingLRUCache<uint64_t, SkColor4f> cache_;
+ };
+ 
+@@ -176,15 +273,4 @@ SkColor4f DarkModeFilter::AdjustDarkenColor(
+ 
+   switch (role) {
+-    case ElementRole::kBorder: {
+-      if (color == SkColor4f{0.0f, 0.0f, 0.0f, color.fA})
+-        return color;
+-
+-      if (color_utils::GetContrastRatio(color, background) <
+-          color_utils::kMinimumReadableContrastRatio)
+-        return color;
+-
+-      return AdjustDarkenColor(Color::FromSkColor4f(color).Dark().toSkColor4f(),
+-                               role, background);
+-    }
+     case ElementRole::kSelection: {
+       if (!immutable_.color_filter)
+@@ -213,7 +299,10 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
+     return color;
+ 
++  if (role != ElementRole::kSelection) {
++    return inverted_color_cache_->GetInvertedColor(color, role);
++  }
++
+   if (ShouldApplyToColor(color, role)) {
+-    return inverted_color_cache_->GetInvertedColor(
+-        immutable_.color_filter.get(), color);
++    return immutable_.color_filter->InvertColor(color);
+   }
+ 
+@@ -221,4 +310,108 @@ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
+ }
+ 
++// static
++bool DarkModeFilter::DrystoneIsAccent(SkColor color) {
++  DrystoneLab lab = ToDrystoneLab(SkColor4f::FromColor(color));
++  return SkColorGetA(color) > 127 && lab.L > 0.6f && lab.Chroma() > 0.09f;
++}
++
++// static
++DarkModeFilter::ElementRole DarkModeFilter::DrystoneBackgroundRole(
++    SkColor color,
++    float width,
++    float height,
++    bool raised) {
++  DrystoneLab lab = ToDrystoneLab(SkColor4f::FromColor(color));
++  bool dark = lab.L < 0.6f;
++  bool tiny = (height <= 8 && width <= 64) || (width <= 8 && height <= 64);
++  if (dark ? tiny : (height <= 6 && width >= 10 && width <= 40))
++    return ElementRole::kShape;
++  // A small coloured square, such as a list bullet, keeps its colour.
++  if (width <= 16 && height <= 16 && lab.Chroma() > 0.03f)
++    return ElementRole::kShape;
++  // So does a small see-through light one, such as a dot under a slider.
++  if (!dark && width <= 16 && height <= 16 && SkColorGetA(color) < 230)
++    return ElementRole::kShape;
++  if (height <= 2 && width > 64)
++    return ElementRole::kBorder;
++  if (SkColorGetA(color) <= 38 && lab.L < 0.5f && lab.Chroma() <= 0.09f)
++    return ElementRole::kTint;
++  return raised ? ElementRole::kRaised : ElementRole::kBackground;
++}
++
++// static
++SkColor4f DarkModeFilter::DrystoneColor(const SkColor4f& color,
++                                        ElementRole role) {
++  // Without pitch black, the darkest surface is dark grey.
++  static const bool black =
++      base::CommandLine::ForCurrentProcess()->HasSwitch("drystone-black");
++  DrystoneLab lab = ToDrystoneLab(color);
++  const float L = lab.L;
++  const float chroma = lab.Chroma();
++  const bool colored = chroma > 0.09f;
++  const bool surface =
++      role == ElementRole::kBackground || role == ElementRole::kRaised;
++  float n = L;
++  float k = 1;
++  // A faint dark line or tint becomes a faint light one.
++  if (!colored && L < 0.5f &&
++      (role == ElementRole::kTint ||
++       (role == ElementRole::kBorder && color.fA <= 0.6f))) {
++    return FromDrystoneLab({0.95f, lab.a, lab.b}, color.fA);
++  }
++  if (role == ElementRole::kTint)
++    return color;
++  if (surface) {
++    if (colored) {
++      if (L > 0.6f)
++        n = 0.42f + (L - 0.6f) * 0.1f;
++    } else if (L > 0.6f) {
++      float d = 1 - L;
++      if (d < 0.008f) {
++        n = role == ElementRole::kRaised ? (black ? 0.2f : 0.24f)
++                                         : (black ? 0.0f : 0.18f);
++      } else {
++        n = std::min(0.44f, (black ? 0.21f : 0.25f) + d * 1.1f);
++      }
++      k = 0.8f;
++    }
++  } else if (role == ElementRole::kBorder) {
++    if (colored) {
++      n = std::clamp(L, 0.55f, 0.75f);
++    } else {
++      // A faint light line is on a dark part of the page already.
++      if (L > 0.85f && color.fA < 0.95f)
++        return color;
++      n = L > 0.85f ? 0.40f + (0.999f - L) * 0.7f
++                    : (L > 0.55f ? 0.52f : std::max(L, 0.52f));
++      k = 0.8f;
++    }
++  } else {
++    // Text, icons and small drawings.
++    if (chroma > 0.06f) {
++      if (L < 0.45f)
++        n = 0.8f;
++      else if (L < 0.62f)
++        n = 0.74f;
++    } else if (L < 0.5f) {
++      n = 0.96f - L * 0.3f;
++    } else if (L < 0.7f) {
++      n = 0.7f;
++    }
++  }
++  float alpha = color.fA;
++  // A faded dark text, such as the hint in an empty field, loses more on a
++  // dark page than it did on a white one, so it is faded a little less.
++  if (role == ElementRole::kForeground && L < 0.62f && alpha >= 0.35f &&
++      alpha < 0.9f) {
++    if (chroma > 0.06f)
++      n = std::max(n, 0.78f);
++    alpha = std::max(alpha, std::min(0.9f, 0.62f / n));
++  }
++  if (n == L && k == 1 && alpha == color.fA)
++    return color;
++  return FromDrystoneLab({n, lab.a * k, lab.b * k}, alpha);
++}
++
+ void DarkModeFilter::ApplyFilterToImage(Image* image,
+                                         cc::PaintFlags* flags,
+@@ -274,5 +467,9 @@ sk_sp<cc::ColorFilter> DarkModeFilter::GenerateImageFilter(
+ 
+   if (only_dark_on_transparent_) {
+-    return IsDarkOnTransparent(pixmap, src) ? immutable_.image_filter : nullptr;
++    return IsDarkDrawing(pixmap, src) ? DrawingFilter() : nullptr;
++  }
++
++  if (!IsMostlyLight(pixmap, src)) {
++    return nullptr;
+   }
+ 
+@@ -297,8 +494,5 @@ std::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
+   cc::PaintFlags dark_mode_flags = flags;
+   SkColor4f flags_color = flags.getColor4f();
+-  if (ShouldApplyToColor(flags_color, role)) {
+-    flags_color = inverted_color_cache_->GetInvertedColor(
+-        immutable_.color_filter.get(), flags_color);
+-  }
++  flags_color = InvertColorIfNeeded(flags_color, role);
+   dark_mode_flags.setColor(AdjustDarkenColor(
+       flags_color, role,
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.h b/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
+index 07d9ca0..aa1bb58 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
+@@ -41,8 +41,26 @@ class PLATFORM_EXPORT DarkModeFilter {
+     kSVG,
+     kBorder,
+-    kSelection
++    kSelection,
++    // Drystone: a tiny box that is a drawing (menu icon lines, a masked icon),
++    // and a box raised above the page (with a shadow, or fixed).
++    kShape,
++    kRaised,
++    // A faint dark tint, as on a soft button.
++    kTint
+   };
+   enum class ImageType { kNone, kIcon, kSeparator, kPhoto };
+ 
++  // Drystone: the colour a page's colour gets on a darkened page.
++  static SkColor4f DrystoneColor(const SkColor4f& color, ElementRole role);
++  // Drystone: true for a bright, strongly coloured background. Such a box keeps
++  // all of its own colours, so that its text stays readable.
++  static bool DrystoneIsAccent(SkColor color);
++  // Drystone: which role a background colour has, from the size of its box in
++  // CSS pixels.
++  static ElementRole DrystoneBackgroundRole(SkColor color,
++                                            float width,
++                                            float height,
++                                            bool raised);
++
+   SkColor4f InvertColorIfNeeded(const SkColor4f& color,
+                                 ElementRole element_role);
+diff --git a/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc b/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc
+index 701ff5a..0b938ec 100644
+--- a/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc
++++ b/third_party/blink/renderer/platform/graphics/gradient_generated_image.cc
+@@ -31,4 +31,11 @@
+ namespace blink {
+ 
++// Drystone: CSSGradientValue has already darkened the colours, for what they
++// fill. A second time would turn light text dark again.
++static ImageDrawOptions WithoutDarkMode(ImageDrawOptions draw_options) {
++  draw_options.apply_dark_mode = false;
++  return draw_options;
++}
++
+ void GradientGeneratedImage::Draw(cc::PaintCanvas* canvas,
+                                   const cc::PaintFlags& flags,
+@@ -47,5 +54,6 @@ void GradientGeneratedImage::Draw(cc::PaintCanvas* canvas,
+ 
+   cc::PaintFlags gradient_flags(flags);
+-  gradient_->ApplyToFlags(gradient_flags, transform, draw_options);
++  gradient_->ApplyToFlags(gradient_flags, transform,
++                          WithoutDarkMode(draw_options));
+   canvas->drawRect(visible_dest_rect, gradient_flags);
+ }
+@@ -56,5 +64,6 @@ void GradientGeneratedImage::DrawTile(cc::PaintCanvas* canvas,
+   cc::PaintFlags gradient_flags;
+   gradient_flags.setAntiAlias(true);
+-  gradient_->ApplyToFlags(gradient_flags, SkMatrix::I(), draw_options);
++  gradient_->ApplyToFlags(gradient_flags, SkMatrix::I(),
++                          WithoutDarkMode(draw_options));
+   canvas->drawRect(gfx::RectFToSkRect(src_rect), gradient_flags);
+ }
+@@ -65,5 +74,5 @@ bool GradientGeneratedImage::ApplyShader(cc::PaintFlags& flags,
+                                          const ImageDrawOptions& draw_options) {
+   DCHECK(gradient_);
+-  gradient_->ApplyToFlags(flags, local_matrix, draw_options);
++  gradient_->ApplyToFlags(flags, local_matrix, WithoutDarkMode(draw_options));
+   return true;
+ }
+diff --git a/third_party/blink/renderer/platform/graphics/graphics_context.cc b/third_party/blink/renderer/platform/graphics/graphics_context.cc
+index 286af5e..24acc7a 100644
+--- a/third_party/blink/renderer/platform/graphics/graphics_context.cc
++++ b/third_party/blink/renderer/platform/graphics/graphics_context.cc
+@@ -256,6 +256,6 @@ DarkModeFilter* GraphicsContext::GetDarkModeFilterForImage(
+   if (!dark_mode_filter->ShouldApplyFilterToImage(auto_dark_mode.image_type))
+     return nullptr;
+-  dark_mode_filter->SetOnlyDarkOnTransparent(auto_dark_mode.image_type ==
+-                                             DarkModeFilter::ImageType::kPhoto);
++  dark_mode_filter->SetOnlyDarkOnTransparent(auto_dark_mode.image_type !=
++                                             DarkModeFilter::ImageType::kSeparator);
+   return dark_mode_filter;
+ }
+@@ -684,9 +684,45 @@ void GraphicsContext::DrawPath(const SkPath& path,
+ }
+ 
++// Drystone: a background's role depends on the size of its box.
++static AutoDarkMode SizedAutoDarkMode(const AutoDarkMode& mode,
++                                      const cc::PaintFlags& flags,
++                                      const SkRect& rect,
++                                      bool round = false) {
++  AutoDarkMode sized(mode.role, mode.enabled, mode.contrast_color);
++  // A masked box is a drawing only at the size of an icon or a logo. A larger
++  // one, such as a text box that fades out, is a background like any other.
++  if (mode.enabled && mode.zoom > 0 &&
++      mode.role == DarkModeFilter::ElementRole::kShape) {
++    const float width = rect.width() / mode.zoom;
++    const float height = rect.height() / mode.zoom;
++    if ((width <= 96 && height <= 96) || (width <= 200 && height <= 48)) {
++      return sized;
++    }
++  }
++  if (mode.enabled && mode.zoom > 0) {
++    sized.role = DarkModeFilter::DrystoneBackgroundRole(
++        flags.getColor4f().toSkColor(), rect.width() / mode.zoom,
++        rect.height() / mode.zoom,
++        mode.role == DarkModeFilter::ElementRole::kRaised);
++    // A small white dot without a border would not show on a white page, so
++    // it is the knob of a switch or a mark on a coloured box. It stays white.
++    const SkColor color = flags.getColor4f().toSkColor();
++    if (round && mode.borderless && rect.width() <= 28 * mode.zoom &&
++        rect.height() <= 28 * mode.zoom && SkColorGetA(color) > 230 &&
++        SkColorGetR(color) > 240 && SkColorGetG(color) > 240 &&
++        SkColorGetB(color) > 240) {
++      sized.role = DarkModeFilter::ElementRole::kShape;
++    }
++  }
++  return sized;
++}
++
+ void GraphicsContext::DrawRect(const SkRect& rect,
+                                const cc::PaintFlags& flags,
+                                const AutoDarkMode& auto_dark_mode) {
+   DCHECK(canvas_);
+-  canvas_->drawRect(rect, DarkModeFlags(this, auto_dark_mode, flags));
++  canvas_->drawRect(
++      rect, DarkModeFlags(this, SizedAutoDarkMode(auto_dark_mode, flags, rect),
++                          flags));
+ }
+ 
+@@ -695,5 +731,12 @@ void GraphicsContext::DrawRRect(const SkRRect& rrect,
+                                 const AutoDarkMode& auto_dark_mode) {
+   DCHECK(canvas_);
+-  canvas_->drawRRect(rrect, DarkModeFlags(this, auto_dark_mode, flags));
++  canvas_->drawRRect(
++      rrect,
++      DarkModeFlags(this,
++                    SizedAutoDarkMode(
++                        auto_dark_mode, flags, rrect.rect(),
++                        rrect.getSimpleRadii().x() >= 0.4f * rrect.width() &&
++                            rrect.getSimpleRadii().y() >= 0.4f * rrect.height()),
++                    flags));
+ }
+ 
+diff --git a/third_party/blink/renderer/platform/graphics/graphics_context.h b/third_party/blink/renderer/platform/graphics/graphics_context.h
+index aef17b9..ea58068 100644
+--- a/third_party/blink/renderer/platform/graphics/graphics_context.h
++++ b/third_party/blink/renderer/platform/graphics/graphics_context.h
+@@ -144,4 +144,8 @@ struct AutoDarkMode {
+   bool enabled;
+   SkColor contrast_color = 0;
++  // Drystone: set for backgrounds, so that their role can follow their size.
++  float zoom = 0;
++  // Drystone: set for backgrounds without a border.
++  bool borderless = false;
+ };
+ 
