@@ -30,11 +30,12 @@ HISTORY = REPO / "releases.txt"
 # release continued from another, the checksum of its app follows, which must have passed compare.yml.
 LAST_BUILD = REPO / "last-build.txt"
 LAST_BUILD_LINE = r"(last-build-[A-Za-z0-9_-]+ [0-9a-f]{64})(?: ([0-9a-f]{64}))?\n?"
-# A change in one of these changes the app.
+# A change in one of these changes the app, so it starts a release. scripts/prepare.sh and
+# speed-profile.txt are left out: what they change can wait for the next release, and every phone
+# would download a release that is the same as before.
 SOURCES = ["args.gn", "dark/BUILD.gn", "dark/edge", "dark/java", "dark/res", "icons/overlay",
            "patches", "safe_browsing/BUILD.gn", "safe_browsing/java", "safe_browsing/res",
-           "scripts/prepare.sh", "speed-profile.txt", "updater/BUILD.gn", "updater/java",
-           "updater/res"]
+           "updater/BUILD.gn", "updater/java", "updater/res"]
 
 
 def version_code(version, revision):
