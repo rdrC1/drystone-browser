@@ -5,6 +5,7 @@
     desktop/build/build.py <work folder> part <share, from 0> <part, from 0 to 3>
     desktop/build/build.py <work folder> help <share>
     desktop/build/build.py <work folder> finish
+    desktop/build/build.py <work folder> sample <number of files>
 
 Run desktop/scripts/prepare.py --ccache before. Each machine compiles its share into the compiler
 cache, and "finish" builds the browser from all of them. The files that our patches change come
@@ -16,13 +17,22 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
-TARGETS = ["chrome"]
+sys.path.insert(0, str(SCRIPTS))
+import list_objects  # noqa: E402
+
+WINDOWS = os.name == "nt"
+TARGETS = ["chrome", "mini_installer"] if WINDOWS else ["chrome"]
+OBJECT = ".obj" if WINDOWS else ".o"
+# Windows limits how long a command can be.
+COMMAND = 28000
 PARTS = 4
 # Anyone can download the shares, so they must not contain codecs with patents.
 CODECS = re.compile(r"/third_party/openh264/|"
@@ -61,7 +71,7 @@ def plan(work, shares, minutes):
     (work / "deadline").write_text(str(time.time() + minutes * 60))
     (work / "ccache").mkdir(exist_ok=True)
     inputs = out / "inputs.txt"
-    inputs.write_text(output("siso", "query", "inputs", "-C", "out/release", *TARGETS, cwd=source))
+    inputs.write_text(output(shutil.which("siso"), "query", "inputs", "-C", "out/release", *TARGETS, cwd=source))
     changed = {f"../../{name}" for name in changed_files(source)}
     objects, first = read_graph(source, inputs, changed)
     forbidden = [name for name in objects if CODECS.search(name)]
@@ -77,22 +87,61 @@ def plan(work, shares, minutes):
 def read_graph(source, inputs, changed):
     """All object files that can be shared out, and those that are made from a changed file."""
     made = set()
-    with (subprocess.Popen(["siso", "query", "graph", "-C", "out/release"], cwd=source,
-                           stdout=subprocess.PIPE, text=True) as graph,
-          subprocess.Popen([sys.executable, SCRIPTS / "list_objects.py", inputs], text=True,
-                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL) as sorter):
-        for line in graph.stdout:
-            sorter.stdin.write(line)
-            if any(name in line for name in changed):
-                step = json.loads(line)
-                if changed.intersection(step.get("inputs", [])):
-                    made.add(step["output"])
-        sorter.stdin.close()
-        objects = sorter.stdout.read().split()
-    if graph.returncode or sorter.returncode:
+    wanted = set(inputs.read_text().splitlines())
+    with subprocess.Popen([shutil.which("siso"), "query", "graph", "-C", "out/release"],
+                          cwd=source, stdout=subprocess.PIPE, text=True) as graph:
+        def lines():
+            for line in graph.stdout:
+                if any(name in line for name in changed):
+                    step = json.loads(line)
+                    if changed.intersection(step.get("inputs", [])):
+                        made.add(step["output"])
+                yield line
+        maker, needs = list_objects.read_graph(lines(), wanted)
+    if graph.returncode:
         sys.exit("The graph of the build can't be read.")
+    objects = sorted(name for name in wanted if name.endswith(OBJECT))
+    counts = list_objects.count_needed(objects, maker, needs)
+    objects = [name for name, count in zip(objects, counts) if count <= list_objects.MOST]
     return objects, [name for name in objects if name in made]
+
+
+def batches(files):
+    """The files in groups that fit into one command."""
+    group, length = [], 0
+    for name in files:
+        if WINDOWS and group and length + len(name) + 3 > COMMAND:
+            yield group
+            group, length = [], 0
+        group.append(name)
+        length += len(name) + 3
+    if group:
+        yield group
+
+
+def ninja(work, files, seconds=None):
+    """Compiles files. Returns the status, or None when the time is up."""
+    end = None if seconds is None else time.time() + seconds
+    # autoninja.bat would cut long commands, so Windows runs what it runs.
+    program = ([sys.executable, str(work / "depot_tools/autoninja.py")] if WINDOWS
+               else ["autoninja"])
+    status = 0
+    for group in batches(files):
+        options = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS
+                   else {"start_new_session": True})
+        # -k 0 shows all mistakes at once, not only the first.
+        with subprocess.Popen([*program, "-C", "out/release", "-k", "0", *group],
+                              cwd=work / "src", **options) as build:
+            try:
+                status = build.wait(None if end is None else max(end - time.time(), 0)) or status
+            except subprocess.TimeoutExpired:
+                if WINDOWS:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(build.pid)], check=False)
+                else:
+                    os.killpg(build.pid, signal.SIGINT)
+                build.wait()
+                return None
+    return status
 
 
 def phone_app_waits():
@@ -128,18 +177,22 @@ def compile_part(work, share, part):
     files = parts[share][part]
     print(f"Share {share}, part {part}: {len(files)} files, {left / 60:.0f} minutes left",
           flush=True)
-    # Shows all mistakes at once, not only the first.
-    with subprocess.Popen(["autoninja", "-C", "out/release", "-k", "0", *files],
-                          cwd=work / "src", start_new_session=True) as build:
-        try:
-            status = build.wait(left)
-        except subprocess.TimeoutExpired:
-            os.killpg(build.pid, 2)
-            build.wait()
-            return False
+    status = ninja(work, files, left)
+    if status is None:
+        return False
     if status:
         sys.exit(status)
     return True
+
+
+def sample(work, number):
+    """Compiles a few ordinary files, to see whether the compiler cache works."""
+    names = output(shutil.which("siso"), "query", "inputs", "-C", "out/release", *TARGETS,
+                   cwd=work / "src").split()
+    files = sorted(n for n in names if n.startswith("obj/base/") and n.endswith(OBJECT))[:number]
+    if len(files) < number:
+        sys.exit(f"Only {len(files)} files to try.")
+    return ninja(work, files)
 
 
 def help_others(work, own):
@@ -158,8 +211,7 @@ def finish(work):
     if phone_app_waits():
         sys.exit("The phone app needs the machines. Start this build again later.")
     subprocess.run(["ccache", "--zero-stats"], check=True)
-    status = subprocess.run(["autoninja", "-C", "out/release", "-k", "0", *TARGETS],
-                            cwd=work / "src", check=False).returncode
+    status = ninja(work, TARGETS)
     subprocess.run(["ccache", "--show-stats"], check=True)
     return status
 
@@ -177,6 +229,8 @@ def main():
         help_others(work, *numbers)
     elif command == "finish":
         return finish(work)
+    elif command == "sample":
+        return sample(work, *numbers)
     else:
         sys.exit(__doc__)
     return 0

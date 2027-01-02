@@ -1,0 +1,27 @@
+name: Set up the Windows build
+description: Installs the SDK and the compiler cache and downloads Chromium with our changes
+
+runs:
+  using: composite
+  steps:
+    - name: Install the Windows SDK
+      shell: pwsh
+      run: desktop/windows/install-sdk.ps1
+    - name: Install the compiler cache
+      shell: pwsh
+      run: |
+        choco install ccache -y --no-progress
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        # The program itself, not Chocolatey's shim, which costs time on each of 70,000 files.
+        $ccache = Get-ChildItem "$env:ChocolateyInstall\lib\ccache" -Recurse -Filter ccache.exe | Select-Object -First 1
+        $ccache.DirectoryName | Out-File $env:GITHUB_PATH -Append
+        "WORK=D:\d" | Out-File $env:GITHUB_ENV -Append
+        "CCACHE_DIR=D:\d\ccache" | Out-File $env:GITHUB_ENV -Append
+    - name: Download Chromium
+      shell: pwsh
+      run: |
+        python desktop/scripts/prepare.py $env:WORK --ccache
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        python desktop/windows/dates.py $env:WORK
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        "$env:WORK\depot_tools" | Out-File $env:GITHUB_PATH -Append
