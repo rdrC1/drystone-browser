@@ -160,13 +160,7 @@ void DatabaseManager::OnLoaded(std::vector<Loaded> loaded) {
     files_[i].list = std::move(loaded[i].list);
     files_[i].etag = std::move(loaded[i].etag);
   }
-  std::vector<Client*> waiting;
-  for (const auto& [client, url] : pending_) {
-    waiting.push_back(client);
-  }
-  for (Client* client : waiting) {
-    Answer(client);
-  }
+  AnswerWaiting();
   CheckForNewLists();
   timer_.Start(FROM_HERE, kWakeEvery,
                base::BindRepeating(&DatabaseManager::CheckForNewLists,
@@ -265,24 +259,27 @@ bool DatabaseManager::CheckBrowseUrl(
   pending_[client] = url;
   if (!loading_) {
     // The caller expects the answer after this function has returned.
-    ui_task_runner()->PostTask(
-        FROM_HERE, base::BindOnce(&DatabaseManager::Answer,
-                                  weak_factory_.GetWeakPtr(), client));
+    // No pointer to the caller goes with the task: the caller may cancel the
+    // check and be gone before the task runs.
+    ui_task_runner()->PostTask(FROM_HERE,
+                               base::BindOnce(&DatabaseManager::AnswerWaiting,
+                                              weak_factory_.GetWeakPtr()));
   }
   return false;
 }
 
-void DatabaseManager::Answer(Client* client) {
-  auto it = pending_.find(client);
-  if (it == pending_.end()) {
-    return;
+void DatabaseManager::AnswerWaiting() {
+  // One at a time: an answer can lead to other checks being cancelled.
+  while (!pending_.empty()) {
+    auto it = pending_.begin();
+    Client* client = it->first;
+    const GURL url = it->second;
+    pending_.erase(it);
+    client->OnCheckBrowseUrlResult(
+        url, IsListed(url)
+                 ? safe_browsing::SBThreatType::SB_THREAT_TYPE_URL_PHISHING
+                 : safe_browsing::SBThreatType::SB_THREAT_TYPE_SAFE);
   }
-  const GURL url = it->second;
-  pending_.erase(it);
-  client->OnCheckBrowseUrlResult(
-      url, IsListed(url)
-               ? safe_browsing::SBThreatType::SB_THREAT_TYPE_URL_PHISHING
-               : safe_browsing::SBThreatType::SB_THREAT_TYPE_SAFE);
 }
 
 void DatabaseManager::CancelCheck(Client* client) {

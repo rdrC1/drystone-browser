@@ -99,7 +99,7 @@ class Browser:
         if PROXY and not any(a.startswith("--proxy-pac-url") for a in args):
             flags.append(f"--proxy-server={PROXY}")
         self.process = subprocess.Popen(
-            [BROWSER, *flags, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            [BROWSER, *flags, "about:blank"], stdout=open(SHOTS / "browser.log", "ab"), stderr=subprocess.STDOUT,
             env=os.environ | {"HOME": str(WORK), "LANGUAGE": language})
         for _ in range(120):
             if port.is_file() and len(port.read_text().split()) == 2:
@@ -200,6 +200,20 @@ def warning():
     b.open("https://example.com/")
     result("an unlisted site gives no warning", not warned(b) and b.js("document.title") == "Example Domain")
     b.close()
+    # Navigations that are given up before their check has answered, and a restart each time.
+    died = 0
+    for number in range(6):
+        b = Browser(profile)
+        try:
+            for step in range(12):
+                b.cdp.call("Page.navigate", {"url": f"http://example.net/{number}-{step}"}, b.session)
+                time.sleep((step % 4) * 0.05)
+            b.open("https://example.com/", 12)
+            died += not b.alive()
+        except (OSError, RuntimeError):
+            died += 1
+        b.close()
+    result("no crash when checks are given up (6 starts)", not died, f"{died} crashed, see browser.log")
 
 
 def damaged():

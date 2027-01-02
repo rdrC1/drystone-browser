@@ -97,8 +97,9 @@ class DatabaseManager : public safe_browsing::SafeBrowsingDatabaseManager {
                   std::string etag,
                   std::unique_ptr<DangerList> list);
   bool IsListed(const GURL& url) const;
-  // Checks that wait, until the lists are read from disk.
-  void Answer(Client* client);
+  // Answers the checks that wait: for the lists to be read from disk, or for
+  // CheckBrowseUrl() to return.
+  void AnswerWaiting();
 
   const base::FilePath folder_;
   std::array<File, kFiles> files_;
