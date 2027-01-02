@@ -56,11 +56,15 @@ def packed(archive):
             sys.exit("xz failed.")
 
 
+def is_program(path):
+    with open(path, "rb") as file:
+        return file.read(4) == b"\x7fELF"
+
+
 def stripped(source, work):
     """A copy without symbols, if the file is a program or library."""
-    with open(source, "rb") as file:
-        if file.read(4) != b"\x7fELF":
-            return source
+    if not is_program(source):
+        return source
     copy = work / source.name
     shutil.copy(source, copy)
     subprocess.run(["strip", copy], check=True)
@@ -71,6 +75,8 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     build, target = map(pathlib.Path, sys.argv[1:])
+    programs = [build / file for file in FILES if is_program(build / file)]
+    subprocess.run([sys.executable, REPO / "scripts/check_codecs.py", *programs], check=True)
     version = None
     for line in (REPO / "desktop/chromium-version.txt").read_text().split():
         parts = line.split(".")

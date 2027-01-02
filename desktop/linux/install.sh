@@ -100,3 +100,16 @@ Name=New private window
 Exec="$home/drystone" --incognito
 ENTRY
 echo "Drystone $version is installed. It is in your app menu."
+
+# Websites use H.264 and AAC a lot. Drystone plays them with the system's FFmpeg library.
+if ! ls /usr/lib/x86_64-linux-gnu/libavcodec.so.* /usr/lib64/libavcodec.so.* \
+    /usr/lib64/ffmpeg/libavcodec.so.* /usr/lib/libavcodec.so.* 2> /dev/null | grep -q .; then
+  like=$(. /etc/os-release && echo " ${ID:-} ${ID_LIKE:-} ")
+  case $like in
+    *" fedora "*) get="sudo dnf install libavcodec-free openh264" ;;
+    *" debian "*) get="sudo apt install ffmpeg" ;;
+    *" arch "*) get="sudo pacman -S ffmpeg" ;;
+    *) get="install FFmpeg from your system's software sources" ;;
+  esac
+  echo "Some videos need a part that this system doesn't have yet. To add it: $get"
+fi
