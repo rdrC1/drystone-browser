@@ -1,17 +1,26 @@
 diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
-index c68f663..3ccdf51 100644
+index c68f663..2cf88bf 100644
 --- a/media/base/supported_types.cc
 +++ b/media/base/supported_types.cc
-@@ -321,7 +321,8 @@ bool IsDecoderAV2Supported(const VideoType& type) {
+@@ -321,6 +321,10 @@ bool IsDecoderAV2Supported(const VideoType& type) {
  }
  
  bool IsDecoderAACSupported(const AudioType& type) {
--  if (type.profile != AudioCodecProfile::kXHE_AAC) {
-+  // On Windows, all AAC is decoded by Windows, if it has a decoder.
-+  if (!BUILDFLAG(IS_WIN) && type.profile != AudioCodecProfile::kXHE_AAC) {
++#if BUILDFLAG(IS_WIN)
++  // All AAC is decoded by Windows, if it has a decoder.
++  return GetSupplementalDecoderAudioTypeCache()->IsProfileSupported(type);
++#else
+   if (type.profile != AudioCodecProfile::kXHE_AAC) {
      return true;
    }
- #if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && \
+@@ -330,6 +334,7 @@ bool IsDecoderAACSupported(const AudioType& type) {
+ #else
+   return false;
+ #endif
++#endif  // BUILDFLAG(IS_WIN)
+ }
+ 
+ bool IsDecoderDolbyVisionProfileSupported(const VideoType& type) {
 diff --git a/media/filters/win/media_foundation_audio_decoder.cc b/media/filters/win/media_foundation_audio_decoder.cc
 index ed9529f..e60e7d5 100644
 --- a/media/filters/win/media_foundation_audio_decoder.cc
