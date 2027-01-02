@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page must not be able to send anything anywhere. -->
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Drystone signing keys for PC</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.15rem; margin-top: 2.5rem; }
+button, input { font: inherit; padding: .5rem .9rem; margin: .25rem .5rem .25rem 0; }
+input { box-sizing: border-box; max-width: 100%; margin-right: 0; }
+input[type=file] { padding-inline: 0; }
+input[type=text] { width: 100%; padding-inline: .5rem; font: .95rem/1.5 ui-monospace, monospace; }
+ol { padding-left: 1.5rem; }
+li { margin: .75rem 0; }
+code { font: .95rem ui-monospace, monospace; overflow-wrap: anywhere; }
+.password { display: block; padding: .75rem; border: 1px solid; border-radius: 4px; user-select: all; }
+[role=status] { font-weight: 600; min-height: 1.5rem; }
+</style>
+</head>
+<body>
+<h1>Drystone signing keys for PC</h1>
+<p>This page works without a network and sends nothing. It makes two keys. Drystone on PC accepts
+an update only if one of them signed it. The first one signs releases on GitHub. The spare one is
+only in the key file: if the first one is lost or stolen, the spare one can replace it. Whoever has
+the file and the password can make updates that PCs trust.</p>
+
+<h2>Create the keys</h2>
+<button id="create">Create the keys</button>
+<p id="state" role="status"></p>
+<div id="created" hidden>
+  <p>Password. Write it down on paper, or keep it in your password manager:</p>
+  <code class="password" id="password"></code>
+  <ol>
+    <li><button id="save">Save the key file</button> and copy it to two places that are not
+      online, such as two USB sticks. Keep the password somewhere else. Check both copies at the
+      bottom of this page before you go on.</li>
+    <li>On GitHub, open the settings of the repository, then Environments, then
+      <code>pc-release</code>. It must already allow only the branch <code>main</code>. Under
+      "Environment secrets", add the secret <code>PC_SIGNING_KEY</code>:
+      <button id="copy-key">Copy its value</button></li>
+    <li>Send the public keys to Claude. They are not secret:
+      <button id="copy-public">Copy the public keys</button></li>
+    <li>Delete the file from the download folder, empty the trash, and clear the clipboard:
+      <button id="clear">Clear the clipboard</button><br>
+      Some systems also keep a history of the clipboard, which this button does not clear.</li>
+  </ol>
+</div>
+
+<h2>Check a copy</h2>
+<p>Opens a saved key file with the password and makes test signatures with both keys.</p>
+<p><input type="file" id="file" accept=".txt,text/plain" aria-label="Key file"></p>
+<p><input type="text" id="typed" autocomplete="off" autocapitalize="characters" spellcheck="false"
+  placeholder="Password" aria-label="Password"></p>
+<button id="check">Check</button>
+<button id="recover-first" hidden>Copy the first key</button>
+<button id="recover-spare" hidden>Copy the spare key</button>
+<p id="result" role="status"></p>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const ITERATIONS = 600000;
+const text = value => new TextEncoder().encode(value);
+const toBase64 = data => btoa(Array.from(new Uint8Array(data), byte => String.fromCharCode(byte)).join(""));
+const fromBase64 = value => Uint8Array.from(atob(value), letter => letter.charCodeAt(0));
+
+// 28 letters and digits without look-alikes: 140 random bits.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const newPassword = () => Array.from(crypto.getRandomValues(new Uint8Array(28)),
+  byte => ALPHABET[byte & 31]).join("").match(/.{4}/g).join("-");
+
+const passwordKey = async (password, salt) => crypto.subtle.deriveKey(
+  { name: "PBKDF2", hash: "SHA-256", salt, iterations: ITERATIONS },
+  await crypto.subtle.importKey("raw", text(password), "PBKDF2", false, ["deriveKey"]),
+  { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+
+// A private Ed25519 key in PKCS #8 is this beginning and 32 bytes.
+const PKCS8 = [0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 0x22, 4, 0x20];
+
+async function newKey() {
+  const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  if (pkcs8.length !== 48 || PKCS8.some((byte, i) => byte !== pkcs8[i])) {
+    throw new Error("This browser makes keys of another form.");
+  }
+  return { private: toBase64(pkcs8.slice(16)), public: toBase64(await crypto.subtle.exportKey("raw", pair.publicKey)) };
+}
+
+async function test(key) {
+  const sign = await crypto.subtle.importKey("pkcs8",
+    Uint8Array.from([...PKCS8, ...fromBase64(key.private)]), "Ed25519", false, ["sign"]);
+  const verify = await crypto.subtle.importKey("raw", fromBase64(key.public), "Ed25519", false, ["verify"]);
+  const message = crypto.getRandomValues(new Uint8Array(64));
+  if (!await crypto.subtle.verify("Ed25519", verify, await crypto.subtle.sign("Ed25519", sign, message), message)) {
+    throw new Error("The keys in this file do not belong together.");
+  }
+}
+
+async function makeFile(keys, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const secret = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await passwordKey(password, salt),
+    text(JSON.stringify(keys)));
+  return "Drystone signing keys for PC. Keep this secret, and keep the password somewhere else.\n"
+    + "JSON, AES-256-GCM, key from PBKDF2-HMAC-SHA256 with 600000 rounds: salt, iv, data.\n\n"
+    + [salt, iv, secret].map(toBase64).join("\n") + "\n";
+}
+
+async function openFile(content, password) {
+  const lines = content.trim().split(/\r?\n/).slice(-3);
+  let parts;
+  try { parts = lines.map(fromBase64); } catch { parts = []; }
+  if (parts.length !== 3 || parts[0].length !== 16 || parts[1].length !== 12) {
+    throw new Error("This is not a key file of this page, or it is damaged.");
+  }
+  let keys;
+  try {
+    keys = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: parts[1] }, await passwordKey(password, parts[0]), parts[2])));
+  } catch {
+    throw new Error("The password is wrong, or the file is damaged.");
+  }
+  await test(keys.first);
+  await test(keys.spare);
+  return keys;
+}
+
+const publicKeys = keys => `PC key, first: ${keys.first.public}\nPC key, spare: ${keys.spare.public}`;
+
+const copy = (button, value) => button.addEventListener("click", async () => {
+  const label = button.dataset.label ??= button.textContent;
+  try {
+    await navigator.clipboard.writeText(value());
+    button.textContent = "Done";
+  } catch {
+    button.textContent = "The browser did not allow it";
+  }
+  setTimeout(() => { button.textContent = label; }, 2500);
+});
+
+let made;
+$("create").addEventListener("click", async () => {
+  $("create").disabled = true;
+  $("state").textContent = "Creating…";
+  try {
+    const keys = { first: await newKey(), spare: await newKey() };
+    const password = newPassword();
+    const file = await makeFile(keys, password);
+    // Only hand out what can really be opened again.
+    await openFile(file, password);
+    made = { keys, file };
+    $("password").textContent = password;
+    $("created").hidden = false;
+    $("state").textContent = `Created. First key: ${keys.first.public.slice(0, 8)}, spare key: ${keys.spare.public.slice(0, 8)}`;
+  } catch (error) {
+    $("state").textContent = `Failed: ${error.message || "this browser can't make such keys."}`;
+    $("create").disabled = false;
+  }
+});
+$("save").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([made.file], { type: "text/plain" }));
+  link.download = "drystone-pc-signing-keys.txt";
+  link.click();
+  made.saved = true;
+});
+copy($("copy-key"), () => made.keys.first.private);
+copy($("copy-public"), () => publicKeys(made.keys));
+copy($("clear"), () => " ");
+
+let recovered;
+copy($("recover-first"), () => recovered.first.private);
+copy($("recover-spare"), () => recovered.spare.private);
+$("check").addEventListener("click", async () => {
+  $("recover-first").hidden = $("recover-spare").hidden = true;
+  $("result").textContent = "Checking…";
+  try {
+    const [file] = $("file").files;
+    if (!file) throw new Error("Choose the key file first.");
+    recovered = await openFile(await file.text(), $("typed").value.trim().toUpperCase());
+    $("result").textContent = `This copy works. First key: ${recovered.first.public.slice(0, 8)}, `
+      + `spare key: ${recovered.spare.public.slice(0, 8)}`;
+    $("recover-first").hidden = $("recover-spare").hidden = false;
+  } catch (error) {
+    $("result").textContent = error.message || "This file is damaged.";
+  }
+});
+
+addEventListener("beforeunload", event => { if (made && !made.saved) event.preventDefault(); });
+</script>
+</body>
+</html>

@@ -97,6 +97,24 @@ def patches():
         yield from sorted(REPO.glob(words[0]))
 
 
+def copy_icons(source):
+    """Our icons over Chromium's. Fails if a file is gone, so the old logo cannot come back."""
+    # As icons/apply.sh does: one picture moved in Chromium 160.
+    moved = "chrome/browser/ui/android/theme/java/res/drawable/chrome_logo_24dp.xml"
+    major = (source / "chrome/VERSION").read_text().split()[0].partition("=")[2]
+    overlays = [REPO / "icons/overlay", DESKTOP / "icons/overlay"]
+    if int(major) < 160:
+        overlays.append(REPO / "icons/overlay-159")
+    for overlay in overlays:
+        for icon in sorted(path for path in overlay.rglob("*") if path.is_file()):
+            name = icon.relative_to(overlay).as_posix()
+            if int(major) < 160 and overlay.name == "overlay" and name == moved:
+                continue
+            if not (source / name).is_file():
+                sys.exit(f"Icon target is missing in Chromium: {name}")
+            shutil.copyfile(icon, source / name)
+
+
 def apply_changes(source):
     # Our own code. Some of the phone app's patches name it in build files.
     ours = source / "drystone"
@@ -175,6 +193,7 @@ def main():
         run(sys.executable, "build/linux/sysroot_scripts/install-sysroot.py", "--arch=amd64",
             cwd=source)
     apply_changes(source)
+    copy_icons(source)
     set_version(source)
     write_settings(source, options.dev, options.ccache)
     # Fixed file dates, so that compiled files can be reused elsewhere: scripts/reuse.py.

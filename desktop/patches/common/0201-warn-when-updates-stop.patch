@@ -1,0 +1,75 @@
+diff --git a/chrome/browser/ui/dialogs/outdated_upgrade_bubble.cc b/chrome/browser/ui/dialogs/outdated_upgrade_bubble.cc
+index 8451b3c..b074d09 100644
+--- a/chrome/browser/ui/dialogs/outdated_upgrade_bubble.cc
++++ b/chrome/browser/ui/dialogs/outdated_upgrade_bubble.cc
+@@ -35,7 +35,8 @@
+ namespace {
+ 
+ // The URL to be used to re-install Chrome when auto-update failed for too long.
+-const char* kUpdateBrowserRedirectUrl = "https://www.google.com/chrome";
++const char* kUpdateBrowserRedirectUrl =
++    "https://github.com/rdrC1/drystone-browser/releases";
+ 
+ bool g_upgrade_bubble_is_showing = false;
+ 
+@@ -79,20 +80,6 @@ void OnDialogAccepted(content::PageNavigator* navigator,
+   }
+ }
+ 
+-const char* GetUpdateUrlChannelSuffix(version_info::Channel channel) {
+-  switch (channel) {
+-    case version_info::Channel::CANARY:
+-      return "/canary";
+-    case version_info::Channel::DEV:
+-      return "/dev";
+-    case version_info::Channel::BETA:
+-      return "/beta";
+-    case version_info::Channel::UNKNOWN:
+-    case version_info::Channel::STABLE:
+-      return "";
+-  }
+-}
+-
+ }  // namespace
+ 
+ void ShowOutdatedUpgradeBubble(BrowserWindowInterface* browser,
+@@ -104,8 +91,7 @@ void ShowOutdatedUpgradeBubble(BrowserWindowInterface* browser,
+ 
+   g_upgrade_bubble_is_showing = true;
+ 
+-  auto update_url = std::string(kUpdateBrowserRedirectUrl) +
+-                    GetUpdateUrlChannelSuffix(chrome::GetChannel());
++  auto update_url = std::string(kUpdateBrowserRedirectUrl);
+ 
+   auto dialog_model =
+       ui::DialogModel::Builder()
+diff --git a/chrome/browser/upgrade_detector/upgrade_detector_impl.cc b/chrome/browser/upgrade_detector/upgrade_detector_impl.cc
+index 896bd80..1c6288f 100644
+--- a/chrome/browser/upgrade_detector/upgrade_detector_impl.cc
++++ b/chrome/browser/upgrade_detector/upgrade_detector_impl.cc
+@@ -65,7 +65,8 @@ constexpr auto kNotifyCycleTimeForTesting = base::Milliseconds(500);
+ constexpr auto kOutdatedBuildDetectorPeriod = base::Days(1);
+ 
+ // The number of days after which we identify a build/install as outdated.
+-constexpr auto kOutdatedBuildAge = base::Days(7) * 8;
++// Drystone: the same as in the phone app.
++constexpr auto kOutdatedBuildAge = base::Days(35);
+ 
+ bool ShouldDetectOutdatedBuilds() {
+ #if BUILDFLAG(ENABLE_UPDATE_NOTIFICATIONS) && !BUILDFLAG(IS_CHROMEOS)
+@@ -240,15 +241,6 @@ void UpgradeDetectorImpl::StartOutdatedBuildDetector() {
+     if (!ShouldDetectOutdatedBuilds())
+       return;
+ 
+-#if BUILDFLAG(IS_WIN)
+-    // Only check to if autoupdates are enabled if the user has not already been
+-    // asked about re-enabling them.
+-    if (!g_browser_process->local_state() ||
+-        !g_browser_process->local_state()->GetBoolean(
+-            prefs::kAttemptedToEnableAutoupdate)) {
+-      is_auto_update_enabled_ = GoogleUpdateSettings::AreAutoupdatesEnabled();
+-    }
+-#endif
+   }
+ 
+   DetectOutdatedInstall();

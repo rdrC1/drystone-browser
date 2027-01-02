@@ -1,8 +1,7 @@
 Fix faults of website darkening
 
-Dark text on light grey turned white on light grey, dark logos on transparency
-vanished, and a page without style yet could
-paint white.
+Dark text on light grey turned white without the background becoming dark, dark logos on transparency
+disappeared, and pages could show a white background before their style was loaded.
 
 diff --git a/third_party/blink/renderer/core/css/style_engine.cc b/third_party/blink/renderer/core/css/style_engine.cc
 index 24c3564..f5b014e 100644

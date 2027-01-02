@@ -6,10 +6,12 @@
     desktop/build/build.py <work folder> help <share>
     desktop/build/build.py <work folder> finish
     desktop/build/build.py <work folder> sample <number of files>
+    desktop/build/build.py <work folder> again
 
 Run desktop/scripts/prepare.py --ccache before. Each machine compiles its share into the compiler
 cache, and "finish" builds the browser from all of them. The files that our patches change come
-first, so that a mistake shows within minutes. "help" compiles parts of slower machines. All of them
+first, so that a mistake shows within minutes. "again" builds the browser on one machine from the last
+build's output folder, and ends with 75 if too much changed for one. "help" compiles parts of slower machines. All of them
 stop when the phone app needs GitHub's machines, because there are only twenty.
 """
 
@@ -207,12 +209,20 @@ def help_others(work, own):
     subprocess.run(["ccache", "--show-stats"], check=True)
 
 
-def finish(work):
+def finish(work, *watch):
     if phone_app_waits():
         sys.exit("The phone app needs the machines. Start this build again later.")
     subprocess.run(["ccache", "--zero-stats"], check=True)
-    status = ninja(work, TARGETS)
+    if watch:  # Linux only: see scripts/small_build.py.
+        status = subprocess.run([*watch, "autoninja", "-C", "out/release", "-k", "0", *TARGETS],
+                                cwd=work / "src", check=False).returncode
+    else:
+        status = ninja(work, TARGETS)
     subprocess.run(["ccache", "--show-stats"], check=True)
+    compiled = (work / "src/out/release/obj").rglob(f"*{OBJECT}")
+    forbidden = [str(name) for name in compiled if CODECS.search(str(name))]
+    if forbidden:
+        sys.exit("H.264 or AAC codecs were compiled:\n" + "\n".join(forbidden))
     return status
 
 
@@ -231,6 +241,8 @@ def main():
         return finish(work)
     elif command == "sample":
         return sample(work, *numbers)
+    elif command == "again":
+        return finish(work, sys.executable, str(SCRIPTS / "small_build.py"))
     else:
         sys.exit(__doc__)
     return 0

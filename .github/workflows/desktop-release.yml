@@ -1,0 +1,174 @@
+name: Release Drystone for PC
+
+# Builds, signs, tests and publishes Drystone for Linux. How the key is protected, and how to switch
+# this on: desktop/release/README.md
+#
+# SWITCHED OFF. There is no schedule, and PC_RELEASES is not "yes", so only the plan runs, which
+# changes nothing. Even when it is switched on, the first release needs its name typed in by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      first:
+        description: 'Only for the first release, or after two that were not announced: its name, such as linux-159.0.8154.113'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# Not the phone app's group: neither ever waits for the other.
+concurrency:
+  group: desktop-release
+
+env:
+  PC_RELEASES: 'no'
+  FIRST_RELEASE: ${{ inputs.first }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      # To see whether the phone app needs the machines.
+      actions: read
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      revision: ${{ steps.plan.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: desktop/release/pc_release.py plan linux
+
+  # Stops by itself when the phone app needs the machines.
+  build:
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/desktop-linux.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      revision: ${{ needs.plan.outputs.revision }}
+
+  # The only job that sees the key. It runs nothing but our own scripts and Go.
+  sign:
+    needs: [plan, build]
+    # Written out, because a job that was skipped inside the build would skip this one too.
+    if: "!cancelled() && needs.build.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: pc-release
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-unsigned
+          path: signed
+      - name: Check the package
+        run: desktop/release/pc_release.py inspect linux "$TAG" signed
+      - name: Sign
+        env:
+          PC_SIGNING_KEY: ${{ secrets.PC_SIGNING_KEY }}
+        run: desktop/release/pc_release.py sign linux "$TAG" signed
+      # Any job of this run could replace the files on their way to the next jobs, but not this.
+      - name: Remember the checksums
+        id: sums
+        run: |
+          cd signed
+          { echo 'sums<<END'; sha256sum -- *; echo END; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: signed
+          compression-level: 0
+          retention-days: 3
+
+  test:
+    needs: [plan, sign]
+    if: "!cancelled() && needs.sign.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/signed
+        with:
+          sums: ${{ needs.sign.outputs.sums }}
+      - name: Install it as a user does, and open a page
+        run: desktop/release/test_package.sh signed/drystone-*.tar.xz
+      # Installs its own copies of the package, and updates them with keys that are thrown away.
+      - name: Update it
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a desktop/updater/test/real.py signed/drystone-*.tar.xz "$RUNNER_TEMP/real"
+
+  publish:
+    needs: [plan, sign, test]
+    if: "!cancelled() && needs.sign.result == 'success' && needs.test.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/signed
+        with:
+          sums: ${{ needs.sign.outputs.sums }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: desktop/release/pc_release.py publish linux "$TAG" signed
+
+  report:
+    needs: [plan, build, sign, test, publish]
+    if: failure() || cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          if [ "$BUILD" = failure ] && desktop/release/pc_release.py gave-way linux; then
+            echo "::notice::The phone app needed the machines. That does not count as an attempt."
+            exit 0
+          fi
+          gh label create pc-release-failed --repo "$GITHUB_REPOSITORY" --force \
+            --description "An automatic release for PC stopped" --color B60205
+          # The issues of a release count its attempts. Without a tag, one is enough.
+          if [ -z "$TAG" ] && [ "$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=open \
+            -f labels=pc-release-failed --jq '[.[] | select(.title == "PC release (unknown) failed")] | length')" != 0 ]; then
+            exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --label pc-release-failed \
+            --title "PC release ${TAG:-(unknown)} failed" \
+            --body "The log shows how far it got. Commit $GITHUB_SHA, [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Each release is tried twice, then once a day. To try again sooner, close these issues."
