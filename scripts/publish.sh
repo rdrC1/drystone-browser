@@ -13,6 +13,7 @@ folder=$(realpath "${3:?$usage}")
 last_build=${4:-}
 app=${5:-}
 cd "$(dirname "$0")/.."
+certificate=$(openssl x509 -in signing-certificate.pem -outform DER | sha256sum | cut -d ' ' -f 1)
 
 # Clear away what a failed attempt left behind. A published release is never touched.
 if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = true ]; then
@@ -49,10 +50,26 @@ git commit -m "Release $tag"
 git tag "$tag"
 git push origin "refs/tags/$tag"
 
+repository=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
+notes=$(mktemp)
+cat > "$notes" << END
+Drystone $tag is based on Chromium $version.
+
+**Updating:** Drystone updates itself. You can also check manually under Settings > About Drystone > Updates.
+
+**Installing for the first time:** Download \`Drystone.apk\` on your phone and open it. Drystone requires Android 10 or later on a 64-bit ARM phone. \`Drystone.apk.gz\` and \`update.json\` are used by the automatic update.
+
+**Verifying the download:** \`SHA256SUMS\` contains the checksums. The SHA-256 digest of the signing certificate is \`$certificate\`.
+
+**Source code:** This repository at the tag \`$tag\`, together with Chromium $version. [Building]($repository/blob/$tag/README.md#building) describes how to combine them, and [all changes]($repository/commits/$tag) lists what has changed.
+
+[Help]($repository/blob/main/docs/help.md) · [Privacy policy]($repository/blob/main/PRIVACY.md) · [Terms of use]($repository/blob/main/TERMS.md) · [Report a problem]($repository/issues)
+END
+
 # A draft first: the updater never sees a release without its files, and once it is
 # published, GitHub does not let anyone change it.
 gh release create "$tag" --draft --verify-tag --title "Drystone $tag" \
-  --notes "Based on Chromium $version. Installed copies update themselves. For a first installation, download Drystone.apk." \
+  --notes-file "$notes" \
   "$folder"/{Drystone.apk,Drystone.apk.gz,SHA256SUMS,update.json}
 gh release edit "$tag" --draft=false --latest
 
