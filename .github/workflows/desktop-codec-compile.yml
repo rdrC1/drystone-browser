@@ -40,5 +40,12 @@ jobs:
             "third_party/blink/renderer/modules/webaudio/base_audio_context.cc", "third_party/ffmpeg/libavcodec/aac_parser.c",
             "third_party/ffmpeg/libavformat/autorename_libavformat_aacdec.c", "third_party/ffmpeg/libavcodec/parsers.c",
             "third_party/ffmpeg/libavformat/allformats.c"
-          autoninja -k 0 -C out/release @($files | ForEach-Object { "../../$_^" })
-          exit $LASTEXITCODE
+          # Not autoninja.bat: a batch file eats the "^" that means "compile this source file".
+          python D:\d\depot_tools\autoninja.py -k 0 -C out/release @($files | ForEach-Object { "../../$_^" }) |
+            Tee-Object -FilePath D:\d\compile.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # A check that compiled nothing proves nothing.
+          if (Select-String -Path D:\d\compile.log -Pattern "no work to do" -Quiet) { throw "Nothing was compiled." }
+          foreach ($name in "media_foundation_h264_decoder", "media_foundation_audio_decoder", "platform_aac_decoder", "aac_parser") {
+            if (-not (Get-ChildItem out/release/obj -Recurse -Filter "$name.obj")) { throw "Not compiled: $name" }
+          }
