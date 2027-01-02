@@ -1,0 +1,201 @@
+diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
+index c68f663..2cf88bf 100644
+--- a/media/base/supported_types.cc
++++ b/media/base/supported_types.cc
+@@ -321,6 +321,10 @@ bool IsDecoderAV2Supported(const VideoType& type) {
+ }
+ 
+ bool IsDecoderAACSupported(const AudioType& type) {
++#if BUILDFLAG(IS_WIN)
++  // All AAC is decoded by Windows, if it has a decoder.
++  return GetSupplementalDecoderAudioTypeCache()->IsProfileSupported(type);
++#else
+   if (type.profile != AudioCodecProfile::kXHE_AAC) {
+     return true;
+   }
+@@ -330,6 +334,7 @@ bool IsDecoderAACSupported(const AudioType& type) {
+ #else
+   return false;
+ #endif
++#endif  // BUILDFLAG(IS_WIN)
+ }
+ 
+ bool IsDecoderDolbyVisionProfileSupported(const VideoType& type) {
+diff --git a/media/filters/win/media_foundation_audio_decoder.cc b/media/filters/win/media_foundation_audio_decoder.cc
+index ed9529f..e60e7d5 100644
+--- a/media/filters/win/media_foundation_audio_decoder.cc
++++ b/media/filters/win/media_foundation_audio_decoder.cc
+@@ -9,6 +9,9 @@
+ #include <stdint.h>
+ #include <wmcodecdsp.h>
+ 
++#include <algorithm>
++#include <vector>
++
+ #include "base/auto_reset.h"
+ #include "base/compiler_specific.h"
+ #include "base/containers/span.h"
+@@ -26,6 +29,7 @@
+ #include "media/base/win/hresults.h"
+ #include "media/base/win/mf_helpers.h"
+ #include "media/base/win/mf_initializer.h"
++#include "media/formats/mpeg/adts_constants.h"
+ 
+ namespace media {
+ 
+@@ -57,13 +61,15 @@ bool CodecSupportsFormat(const AudioDecoderConfig& config,
+     return true;
+   }
+ 
+-  // Sometimes HE-AAC configurations may be off by a factor of two, so allow
+-  // such cases -- they'll reconfigure upon first decoded frame.
+-  if (config.codec() == AudioCodec::kAAC &&
+-      2 * config.channels() == format.nChannels &&
+-      2 * config.samples_per_second() ==
+-          static_cast<int>(format.nSamplesPerSec)) {
+-    return true;
++  // HE-AAC may double the sample rate (SBR) and turn mono into stereo (PS).
++  // The config can show the values from before or after that.
++  if (config.codec() == AudioCodec::kAAC) {
++    const int rate = static_cast<int>(format.nSamplesPerSec);
++    return (config.channels() == format.nChannels ||
++            (config.channels() == 1 && format.nChannels == 2)) &&
++           (rate == config.samples_per_second() ||
++            rate == 2 * config.samples_per_second() ||
++            2 * rate == config.samples_per_second());
+   }
+ 
+   // For AC3/EAC3, we expect channel config changes, no need to compare channels
+@@ -100,11 +106,13 @@ std::optional<MFT_REGISTER_TYPE_INFO> GetTypeInfo(
+ #endif
+ #if BUILDFLAG(USE_PROPRIETARY_CODECS)
+     case AudioCodec::kAAC:
++      // There is no built-in AAC decoder: Windows decodes all of it. xHE-AAC
++      // needs Windows 11 22H2.
+       if (config.profile() == AudioCodecProfile::kXHE_AAC &&
+-          base::win::GetVersion() >= base::win::Version::WIN11_22H2) {
+-        return MFT_REGISTER_TYPE_INFO{MFMediaType_Audio, MFAudioFormat_AAC};
++          base::win::GetVersion() < base::win::Version::WIN11_22H2) {
++        return std::nullopt;
+       }
+-      [[fallthrough]];
++      return MFT_REGISTER_TYPE_INFO{MFMediaType_Audio, MFAudioFormat_AAC};
+ #endif
+ #if BUILDFLAG(ENABLE_PLATFORM_AC4_AUDIO)
+     case AudioCodec::kAC4:
+@@ -115,7 +123,36 @@ std::optional<MFT_REGISTER_TYPE_INFO> GetTypeInfo(
+   }
+ }
+ 
+-bool PopulateInputSample(IMFSample* sample, const DecoderBuffer& input) {
++// The size of the ADTS header of a packet, or 0 if it has none. A raw AAC packet
++// can't start with these bits: they would mean "end of packet".
++size_t AdtsHeaderSize(base::span<const uint8_t> packet) {
++  if (packet.size() < 7 || packet[0] != 0xff || (packet[1] & 0xf6) != 0xf0) {
++    return 0;
++  }
++  const size_t size = (packet[1] & 1) ? 7u : 9u;
++  return size < packet.size() ? size : 0u;
++}
++
++// An .aac file describes itself in the header of each packet, but the decoder is
++// set up with an AudioSpecificConfig (ISO 14496-3): AAC LC at the stream's rate,
++// from which the decoder finds HE-AAC by itself.
++std::vector<uint8_t> MakeAudioSpecificConfig(const AudioDecoderConfig& config) {
++  const auto frequency =
++      std::ranges::find(kADTSFrequencyTable, config.samples_per_second());
++  if (frequency == kADTSFrequencyTable.end()) {
++    return {};
++  }
++  const size_t index = frequency - kADTSFrequencyTable.begin();
++  const int channels =
++      config.channels() == 8 ? 7 : std::min(config.channels(), 6);
++  constexpr int kLowComplexity = 2;
++  return {static_cast<uint8_t>((kLowComplexity << 3) | (index >> 1)),
++          static_cast<uint8_t>(((index & 1) << 7) | (channels << 3))};
++}
++
++bool PopulateInputSample(IMFSample* sample,
++                         base::span<const uint8_t> data,
++                         const DecoderBuffer& input) {
+   Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
+   HRESULT hr = sample->GetBufferByIndex(0, &buffer);
+   RETURN_ON_HR_FAILURE(hr, "Failed to get buffer from sample", false);
+@@ -131,11 +168,11 @@ bool PopulateInputSample(IMFSample* sample, const DecoderBuffer& input) {
+   auto destination = UNSAFE_BUFFERS(base::span(destination_ptr, max_length));
+ 
+   RETURN_ON_FAILURE(!current_length, "Input length is zero", false);
+-  RETURN_ON_FAILURE(input.size() <= max_length, "Input length is too long",
++  RETURN_ON_FAILURE(data.size() <= max_length, "Input length is too long",
+                     false);
+-  destination.copy_prefix_from(input);
++  destination.copy_prefix_from(data);
+ 
+-  hr = buffer->SetCurrentLength(input.size());
++  hr = buffer->SetCurrentLength(data.size());
+   RETURN_ON_HR_FAILURE(hr, "Failed to set buffer length", false);
+ 
+   hr = buffer->Unlock();
+@@ -263,13 +300,20 @@ void MediaFoundationAudioDecoder::Decode(scoped_refptr<DecoderBuffer> buffer,
+     has_reset_ = false;
+   }
+ 
+-  auto sample = CreateEmptySampleWithBuffer(buffer->size(), 0);
++  base::span<const uint8_t> data(*buffer);
++  if (config_.codec() == AudioCodec::kAAC) {
++    // Windows is set up for raw packets. MediaSource and .aac files send them
++    // with an ADTS header.
++    data = data.subspan(AdtsHeaderSize(data));
++  }
++
++  auto sample = CreateEmptySampleWithBuffer(data.size(), 0);
+   if (!sample) {
+     std::move(decode_cb_bound).Run(DecoderStatus::Codes::kFailed);
+     return;
+   }
+ 
+-  if (!PopulateInputSample(sample.Get(), *buffer)) {
++  if (!PopulateInputSample(sample.Get(), data, *buffer)) {
+     std::move(decode_cb_bound).Run(DecoderStatus::Codes::kFailed);
+     return;
+   }
+@@ -380,7 +424,16 @@ HRESULT MediaFoundationAudioDecoder::CreateDecoder() {
+   Microsoft::WRL::ComPtr<IMFMediaType> input_type;
+   if (config_.codec() == AudioCodec::kAAC) {
+ #if BUILDFLAG(USE_PROPRIETARY_CODECS)
+-    RETURN_IF_FAILED(GetAacAudioType(config_, &input_type));
++    AudioDecoderConfig aac_config = config_;
++    if (aac_config.extra_data().empty()) {
++      aac_config.Initialize(
++          config_.codec(), config_.sample_format(),
++          {config_.channel_layout(), config_.channels()},
++          config_.samples_per_second(), MakeAudioSpecificConfig(config_),
++          config_.encryption_scheme(), config_.seek_preroll(),
++          config_.codec_delay());
++    }
++    RETURN_IF_FAILED(GetAacAudioType(aac_config, &input_type));
+ #else
+     return E_NOTIMPL;
+ #endif
+diff --git a/media/mojo/services/gpu_mojo_media_client_win.cc b/media/mojo/services/gpu_mojo_media_client_win.cc
+index 9716800..55ce45a 100644
+--- a/media/mojo/services/gpu_mojo_media_client_win.cc
++++ b/media/mojo/services/gpu_mojo_media_client_win.cc
+@@ -101,9 +101,14 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+     }
+ #endif  // BUILDFLAG (ENABLE_PLATFORM_AC3_EAC3_AUDIO)
+ 
+-    if (base::win::GetVersion() >= base::win::Version::WIN11_22H2 &&
+-        InitializeMediaFoundation()) {
+-      audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kXHE_AAC);
++    // Windows without Media Foundation (the "N" editions, until Microsoft's Media
++    // Feature Pack is installed) has no AAC decoder, and sites are told so.
++    if (InitializeMediaFoundation()) {
++      audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kUnknown);
++      if (base::win::GetVersion() >= base::win::Version::WIN11_22H2) {
++        audio_configs.emplace_back(AudioCodec::kAAC,
++                                   AudioCodecProfile::kXHE_AAC);
++      }
+     }
+ 
+     return audio_configs;

@@ -34,3 +34,13 @@ Chromium's sandbox needs there.
 H.264 and AAC: a PC build has no decoder of its own either, because both formats are covered by
 patents. H.264 plays where the graphics card decodes it (VA-API). AAC does not play yet, so sites
 are told to send other formats.
+
+## H.264 and AAC on Windows
+
+Windows decodes both. AAC goes to Windows' AAC decoder. H.264 goes to the graphics card, and where
+that can't take it (old cards, virtual machines) to Windows' own software decoder.
+`desktop/windows/check_codecs.py` proves after a build that none of our own is in it.
+
+**Windows N** editions come without these decoders. Sites are then told that AAC can't be played,
+and H.264 only plays where the graphics card decodes it. To add them: Settings → System →
+Optional features → View features → Media Feature Pack, then restart the PC.
