@@ -2,6 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+// Reads a binary format by position. Every position is checked against the size
+// of the file first.
+#pragma allow_unsafe_buffers
+#endif
+
 #include "danger_list.h"
 
 #include <openssl/sha.h>
@@ -75,6 +81,10 @@ std::optional<std::vector<uint8_t>> DangerList::Unpack(
 
 DangerList::DangerList(std::vector<uint8_t> data, int64_t made, uint32_t count)
     : data_(std::move(data)), made_(made), count_(count) {}
+
+DangerList::DangerList(DangerList&&) = default;
+DangerList& DangerList::operator=(DangerList&&) = default;
+DangerList::~DangerList() = default;
 
 // static
 std::optional<DangerList> DangerList::Open(std::vector<uint8_t> data) {

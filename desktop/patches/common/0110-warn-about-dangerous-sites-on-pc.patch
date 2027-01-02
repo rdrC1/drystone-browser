@@ -1,0 +1,49 @@
+Warn about dangerous sites on PC
+
+Desktop Chromium asks its database of Google's Safe Browsing, which needs a key of Google. It asks
+desktop/features/safe_browsing instead, which looks in the public lists that the phone app uses.
+The warning page, its texts (patch 0022) and the settings switch stay Chromium's.
+
+diff --git a/chrome/browser/safe_browsing/BUILD.gn b/chrome/browser/safe_browsing/BUILD.gn
+index 2b29d9e..bc8fd87 100644
+--- a/chrome/browser/safe_browsing/BUILD.gn
++++ b/chrome/browser/safe_browsing/BUILD.gn
+@@ -85,6 +85,7 @@ static_library("safe_browsing") {
+     "//components/safe_browsing/core/browser:safe_browsing_metrics_collector",
+     "//components/safe_browsing/core/browser/db:database_manager",
+     "//components/safe_browsing/core/browser/db:sb_local_database_manager",
++    "//drystone/desktop/safe_browsing",
+     "//components/safe_browsing/core/browser/download:download_check_result",
+     "//components/safe_browsing/core/browser/password_protection:password_protection_metrics_util",
+     "//components/safe_browsing/core/browser/sync",
+diff --git a/chrome/browser/safe_browsing/services_delegate_desktop.cc b/chrome/browser/safe_browsing/services_delegate_desktop.cc
+index 3709569..587e4b3 100644
+--- a/chrome/browser/safe_browsing/services_delegate_desktop.cc
++++ b/chrome/browser/safe_browsing/services_delegate_desktop.cc
+@@ -21,6 +21,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ #include "services/preferences/public/mojom/tracked_preference_validation_delegate.mojom.h"
++#include "drystone/desktop/safe_browsing/database_manager.h"
+ 
+ namespace safe_browsing {
+ 
+@@ -130,12 +131,12 @@ DownloadProtectionService* ServicesDelegateDesktop::GetDownloadService() {
+ 
+ scoped_refptr<SafeBrowsingDatabaseManager>
+ ServicesDelegateDesktop::CreateDatabaseManager() {
+-  return SBLocalDatabaseManager::Create(
+-      SafeBrowsingServiceImpl::GetBaseFilename(),
+-      content::GetUIThreadTaskRunner({}), content::GetIOThreadTaskRunner({}),
+-      base::BindRepeating(
+-          &ServicesDelegateDesktop::GetEstimatedExtendedReportingLevel,
+-          base::Unretained(this)));
++  // Drystone: the public lists of dangerous sites, looked up on the computer.
++  // Chromium's own database needs a key from Google.
++  return base::MakeRefCounted<drystone::DatabaseManager>(
++      content::GetUIThreadTaskRunner({}),
++      SafeBrowsingServiceImpl::GetBaseFilename().DirName().AppendASCII(
++          "Drystone Danger List"));
+ }
+ 
+ DownloadProtectionService*

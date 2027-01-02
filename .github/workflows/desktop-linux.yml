@@ -9,7 +9,7 @@ name: Build Drystone for Linux
 on:
   workflow_dispatch:
   push:
-    branches: [claude/project-thread-of6si7]
+    branches: [claude/project-thread-of6si7, claude/project-thread-ev5e44]
     paths: [.github/workflows/desktop-linux.yml, .github/actions/desktop-linux*/**, desktop/**]
 
 permissions:
@@ -54,7 +54,8 @@ jobs:
 
   compile:
     needs: again
-    if: "!needs.again.outputs.done"
+    # Only the Linux branch may take sixteen machines.
+    if: "!needs.again.outputs.done && github.ref_name == 'claude/project-thread-of6si7'"
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:

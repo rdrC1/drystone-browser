@@ -26,6 +26,10 @@ class DangerList {
   // About four times the size of today's list.
   static constexpr size_t kMaxBytes = 16 * 1024 * 1024;
 
+  DangerList(DangerList&&);
+  DangerList& operator=(DangerList&&);
+  ~DangerList();
+
   // Unpacks a downloaded file. Empty if it cannot be unpacked.
   static std::optional<std::vector<uint8_t>> Unpack(
       const std::vector<uint8_t>& packed);
@@ -48,6 +52,9 @@ class DangerList {
 
   // When the list was made, in seconds since 1970.
   int64_t made() const { return made_; }
+
+  // The unpacked file, to keep it on disk.
+  const std::vector<uint8_t>& data() const { return data_; }
 
  private:
   DangerList(std::vector<uint8_t> data, int64_t made, uint32_t count);
