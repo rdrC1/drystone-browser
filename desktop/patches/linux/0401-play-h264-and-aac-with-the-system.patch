@@ -1,0 +1,3286 @@
+diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
+index 0666c02290..2886d64ca3 100644
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -2566,6 +2566,13 @@ source_set("browser") {
+     deps += [ "//content/browser/smart_card/emulation" ]
+   }
+ 
++  if (is_linux) {
++    sources += [
++      "media/system_codecs_host.cc",
++      "media/system_codecs_host.h",
++    ]
++  }
++
+   if (is_linux) {
+     sources += [ "speech/tts_linux.cc" ]
+     deps += [
+diff --git a/content/browser/media/frameless_media_interface_proxy.cc b/content/browser/media/frameless_media_interface_proxy.cc
+index 669e617884..9cb095a0c1 100644
+--- a/content/browser/media/frameless_media_interface_proxy.cc
++++ b/content/browser/media/frameless_media_interface_proxy.cc
+@@ -21,6 +21,10 @@
+ #include "mojo/public/cpp/bindings/message.h"
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ 
++#if BUILDFLAG(IS_LINUX)
++#include "content/browser/media/system_codecs_host.h"
++#endif  // BUILDFLAG(IS_LINUX)
++
+ namespace content {
+ 
+ FramelessMediaInterfaceProxy::FramelessMediaInterfaceProxy(
+@@ -46,9 +50,13 @@ void FramelessMediaInterfaceProxy::CreateAudioDecoder(
+     mojo::PendingReceiver<media::mojom::AudioDecoder> receiver) {
+   DVLOG(2) << __func__;
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++#if BUILDFLAG(IS_LINUX)
++  CreateSystemAudioDecoder(render_process_host_, std::move(receiver));
++#else
+   InterfaceFactory* factory = GetMediaInterfaceFactory();
+   if (factory)
+     factory->CreateAudioDecoder(std::move(receiver));
++#endif  // BUILDFLAG(IS_LINUX)
+ }
+ 
+ void FramelessMediaInterfaceProxy::CreateVideoDecoder(
+@@ -100,6 +108,17 @@ void FramelessMediaInterfaceProxy::CreateVideoDecoderWithTracker(
+ }
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ 
++#if BUILDFLAG(IS_LINUX)
++void FramelessMediaInterfaceProxy::CreateSystemVideoDecoder(
++    mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) {
++  content::CreateSystemVideoDecoder(render_process_host_, std::move(receiver));
++}
++
++void FramelessMediaInterfaceProxy::GetSystemCodecs(GetSystemCodecsCallback callback) {
++  content::GetSystemCodecs(std::move(callback));
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ void FramelessMediaInterfaceProxy::CreateAudioEncoder(
+     mojo::PendingReceiver<media::mojom::AudioEncoder> receiver) {
+   DVLOG(2) << __func__;
+diff --git a/content/browser/media/frameless_media_interface_proxy.h b/content/browser/media/frameless_media_interface_proxy.h
+index c4eecd7a3f..baf9664403 100644
+--- a/content/browser/media/frameless_media_interface_proxy.h
++++ b/content/browser/media/frameless_media_interface_proxy.h
+@@ -57,6 +57,11 @@ class FramelessMediaInterfaceProxy final
+       mojo::PendingReceiver<media::mojom::VideoDecoder> receiver,
+       mojo::PendingRemote<media::mojom::VideoDecoderTracker> tracker) final;
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
++#if BUILDFLAG(IS_LINUX)
++  void CreateSystemVideoDecoder(
++      mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) final;
++  void GetSystemCodecs(GetSystemCodecsCallback callback) final;
++#endif  // BUILDFLAG(IS_LINUX)
+   void CreateAudioEncoder(
+       mojo::PendingReceiver<media::mojom::AudioEncoder> receiver) final;
+   void CreateDefaultRenderer(
+diff --git a/content/browser/media/media_interface_proxy.cc b/content/browser/media/media_interface_proxy.cc
+index 985e260a0b..acee6a35b6 100644
+--- a/content/browser/media/media_interface_proxy.cc
++++ b/content/browser/media/media_interface_proxy.cc
+@@ -86,6 +86,10 @@
+ #include "mojo/public/cpp/bindings/message.h"
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ 
++#if BUILDFLAG(IS_LINUX)
++#include "content/browser/media/system_codecs_host.h"
++#endif  // BUILDFLAG(IS_LINUX)
++
+ namespace content {
+ 
+ namespace {
+@@ -404,9 +408,14 @@ void MediaInterfaceProxy::Bind(
+ void MediaInterfaceProxy::CreateAudioDecoder(
+     mojo::PendingReceiver<media::mojom::AudioDecoder> receiver) {
+   CHECK(thread_checker_.CalledOnValidThread(), base::NotFatalUntil::M160);
++#if BUILDFLAG(IS_LINUX)
++  CreateSystemAudioDecoder(render_frame_host().GetProcess(),
++                           std::move(receiver));
++#else
+   InterfaceFactory* factory = media_interface_factory_ptr_->Get();
+   if (factory)
+     factory->CreateAudioDecoder(std::move(receiver));
++#endif  // BUILDFLAG(IS_LINUX)
+ }
+ 
+ void MediaInterfaceProxy::CreateVideoDecoder(
+@@ -444,6 +453,18 @@ void MediaInterfaceProxy::CreateVideoDecoderWithTracker(
+ }
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ 
++#if BUILDFLAG(IS_LINUX)
++void MediaInterfaceProxy::CreateSystemVideoDecoder(
++    mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) {
++  content::CreateSystemVideoDecoder(render_frame_host().GetProcess(),
++                                    std::move(receiver));
++}
++
++void MediaInterfaceProxy::GetSystemCodecs(GetSystemCodecsCallback callback) {
++  content::GetSystemCodecs(std::move(callback));
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ void MediaInterfaceProxy::CreateAudioEncoder(
+     mojo::PendingReceiver<media::mojom::AudioEncoder> receiver) {
+   CHECK(thread_checker_.CalledOnValidThread(), base::NotFatalUntil::M160);
+diff --git a/content/browser/media/media_interface_proxy.h b/content/browser/media/media_interface_proxy.h
+index fb8250fdd8..54a7a94ab7 100644
+--- a/content/browser/media/media_interface_proxy.h
++++ b/content/browser/media/media_interface_proxy.h
+@@ -62,6 +62,11 @@ class CONTENT_EXPORT MediaInterfaceProxy final
+       mojo::PendingReceiver<media::mojom::VideoDecoder> receiver,
+       mojo::PendingRemote<media::mojom::VideoDecoderTracker> tracker) final;
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
++#if BUILDFLAG(IS_LINUX)
++  void CreateSystemVideoDecoder(
++      mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) final;
++  void GetSystemCodecs(GetSystemCodecsCallback callback) final;
++#endif  // BUILDFLAG(IS_LINUX)
+   void CreateAudioEncoder(
+       mojo::PendingReceiver<media::mojom::AudioEncoder> receiver) final;
+   void CreateDefaultRenderer(
+diff --git a/content/browser/media/system_codecs_host.cc b/content/browser/media/system_codecs_host.cc
+new file mode 100644
+index 0000000000..0b5569964a
+--- /dev/null
++++ b/content/browser/media/system_codecs_host.cc
+@@ -0,0 +1,221 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "content/browser/media/system_codecs_host.h"
++
++#include <memory>
++#include <utility>
++#include <vector>
++
++#include "base/containers/unique_ptr_adapters.h"
++#include "base/functional/bind.h"
++#include "base/logging.h"
++#include "base/no_destructor.h"
++#include "base/supports_user_data.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "content/public/browser/browser_thread.h"
++#include "content/public/browser/render_process_host.h"
++#include "content/public/browser/service_process_host.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "mojo/public/cpp/system/simple_watcher.h"
++
++namespace content {
++
++namespace {
++
++// A page that looks for videos one after the other shouldn't wait for a new process each time.
++constexpr base::TimeDelta kIdleTime = base::Seconds(30);
++
++// A library that hangs must not make pages wait for ever.
++constexpr base::TimeDelta kAnswerTime = base::Seconds(10);
++
++// A process that fails is tried again for the next page, but not for ever.
++constexpr int kMaxTries = 3;
++
++void Start(mojo::Remote<media::mojom::SystemCodecsService>& service) {
++  ServiceProcessHost::Launch(
++      service.BindNewPipeAndPassReceiver(),
++      ServiceProcessHost::Options().WithDisplayName("Video and sound decoder").Pass());
++}
++
++// The question what the library can do, with a process only for that.
++class Probe {
++ public:
++  using Callback = base::OnceCallback<void(media::mojom::SystemCodecsPtr)>;
++
++  static Probe& Get() {
++    static base::NoDestructor<Probe> probe;
++    return *probe;
++  }
++
++  void Ask(Callback callback) {
++    if (codecs_) {
++      std::move(callback).Run(codecs_->Clone());
++      return;
++    }
++    waiting_.push_back(std::move(callback));
++    if (waiting_.size() > 1) {
++      return;
++    }
++    Start(service_);
++    // Unretained: a NoDestructor is never deleted.
++    service_.set_disconnect_handler(base::BindOnce(&Probe::OnFailure, base::Unretained(this)));
++    service_->GetSystemCodecs(base::BindOnce(&Probe::OnAnswer, base::Unretained(this)));
++    timer_.Start(FROM_HERE, kAnswerTime,
++                 base::BindOnce(&Probe::OnFailure, base::Unretained(this)));
++  }
++
++ private:
++  void OnAnswer(media::mojom::SystemCodecsPtr codecs) {
++    codecs_ = std::move(codecs);
++    Reply(*codecs_);
++  }
++
++  void OnFailure() {
++    LOG(ERROR) << "The process for H.264 and AAC failed.";
++    auto none = media::mojom::SystemCodecs::New();
++    if (++failures_ == kMaxTries) {
++      codecs_ = none->Clone();
++    }
++    Reply(*none);
++  }
++
++  void Reply(const media::mojom::SystemCodecs& codecs) {
++    timer_.Stop();
++    service_.reset();
++    for (Callback& callback : std::exchange(waiting_, {})) {
++      std::move(callback).Run(codecs.Clone());
++    }
++  }
++
++  media::mojom::SystemCodecsPtr codecs_;
++  int failures_ = 0;
++  std::vector<Callback> waiting_;
++  mojo::Remote<media::mojom::SystemCodecsService> service_;
++  base::OneShotTimer timer_;
++};
++
++// Pages prepare a decoder for every video, whatever its format. Nearly all of them are never used,
++// so this waits for the first message before it passes the connection on.
++template <typename Interface>
++class UnusedDecoder {
++ public:
++  using Connect = base::OnceCallback<void(mojo::PendingReceiver<Interface>)>;
++
++  // `done` may delete this.
++  UnusedDecoder(mojo::PendingReceiver<Interface> receiver, Connect connect)
++      : receiver_(std::move(receiver)),
++        connect_(std::move(connect)),
++        watcher_(FROM_HERE, mojo::SimpleWatcher::ArmingPolicy::AUTOMATIC) {}
++
++  void Watch(base::OnceCallback<void(UnusedDecoder*)> done) {
++    done_ = std::move(done);
++    // Unretained: the watcher belongs to this.
++    watcher_.Watch(receiver_.internal_state()->pipe.get(), MOJO_HANDLE_SIGNAL_READABLE,
++                   MOJO_TRIGGER_CONDITION_SIGNALS_SATISFIED,
++                   base::BindRepeating(&UnusedDecoder::OnUsed, base::Unretained(this)));
++  }
++
++ private:
++  void OnUsed(MojoResult result, const mojo::HandleSignalsState& state) {
++    watcher_.Cancel();
++    if (result == MOJO_RESULT_OK && state.readable()) {
++      std::move(connect_).Run(std::move(receiver_));
++    }
++    std::move(done_).Run(this);
++  }
++
++  mojo::PendingReceiver<Interface> receiver_;
++  Connect connect_;
++  base::OnceCallback<void(UnusedDecoder*)> done_;
++  mojo::SimpleWatcher watcher_;
++};
++
++// The system codecs process of one process with websites.
++class Decoders : public base::SupportsUserData::Data {
++ public:
++  static Decoders& Get(RenderProcessHost* host) {
++    static const char kKey = 0;
++    auto* decoders = static_cast<Decoders*>(host->GetUserData(&kKey));
++    if (!decoders) {
++      auto owned = std::make_unique<Decoders>();
++      decoders = owned.get();
++      host->SetUserData(&kKey, std::move(owned));
++    }
++    return *decoders;
++  }
++
++  // Unretained below: the unused decoders belong to this.
++  void Add(mojo::PendingReceiver<media::mojom::AudioDecoder> receiver) {
++    Keep(unused_audio_, std::move(receiver),
++         base::BindOnce(&Decoders::ConnectAudio, base::Unretained(this)));
++  }
++
++  void Add(mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) {
++    Keep(unused_video_, std::move(receiver),
++         base::BindOnce(&Decoders::ConnectVideo, base::Unretained(this)));
++  }
++
++ private:
++  template <typename Interface>
++  using Unused = std::vector<std::unique_ptr<UnusedDecoder<Interface>>>;
++
++  template <typename Interface>
++  void Keep(Unused<Interface>& list,
++            mojo::PendingReceiver<Interface> receiver,
++            typename UnusedDecoder<Interface>::Connect connect) {
++    list.push_back(std::make_unique<UnusedDecoder<Interface>>(std::move(receiver),
++                                                              std::move(connect)));
++    list.back()->Watch(base::BindOnce(
++        [](Unused<Interface>* list, UnusedDecoder<Interface>* decoder) {
++          std::erase_if(*list, base::MatchesUniquePtr(decoder));
++        },
++        base::Unretained(&list)));
++  }
++
++  void ConnectAudio(mojo::PendingReceiver<media::mojom::AudioDecoder> receiver) {
++    GetService().CreateAudioDecoder(std::move(receiver));
++  }
++
++  void ConnectVideo(mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) {
++    GetService().CreateVideoDecoder(std::move(receiver));
++  }
++
++  media::mojom::SystemCodecsService& GetService() {
++    if (!service_) {
++      Start(service_);
++      service_.reset_on_disconnect();
++      service_.reset_on_idle_timeout(kIdleTime);
++    }
++    return *service_.get();
++  }
++
++  Unused<media::mojom::AudioDecoder> unused_audio_;
++  Unused<media::mojom::VideoDecoder> unused_video_;
++  mojo::Remote<media::mojom::SystemCodecsService> service_;
++};
++
++}  // namespace
++
++void GetSystemCodecs(base::OnceCallback<void(media::mojom::SystemCodecsPtr)> callback) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  Probe::Get().Ask(std::move(callback));
++}
++
++void CreateSystemAudioDecoder(RenderProcessHost* render_process_host,
++                              mojo::PendingReceiver<media::mojom::AudioDecoder> receiver) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  if (render_process_host) {
++    Decoders::Get(render_process_host).Add(std::move(receiver));
++  }
++}
++
++void CreateSystemVideoDecoder(RenderProcessHost* render_process_host,
++                              mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  if (render_process_host) {
++    Decoders::Get(render_process_host).Add(std::move(receiver));
++  }
++}
++
++}  // namespace content
+diff --git a/content/browser/media/system_codecs_host.h b/content/browser/media/system_codecs_host.h
+new file mode 100644
+index 0000000000..3c1b32ddd6
+--- /dev/null
++++ b/content/browser/media/system_codecs_host.h
+@@ -0,0 +1,27 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef CONTENT_BROWSER_MEDIA_SYSTEM_CODECS_HOST_H_
++#define CONTENT_BROWSER_MEDIA_SYSTEM_CODECS_HOST_H_
++
++#include "base/functional/callback.h"
++#include "media/mojo/mojom/system_codecs.mojom.h"
++#include "mojo/public/cpp/bindings/pending_receiver.h"
++
++namespace content {
++
++class RenderProcessHost;
++
++// Asks once per start of the browser what the system's library can decode. The answer comes at once
++// afterwards. The lists are empty if there is no library, or if the process with it fails.
++void GetSystemCodecs(base::OnceCallback<void(media::mojom::SystemCodecsPtr)> callback);
++
++// Connects to a decoder in the system codecs process of `render_process_host`. The process starts
++// with the first use of a decoder, and ends when none has been there for a while.
++void CreateSystemAudioDecoder(RenderProcessHost* render_process_host,
++                              mojo::PendingReceiver<media::mojom::AudioDecoder> receiver);
++void CreateSystemVideoDecoder(RenderProcessHost* render_process_host,
++                              mojo::PendingReceiver<media::mojom::VideoDecoder> receiver);
++
++}  // namespace content
++
++#endif  // CONTENT_BROWSER_MEDIA_SYSTEM_CODECS_HOST_H_
+diff --git a/content/browser/service_host/utility_sandbox_delegate.cc b/content/browser/service_host/utility_sandbox_delegate.cc
+index 1d4538f01f..8833877d24 100644
+--- a/content/browser/service_host/utility_sandbox_delegate.cc
++++ b/content/browser/service_host/utility_sandbox_delegate.cc
+@@ -67,6 +67,9 @@ UtilitySandboxedProcessLauncherDelegate::
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX)
+       sandbox_type_ == sandbox::mojom::Sandbox::kXrCompositing ||
+ #endif
++#if BUILDFLAG(IS_LINUX)
++      sandbox_type_ == sandbox::mojom::Sandbox::kSystemCodecs ||
++#endif
+ #if BUILDFLAG(IS_WIN)
+       sandbox_type_ ==
+           sandbox::mojom::Sandbox::kNoSandboxAndElevatedPrivileges ||
+@@ -173,6 +176,8 @@ ZygoteCommunication* UtilitySandboxedProcessLauncherDelegate::GetZygote() {
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+       sandbox_type_ == sandbox::mojom::Sandbox::kAudio ||
+ #if BUILDFLAG(IS_LINUX)
++      // Loads the system's library before it locks itself up.
++      sandbox_type_ == sandbox::mojom::Sandbox::kSystemCodecs ||
+       // The XR Device Service installs its broker and seccomp policy from a
+       // pre-sandbox hook, so it must fork from the unsandboxed zygote (like the
+       // other hook-based types) rather than the pre-sandboxed generic zygote.
+diff --git a/content/renderer/media/media_interface_factory.cc b/content/renderer/media/media_interface_factory.cc
+index 88ad88a498..f9cc1f8d7e 100644
+--- a/content/renderer/media/media_interface_factory.cc
++++ b/content/renderer/media/media_interface_factory.cc
+@@ -82,6 +82,27 @@ void MediaInterfaceFactory::CreateVideoDecoderWithTracker(
+ }
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ 
++#if BUILDFLAG(IS_LINUX)
++void MediaInterfaceFactory::CreateSystemVideoDecoder(
++    mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) {
++  if (!task_runner_->BelongsToCurrentThread()) {
++    task_runner_->PostTask(
++        FROM_HERE,
++        base::BindOnce(&MediaInterfaceFactory::CreateSystemVideoDecoder,
++                       weak_this_, std::move(receiver)));
++    return;
++  }
++
++  DVLOG(1) << __func__;
++  GetMediaInterfaceFactory()->CreateSystemVideoDecoder(std::move(receiver));
++}
++
++void MediaInterfaceFactory::GetSystemCodecs(GetSystemCodecsCallback callback) {
++  // RenderMediaClient asks the browser process itself.
++  NOTREACHED();
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ void MediaInterfaceFactory::CreateAudioEncoder(
+     mojo::PendingReceiver<media::mojom::AudioEncoder> receiver) {
+   if (!task_runner_->BelongsToCurrentThread()) {
+diff --git a/content/renderer/media/media_interface_factory.h b/content/renderer/media/media_interface_factory.h
+index 802306bf0f..c1b727abd5 100644
+--- a/content/renderer/media/media_interface_factory.h
++++ b/content/renderer/media/media_interface_factory.h
+@@ -56,6 +56,11 @@ class MediaInterfaceFactory final : public media::mojom::InterfaceFactory {
+       mojo::PendingReceiver<media::mojom::VideoDecoder> receiver,
+       mojo::PendingRemote<media::mojom::VideoDecoderTracker> tracker) final;
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
++#if BUILDFLAG(IS_LINUX)
++  void CreateSystemVideoDecoder(
++      mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) final;
++  void GetSystemCodecs(GetSystemCodecsCallback callback) final;
++#endif  // BUILDFLAG(IS_LINUX)
+   void CreateAudioEncoder(
+       mojo::PendingReceiver<media::mojom::AudioEncoder> receiver) final;
+   void CreateDefaultRenderer(
+diff --git a/content/renderer/media/render_media_client.cc b/content/renderer/media/render_media_client.cc
+index f53f8ef940..4e27a82343 100644
+--- a/content/renderer/media/render_media_client.cc
++++ b/content/renderer/media/render_media_client.cc
+@@ -36,7 +36,7 @@ void UpdateDecoderVideoProfilesInternal(
+ }
+ #endif  // BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
+ 
+-#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
++#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && !BUILDFLAG(IS_LINUX)
+ void UpdateDecoderAudioTypesInternal(
+     const media::SupportedAudioDecoderConfigs& supported_configs) {
+   base::flat_set<media::AudioType> supported_types;
+@@ -46,7 +46,7 @@ void UpdateDecoderAudioTypesInternal(
+   }
+   media::UpdateDefaultDecoderSupportedAudioTypes(supported_types);
+ }
+-#endif  // BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
++#endif  // BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && !BUILDFLAG(IS_LINUX)
+ 
+ #if BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_ENCODE_SUPPORT)
+ void UpdateEncoderVideoProfilesInternal(
+@@ -115,7 +115,13 @@ RenderMediaClient::RenderMediaClient()
+   video_decoder_for_supported_profiles_ = std::move(video_decoder_remote);
+ #endif  // BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
+ 
+-#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
++#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && BUILDFLAG(IS_LINUX)
++  interface_factory_for_supported_profiles_->GetSystemCodecs(
++      base::BindOnce(&RenderMediaClient::OnGetSystemCodecs,
++                     // base::Unretained(this) is safe because the
++                     // RenderMediaClient is never destructed.
++                     base::Unretained(this)));
++#elif BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
+   interface_factory_for_supported_profiles_->CreateAudioDecoder(
+       audio_decoder_for_supported_configs_.BindNewPipeAndPassReceiver());
+   audio_decoder_for_supported_configs_.set_disconnect_handler(
+@@ -136,7 +142,11 @@ RenderMediaClient::~RenderMediaClient() {
+ 
+ bool RenderMediaClient::IsDecoderSupportedAudioType(
+     const media::AudioType& type) {
+-#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
++#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && BUILDFLAG(IS_LINUX)
++  if (type.codec == media::AudioCodec::kAAC) {
++    WaitForSystemCodecs();
++  }
++#elif BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
+   if (!did_audio_decoder_update_.IsSignaled()) {
+     // The asynchronous request didn't complete in time, so we must now block
+     // or retrieve the information synchronously.
+@@ -182,6 +192,12 @@ bool RenderMediaClient::IsDecoderSupportedVideoType(
+   }
+ #endif  // BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
+ 
++#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && BUILDFLAG(IS_LINUX)
++  if (type.codec == media::VideoCodec::kH264) {
++    WaitForSystemCodecs();
++  }
++#endif  // BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && BUILDFLAG(IS_LINUX)
++
+   return GetContentClient()->renderer()->IsDecoderSupportedVideoType(type);
+ }
+ 
+@@ -259,7 +275,9 @@ void RenderMediaClient::OnGpuDisconnected() {
+ }
+ 
+ void RenderMediaClient::OnAudioDecoderDisconnected() {
+-#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
++#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && BUILDFLAG(IS_LINUX)
++  OnGetSystemCodecs(media::mojom::SystemCodecs::New());
++#elif BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
+   OnGetSupportedAudioDecoderConfigs(media::SupportedAudioDecoderConfigs());
+ #endif  // BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
+ }
+@@ -301,10 +319,60 @@ void RenderMediaClient::OnGetSupportedVideoDecoderConfigs(
+ #endif  // BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
+ }
+ 
++#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && BUILDFLAG(IS_LINUX)
++void RenderMediaClient::WaitForSystemCodecs() {
++  if (did_audio_decoder_update_.IsSignaled()) {
++    return;
++  }
++  if (!main_task_runner_->BelongsToCurrentThread()) {
++    // There's already an asynchronous request on the main thread, so wait...
++    did_audio_decoder_update_.Wait();
++    return;
++  }
++  DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
++  media::mojom::SystemCodecsPtr codecs;
++  if (!interface_factory_for_supported_profiles_->GetSystemCodecs(&codecs)) {
++    codecs = media::mojom::SystemCodecs::New();
++  }
++  OnGetSystemCodecs(std::move(codecs));
++}
++
++void RenderMediaClient::OnGetSystemCodecs(
++    media::mojom::SystemCodecsPtr codecs) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
++  if (did_audio_decoder_update_.IsSignaled()) {
++    return;
++  }
++
++  std::vector<media::VideoCodecProfile> profiles;
++  for (const auto& config : codecs->video) {
++    for (int profile = config.profile_min; profile <= config.profile_max;
++         profile++) {
++      profiles.push_back(static_cast<media::VideoCodecProfile>(profile));
++    }
++  }
++  std::vector<media::AudioCodec> audio_codecs;
++  for (const auto& config : codecs->audio) {
++    audio_codecs.push_back(config.codec);
++  }
++  media::UpdateSystemDecoderSupport(std::move(profiles),
++                                    std::move(audio_codecs));
++  did_audio_decoder_update_.Signal();
++
++#if BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
++  if (did_video_decoder_update_.IsSignaled()) {
++    interface_factory_for_supported_profiles_.reset();
++  }
++#else
++  interface_factory_for_supported_profiles_.reset();
++#endif  // BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
++}
++#endif  // BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && BUILDFLAG(IS_LINUX)
++
+ void RenderMediaClient::OnGetSupportedAudioDecoderConfigs(
+     const media::SupportedAudioDecoderConfigs& configs) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
+-#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
++#if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && !BUILDFLAG(IS_LINUX)
+   if (did_audio_decoder_update_.IsSignaled()) {
+     return;
+   }
+@@ -320,7 +388,7 @@ void RenderMediaClient::OnGetSupportedAudioDecoderConfigs(
+ #else
+   interface_factory_for_supported_profiles_.reset();
+ #endif  // BUILDFLAG(PLATFORM_HAS_OPTIONAL_HEVC_DECODE_SUPPORT)
+-#endif  // BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER)
++#endif  // BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && !BUILDFLAG(IS_LINUX)
+ }
+ 
+ void RenderMediaClient::OnGetSupportedVideoEncoderConfigs(
+diff --git a/content/renderer/media/render_media_client.h b/content/renderer/media/render_media_client.h
+index b38cc8e543..44aa1f8820 100644
+--- a/content/renderer/media/render_media_client.h
++++ b/content/renderer/media/render_media_client.h
+@@ -9,6 +9,7 @@
+ 
+ #include "base/sequence_checker.h"
+ #include "base/synchronization/waitable_event.h"
++#include "build/build_config.h"
+ #include "media/base/audio_parameters.h"
+ #include "media/base/decoder.h"
+ #include "media/base/key_systems_support_registration.h"
+@@ -23,6 +24,10 @@
+ #include "mojo/public/cpp/bindings/shared_remote.h"
+ #include "services/viz/public/mojom/gpu.mojom.h"
+ 
++#if BUILDFLAG(IS_LINUX)
++#include "media/mojo/mojom/system_codecs.mojom.h"
++#endif  // BUILDFLAG(IS_LINUX)
++
+ namespace content {
+ 
+ // RenderMediaClient is purely plumbing to make content embedder customizations
+@@ -63,6 +68,11 @@ class RenderMediaClient : public media::MediaClient {
+   void OnVideoDecoderDisconnected();
+   void OnVideoEncoderDisconnected();
+ 
++#if BUILDFLAG(IS_LINUX)
++  // Until the browser process has said what the system's library can decode.
++  void WaitForSystemCodecs();
++  void OnGetSystemCodecs(media::mojom::SystemCodecsPtr codecs);
++#endif  // BUILDFLAG(IS_LINUX)
+   void OnGetSupportedAudioDecoderConfigs(
+       const media::SupportedAudioDecoderConfigs& configs);
+   void OnGetSupportedVideoDecoderConfigs(
+@@ -84,7 +94,8 @@ class RenderMediaClient : public media::MediaClient {
+   [[maybe_unused]] base::WaitableEvent did_video_decoder_update_;
+ 
+   // Used to indicate if optional audio codec support information has been
+-  // retrieved from the MojoAudioDecoder. May be waited upon by any thread but
++  // retrieved from the MojoAudioDecoder (on Linux: both audio and video of the
++  // system's library). May be waited upon by any thread but
+   // the RenderThread since it's always signaled from the RenderThread.
+   [[maybe_unused]] base::WaitableEvent did_audio_decoder_update_;
+ 
+diff --git a/content/utility/services.cc b/content/utility/services.cc
+index 399e1199a7..625177abc4 100644
+--- a/content/utility/services.cc
++++ b/content/utility/services.cc
+@@ -110,6 +110,11 @@ extern sandbox::TargetServices* g_utility_target_services;
+ #include "chromeos/ash/experiences/arc/video_accelerator/oop_arc_video_accelerator_factory.h"
+ #endif  // BUILDFLAG(IS_CHROMEOS) && BUILDFLAG(USE_LINUX_VIDEO_ACCELERATION)
+ 
++#if BUILDFLAG(IS_LINUX)
++#include "media/mojo/mojom/system_codecs.mojom.h"      // nogncheck
++#include "media/mojo/services/system_codecs_service.h"  // nogncheck
++#endif  // BUILDFLAG(IS_LINUX)
++
+ #if BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ #include "media/mojo/services/oop_video_decoder_factory_process_service.h"  // nogncheck
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+@@ -392,6 +397,13 @@ auto RunOOPArcVideoAcceleratorFactoryService(
+ #endif  // BUILDFLAG(IS_CHROMEOS) && \
+         // BUILDFLAG(USE_LINUX_VIDEO_ACCELERATION)
+ 
++#if BUILDFLAG(IS_LINUX)
++auto RunSystemCodecsService(
++    mojo::PendingReceiver<media::mojom::SystemCodecsService> receiver) {
++  return std::make_unique<media::SystemCodecsService>(std::move(receiver));
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ #if BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ auto RunOOPVideoDecoderFactoryProcessService(
+     mojo::PendingReceiver<media::mojom::VideoDecoderFactoryProcess> receiver) {
+@@ -445,6 +457,10 @@ void RegisterMainThreadServices(mojo::ServiceFactory& services) {
+ 
+   services.Add(RunOnDeviceModel);
+ 
++#if BUILDFLAG(IS_LINUX)
++  services.Add(RunSystemCodecsService);
++#endif
++
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_APPLE)
+   services.Add(RunWebNNCompilerService);
+ #endif
+diff --git a/content/utility/utility_main.cc b/content/utility/utility_main.cc
+index 7439e6276c..74fc2fcffa 100644
+--- a/content/utility/utility_main.cc
++++ b/content/utility/utility_main.cc
+@@ -132,6 +132,11 @@ sandbox::TargetServices* g_utility_target_services = nullptr;
+ #endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION) &&  (BUILDFLAG(IS_LINUX) ||
+         // BUILDFLAG(IS_CHROMEOS))
+ 
++#if BUILDFLAG(IS_LINUX)
++#include "media/mojo/mojom/system_codecs.mojom.h"
++#include "media/mojo/services/system_codecs_service.h"
++#endif  // BUILDFLAG(IS_LINUX)
++
+ namespace content {
+ 
+ namespace {
+@@ -318,6 +323,13 @@ int UtilityMain(MainFunctionParams parameters) {
+   }
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER) && BUILDFLAG(USE_VAAPI)
+ 
++#if BUILDFLAG(IS_LINUX)
++  // The library can't be read any more after the sandbox has closed.
++  if (utility_sub_type == media::mojom::SystemCodecsService::Name_) {
++    media::PreloadSystemCodecs();
++  }
++#endif  // BUILDFLAG(IS_LINUX)
++
+   // Thread type delegate of the process should be registered before first
+   // thread type change in ChildProcess constructor. It also needs to be
+   // registered before the process has multiple threads, which may race with
+@@ -363,6 +375,14 @@ int UtilityMain(MainFunctionParams parameters) {
+                          parameters.command_line->GetSwitchValuePath(
+                              speech::GetSodaBinaryPathSwitch()));
+       break;
++#if BUILDFLAG(IS_LINUX)
++    case sandbox::mojom::Sandbox::kSystemCodecs:
++      // Without user namespaces this process ends here, and there is no H.264
++      // and AAC: the library of the system never runs with less of a sandbox.
++      sandbox_options.engage_namespace_sandbox = true;
++      sandbox_options.engage_network_namespace = true;
++      break;
++#endif  // BUILDFLAG(IS_LINUX)
+ #if BUILDFLAG(IS_LINUX) && BUILDFLAG(ENABLE_VR)
+     case sandbox::mojom::Sandbox::kXrCompositing:
+       pre_sandbox_hook = base::BindOnce(&vr::XrPreSandboxHook);
+diff --git a/media/base/decoder_factory.cc b/media/base/decoder_factory.cc
+index 5879acbb5d..c1d62462db 100644
+--- a/media/base/decoder_factory.cc
++++ b/media/base/decoder_factory.cc
+@@ -26,4 +26,11 @@ void DecoderFactory::CreateVideoDecoders(
+     const gfx::ColorSpace& target_color_space,
+     std::vector<std::unique_ptr<VideoDecoder>>* video_decoders) {}
+ 
++#if BUILDFLAG(IS_LINUX)
++void DecoderFactory::CreateSystemVideoDecoder(
++    scoped_refptr<base::SequencedTaskRunner> task_runner,
++    MediaLog* media_log,
++    std::vector<std::unique_ptr<VideoDecoder>>* video_decoders) {}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ }  // namespace media
+diff --git a/media/base/decoder_factory.h b/media/base/decoder_factory.h
+index cc105999dc..995a6c2d64 100644
+--- a/media/base/decoder_factory.h
++++ b/media/base/decoder_factory.h
+@@ -9,6 +9,7 @@
+ #include <vector>
+ 
+ #include "base/memory/scoped_refptr.h"
++#include "build/build_config.h"
+ #include "media/base/media_export.h"
+ #include "media/base/overlay_info.h"
+ #include "media/base/supported_video_decoder_config.h"
+@@ -54,6 +55,15 @@ class MEDIA_EXPORT DecoderFactory {
+       RequestOverlayInfoCB request_overlay_info_cb,
+       const gfx::ColorSpace& target_color_space,
+       std::vector<std::unique_ptr<VideoDecoder>>* video_decoders);
++
++#if BUILDFLAG(IS_LINUX)
++  // Same for the decoder that uses the system's library. It needs no graphics
++  // card.
++  virtual void CreateSystemVideoDecoder(
++      scoped_refptr<base::SequencedTaskRunner> task_runner,
++      MediaLog* media_log,
++      std::vector<std::unique_ptr<VideoDecoder>>* video_decoders);
++#endif  // BUILDFLAG(IS_LINUX)
+ };
+ 
+ }  // namespace media
+diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
+index 122c18ecc1..33f729a6b7 100644
+--- a/media/base/supported_types.cc
++++ b/media/base/supported_types.cc
+@@ -64,6 +64,20 @@ GetSupplementalDecoderVideoProfileCache() {
+   return cache.get();
+ }
+ 
++#if BUILDFLAG(IS_LINUX)
++// What the system's library can decode. Doesn't change when the graphics card
++// goes away.
++SupplementalProfileCache<VideoCodecProfile>* GetSystemVideoProfileCache() {
++  static base::NoDestructor<SupplementalProfileCache<VideoCodecProfile>> cache;
++  return cache.get();
++}
++
++SupplementalProfileCache<AudioCodec>* GetSystemAudioCodecCache() {
++  static base::NoDestructor<SupplementalProfileCache<AudioCodec>> cache;
++  return cache.get();
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ SupplementalProfileCache<AudioType>* GetSupplementalDecoderAudioTypeCache() {
+   static base::NoDestructor<SupplementalProfileCache<AudioType>> cache;
+   return cache.get();
+@@ -475,10 +489,11 @@ bool IsDefaultDecoderSupportedVideoType(const VideoType& type) {
+       return IsDecoderBuiltInVideoCodec(type.codec);
+     case VideoCodec::kH264:
+ #if BUILDFLAG(IS_LINUX)
+-      // Drystone has no H.264 decoder of its own: only the graphics card can play it. Sites
+-      // that are told "no" send VP9 or AV1 instead.
++      // Drystone has no H.264 decoder of its own: the graphics card or the
++      // system's library can play it. Sites that are told "no" send VP9 or AV1.
+       return GetSupplementalDecoderVideoProfileCache()->IsProfileSupported(
+-          type.profile);
++                 type.profile) ||
++             GetSystemVideoProfileCache()->IsProfileSupported(type.profile);
+ #else
+       return true;
+ #endif
+@@ -516,10 +531,13 @@ bool IsDefaultDecoderSupportedAudioType(const AudioType& type) {
+ 
+   switch (type.codec) {
+     case AudioCodec::kAAC:
+-      // Linux has no decoder for it yet. Saying "no" makes sites send Opus instead.
+-      if constexpr (BUILDFLAG(IS_LINUX)) {
++#if BUILDFLAG(IS_LINUX)
++      // Only the system's library can play it. Saying "no" without one makes
++      // sites send Opus instead.
++      if (!GetSystemAudioCodecCache()->IsProfileSupported(type.codec)) {
+         return false;
+       }
++#endif  // BUILDFLAG(IS_LINUX)
+       return IsDecoderAACSupported(type);
+     case AudioCodec::kFLAC:
+     case AudioCodec::kMP3:
+@@ -669,6 +687,15 @@ void UpdateDefaultDecoderSupportedVideoProfiles(
+   GetSupplementalDecoderVideoProfileCache()->UpdateCache(profiles);
+ }
+ 
++#if BUILDFLAG(IS_LINUX)
++void UpdateSystemDecoderSupport(
++    const base::flat_set<VideoCodecProfile>& video_profiles,
++    const base::flat_set<AudioCodec>& audio_codecs) {
++  GetSystemVideoProfileCache()->UpdateCache(video_profiles);
++  GetSystemAudioCodecCache()->UpdateCache(audio_codecs);
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ void UpdateDefaultDecoderSupportedAudioTypes(
+     const base::flat_set<AudioType>& types) {
+   GetSupplementalDecoderAudioTypeCache()->UpdateCache(types);
+diff --git a/media/base/supported_types.h b/media/base/supported_types.h
+index 1b81a15244..00527d998f 100644
+--- a/media/base/supported_types.h
++++ b/media/base/supported_types.h
+@@ -6,6 +6,7 @@
+ #define MEDIA_BASE_SUPPORTED_TYPES_H_
+ 
+ #include "base/containers/flat_set.h"
++#include "build/build_config.h"
+ #include "media/base/media_export.h"
+ #include "media/base/media_types.h"
+ 
+@@ -46,6 +47,13 @@ MEDIA_EXPORT bool MayHaveAndAllowSelectOSSoftwareEncoder(VideoCodec codec);
+ MEDIA_EXPORT void UpdateDefaultDecoderSupportedVideoProfiles(
+     const base::flat_set<VideoCodecProfile>& profiles);
+ 
++#if BUILDFLAG(IS_LINUX)
++// Same for the system's library, which decodes without a graphics card.
++MEDIA_EXPORT void UpdateSystemDecoderSupport(
++    const base::flat_set<VideoCodecProfile>& video_profiles,
++    const base::flat_set<AudioCodec>& audio_codecs);
++#endif  // BUILDFLAG(IS_LINUX)
++
+ // This function lets the caller add additional audio decoder codec and profile
+ // to those supported by default. Used primarily to add platform supported
+ // codecs once support is known.
+diff --git a/media/media_options.gni b/media/media_options.gni
+index 7f05ffcb32..3fe22a208f 100644
+--- a/media/media_options.gni
++++ b/media/media_options.gni
+@@ -335,6 +335,11 @@ if (is_cast_media_device) {
+   _default_mojo_media_host = "gpu"
+ } else if (use_linux_video_acceleration) {
+   _default_mojo_media_services = [ "video_decoder" ]
++  if (is_linux) {
++    # AAC, with the system's library in a process of its own. See
++    # //media/mojo/mojom/system_codecs.mojom.
++    _default_mojo_media_services += [ "audio_decoder" ]
++  }
+   _default_mojo_media_host = "gpu"
+ }
+ 
+diff --git a/media/mojo/clients/mojo_audio_decoder.cc b/media/mojo/clients/mojo_audio_decoder.cc
+index 07bc991019..b78d1cf127 100644
+--- a/media/mojo/clients/mojo_audio_decoder.cc
++++ b/media/mojo/clients/mojo_audio_decoder.cc
+@@ -67,6 +67,15 @@ void MojoAudioDecoder::Initialize(const AudioDecoderConfig& config,
+   DVLOG(1) << __func__;
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++#if BUILDFLAG(IS_LINUX)
++  // The remote side is the system codecs process, which only knows AAC. Nothing
++  // may be sent to it otherwise: the first message starts the process.
++  if (config.codec() != AudioCodec::kAAC) {
++    FailInit(std::move(init_cb), DecoderStatus::Codes::kUnsupportedCodec);
++    return;
++  }
++#endif  // BUILDFLAG(IS_LINUX)
++
+   if (!remote_decoder_.is_bound())
+     BindRemoteDecoder();
+ 
+diff --git a/media/mojo/clients/mojo_decoder_factory.cc b/media/mojo/clients/mojo_decoder_factory.cc
+index a01abd7d02..a5cee6187e 100644
+--- a/media/mojo/clients/mojo_decoder_factory.cc
++++ b/media/mojo/clients/mojo_decoder_factory.cc
+@@ -81,4 +81,20 @@ void MojoDecoderFactory::CreateVideoDecoders(
+ #endif  // BUILDFLAG(ENABLE_MOJO_VIDEO_DECODER)
+ }
+ 
++#if BUILDFLAG(IS_LINUX)
++void MojoDecoderFactory::CreateSystemVideoDecoder(
++    scoped_refptr<base::SequencedTaskRunner> task_runner,
++    MediaLog* media_log,
++    std::vector<std::unique_ptr<VideoDecoder>>* video_decoders) {
++  mojo::PendingRemote<mojom::VideoDecoder> remote;
++  interface_factory_->CreateSystemVideoDecoder(
++      remote.InitWithNewPipeAndPassReceiver());
++  auto decoder = std::make_unique<MojoVideoDecoder>(
++      std::move(task_runner), /*gpu_factories=*/nullptr, media_log,
++      std::move(remote), RequestOverlayInfoCB(), gfx::ColorSpace());
++  decoder->set_is_system_decoder();
++  video_decoders->push_back(std::move(decoder));
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ }  // namespace media
+diff --git a/media/mojo/clients/mojo_decoder_factory.h b/media/mojo/clients/mojo_decoder_factory.h
+index 45d5ca47e4..8253bcfa12 100644
+--- a/media/mojo/clients/mojo_decoder_factory.h
++++ b/media/mojo/clients/mojo_decoder_factory.h
+@@ -8,6 +8,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "build/build_config.h"
+ #include "media/base/decoder_factory.h"
+ 
+ namespace media {
+@@ -39,6 +40,13 @@ class MojoDecoderFactory final : public DecoderFactory {
+       const gfx::ColorSpace& target_color_space,
+       std::vector<std::unique_ptr<VideoDecoder>>* video_decoders) final;
+ 
++#if BUILDFLAG(IS_LINUX)
++  void CreateSystemVideoDecoder(
++      scoped_refptr<base::SequencedTaskRunner> task_runner,
++      MediaLog* media_log,
++      std::vector<std::unique_ptr<VideoDecoder>>* video_decoders) final;
++#endif  // BUILDFLAG(IS_LINUX)
++
+  private:
+   raw_ptr<media::mojom::InterfaceFactory> interface_factory_;
+ };
+diff --git a/media/mojo/clients/mojo_video_decoder.cc b/media/mojo/clients/mojo_video_decoder.cc
+index 87d3d52cd2..30958fe449 100644
+--- a/media/mojo/clients/mojo_video_decoder.cc
++++ b/media/mojo/clients/mojo_video_decoder.cc
+@@ -117,6 +117,11 @@ MojoVideoDecoder::~MojoVideoDecoder() {
+ }
+ 
+ bool MojoVideoDecoder::IsPlatformDecoder() const {
++#if BUILDFLAG(IS_LINUX)
++  if (is_system_decoder_) {
++    return false;
++  }
++#endif  // BUILDFLAG(IS_LINUX)
+   return true;
+ }
+ 
+@@ -153,6 +158,15 @@ void MojoVideoDecoder::Initialize(const VideoDecoderConfig& config,
+     return;
+   }
+ 
++#if BUILDFLAG(IS_LINUX)
++  // Nothing may be sent to the remote side here: the first message starts the
++  // process.
++  if (is_system_decoder_ && config.codec() != VideoCodec::kH264) {
++    FailInit(std::move(init_cb), DecoderStatus::Codes::kUnsupportedCodec);
++    return;
++  }
++#endif  // BUILDFLAG(IS_LINUX)
++
+   if (gpu_factories_)
+     decoder_type_ = gpu_factories_->GetDecoderType();
+ 
+diff --git a/media/mojo/clients/mojo_video_decoder.h b/media/mojo/clients/mojo_video_decoder.h
+index f0c9a446d1..7061a51f33 100644
+--- a/media/mojo/clients/mojo_video_decoder.h
++++ b/media/mojo/clients/mojo_video_decoder.h
+@@ -13,6 +13,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/sequence_checker.h"
+ #include "base/time/time.h"
++#include "build/build_config.h"
+ #include "media/base/status.h"
+ #include "media/base/video_decoder.h"
+ #include "media/base/video_frame.h"
+@@ -80,6 +81,12 @@ class MojoVideoDecoder final : public VideoDecoder,
+   void OnWaiting(WaitingReason reason) final;
+   void RequestOverlayInfo() final;
+ 
++#if BUILDFLAG(IS_LINUX)
++  // The remote side is the system codecs process, which only knows H.264 and
++  // doesn't use the graphics card.
++  void set_is_system_decoder() { is_system_decoder_ = true; }
++#endif  // BUILDFLAG(IS_LINUX)
++
+   void set_writer_capacity_for_testing(uint32_t capacity) {
+     writer_capacity_ = capacity;
+   }
+@@ -125,6 +132,10 @@ class MojoVideoDecoder final : public VideoDecoder,
+   // `gpu_factories_` is not immortal when provided by ThumbnailMediaParserImpl.
+   raw_ptr<GpuVideoAcceleratorFactories> gpu_factories_ = nullptr;
+ 
++#if BUILDFLAG(IS_LINUX)
++  bool is_system_decoder_ = false;
++#endif  // BUILDFLAG(IS_LINUX)
++
+   std::unique_ptr<MediaLog> media_log_;
+ 
+   InitCB init_cb_;
+diff --git a/media/mojo/mojom/BUILD.gn b/media/mojo/mojom/BUILD.gn
+index 20cb3152e9..ba65e5a04e 100644
+--- a/media/mojo/mojom/BUILD.gn
++++ b/media/mojo/mojom/BUILD.gn
+@@ -74,6 +74,10 @@ mojom("mojom") {
+     ]
+   }
+ 
++  if (is_linux) {
++    sources += [ "system_codecs.mojom" ]
++  }
++
+   if (enable_oop_video_decoder) {
+     sources += [
+       "cdm_context_for_oopvd.mojom",
+diff --git a/media/mojo/mojom/interface_factory.mojom b/media/mojo/mojom/interface_factory.mojom
+index 3a523689de..92b6081c7f 100644
+--- a/media/mojo/mojom/interface_factory.mojom
++++ b/media/mojo/mojom/interface_factory.mojom
+@@ -13,6 +13,8 @@ import "media/mojo/mojom/media_types.mojom";
+ import "media/mojo/mojom/renderer.mojom";
+ import "media/mojo/mojom/renderer_extensions.mojom";
+ import "media/mojo/mojom/video_decoder.mojom";
++[EnableIf=is_linux]
++import "media/mojo/mojom/system_codecs.mojom";
+ import "mojo/public/mojom/base/token.mojom";
+ import "mojo/public/mojom/base/unguessable_token.mojom";
+ 
+@@ -54,6 +56,15 @@ interface InterfaceFactory {
+       pending_receiver<VideoDecoder> receiver,
+       pending_remote<VideoDecoderTracker>? tracker);
+ 
++  // Creates a decoder for H.264 that uses the system's library. See
++  // system_codecs.mojom. CreateAudioDecoder() does the same for AAC on Linux.
++  [EnableIf=is_linux]
++  CreateSystemVideoDecoder(pending_receiver<VideoDecoder> receiver);
++
++  // What these two can decode on this computer.
++  [EnableIf=is_linux, Sync]
++  GetSystemCodecs() => (SystemCodecs codecs);
++
+   // Creates an AudioEncoder bound to a given receiver.
+   CreateAudioEncoder(pending_receiver<AudioEncoder> audio_encoder);
+ 
+diff --git a/media/mojo/mojom/system_codecs.mojom b/media/mojo/mojom/system_codecs.mojom
+new file mode 100644
+index 0000000000..209a3587d2
+--- /dev/null
++++ b/media/mojo/mojom/system_codecs.mojom
+@@ -0,0 +1,26 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++module media.mojom;
++
++import "media/mojo/mojom/audio_decoder.mojom";
++import "media/mojo/mojom/media_types.mojom";
++import "media/mojo/mojom/video_decoder.mojom";
++import "sandbox/policy/mojom/sandbox.mojom";
++
++// What the system's library can decode on this computer. Empty lists if there is none.
++struct SystemCodecs {
++  array<SupportedAudioDecoderConfig> audio;
++  array<SupportedVideoDecoderConfig> video;
++};
++
++// Decodes H.264 and AAC with the system's libavcodec. Runs in a process of its own, which loads the
++// library, gives up its access to everything else and then gets media from websites. The browser
++// process starts one for each process with websites that needs it, so that media of one site never
++// meets that of another.
++[ServiceSandbox=sandbox.mojom.Sandbox.kSystemCodecs]
++interface SystemCodecsService {
++  GetSystemCodecs() => (SystemCodecs codecs);
++
++  CreateAudioDecoder(pending_receiver<AudioDecoder> receiver);
++  CreateVideoDecoder(pending_receiver<VideoDecoder> receiver);
++};
+diff --git a/media/mojo/services/BUILD.gn b/media/mojo/services/BUILD.gn
+index 0ac893fd76..f980fd2b59 100644
+--- a/media/mojo/services/BUILD.gn
++++ b/media/mojo/services/BUILD.gn
+@@ -108,6 +108,14 @@ component("services") {
+     "//services/service_manager/public/mojom",
+   ]
+ 
++  if (is_linux) {
++    sources += [
++      "system_codecs_service.cc",
++      "system_codecs_service.h",
++    ]
++    deps += [ "//media/system_codecs" ]
++  }
++
+   if (is_android) {
+     sources += [ "gpu_mojo_media_client_android.cc" ]
+   } else if (is_apple) {
+diff --git a/media/mojo/services/interface_factory_impl.cc b/media/mojo/services/interface_factory_impl.cc
+index fc1781dafa..dc3750bd42 100644
+--- a/media/mojo/services/interface_factory_impl.cc
++++ b/media/mojo/services/interface_factory_impl.cc
+@@ -201,6 +201,18 @@ void InterfaceFactoryImpl::CreateVideoDecoderWithTracker(
+ }
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ 
++#if BUILDFLAG(IS_LINUX)
++void InterfaceFactoryImpl::CreateSystemVideoDecoder(
++    mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) {
++  // The browser process connects this to the system codecs process.
++  NOTREACHED();
++}
++
++void InterfaceFactoryImpl::GetSystemCodecs(GetSystemCodecsCallback callback) {
++  NOTREACHED();
++}
++#endif  // BUILDFLAG(IS_LINUX)
++
+ void InterfaceFactoryImpl::CreateAudioEncoder(
+     mojo::PendingReceiver<mojom::AudioEncoder> receiver) {
+ #if BUILDFLAG(ENABLE_MOJO_AUDIO_ENCODER)
+diff --git a/media/mojo/services/interface_factory_impl.h b/media/mojo/services/interface_factory_impl.h
+index 7278538bb3..cdf1311943 100644
+--- a/media/mojo/services/interface_factory_impl.h
++++ b/media/mojo/services/interface_factory_impl.h
+@@ -60,6 +60,11 @@ class InterfaceFactoryImpl final
+       mojo::PendingRemote<mojom::VideoDecoderTracker> tracker) final;
+ #endif  // BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ 
++#if BUILDFLAG(IS_LINUX)
++  void CreateSystemVideoDecoder(
++      mojo::PendingReceiver<media::mojom::VideoDecoder> receiver) final;
++  void GetSystemCodecs(GetSystemCodecsCallback callback) final;
++#endif  // BUILDFLAG(IS_LINUX)
+   void CreateAudioEncoder(
+       mojo::PendingReceiver<mojom::AudioEncoder> receiver) final;
+ 
+diff --git a/media/mojo/services/mojo_video_decoder_service.cc b/media/mojo/services/mojo_video_decoder_service.cc
+index 40480d41ef..078ee48c0d 100644
+--- a/media/mojo/services/mojo_video_decoder_service.cc
++++ b/media/mojo/services/mojo_video_decoder_service.cc
+@@ -524,11 +524,6 @@ void MojoVideoDecoderService::OnDecoderOutput(scoped_refptr<VideoFrame> frame) {
+   TRACE_EVENT1("media", "MojoVideoDecoderService::OnDecoderOutput",
+                "video_frame", frame->AsHumanReadableString());
+ 
+-  // All MojoVideoDecoder-based decoders are hardware decoders. If you're the
+-  // first to implement an out-of-process decoder that is not power efficient,
+-  // you can remove this DCHECK.
+-  CHECK(frame->metadata().power_efficient, base::NotFatalUntil::M163);
+-
+   std::optional<base::UnguessableToken> release_token;
+   if ((decoder_->FramesHoldExternalResources() ||
+        frame->HasReleaseMailboxCB()) &&
+diff --git a/media/mojo/services/system_codecs_service.cc b/media/mojo/services/system_codecs_service.cc
+new file mode 100644
+index 0000000000..e00006d2f2
+--- /dev/null
++++ b/media/mojo/services/system_codecs_service.cc
+@@ -0,0 +1,113 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "media/mojo/services/system_codecs_service.h"
++
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/no_destructor.h"
++#include "base/task/single_thread_task_runner.h"
++#include "base/task/thread_pool.h"
++#include "media/base/audio_decoder.h"
++#include "media/base/media_log.h"
++#include "media/base/video_decoder.h"
++#include "media/mojo/services/mojo_audio_decoder_service.h"
++#include "media/mojo/services/mojo_media_client.h"
++#include "media/mojo/services/mojo_video_decoder_service.h"
++#include "media/system_codecs/system_audio_decoder.h"
++#include "media/system_codecs/system_av_library.h"
++#include "media/system_codecs/system_video_decoder.h"
++#include "mojo/public/cpp/bindings/self_owned_receiver.h"
++
++namespace media {
++
++namespace {
++
++// Has no state, so all threads can use it.
++class SystemCodecsClient : public MojoMediaClient {
++ public:
++  std::unique_ptr<AudioDecoder> CreateAudioDecoder(
++      scoped_refptr<base::SequencedTaskRunner> task_runner,
++      std::unique_ptr<MediaLog> media_log) override {
++    return std::make_unique<SystemAudioDecoder>(std::move(media_log));
++  }
++
++  SupportedAudioDecoderConfigs GetSupportedAudioDecoderConfigs() override {
++    // Sites can't be told that only some kinds of AAC play. HE-AAC is what radio stations and
++    // phones send, so a library without it doesn't count.
++    if (!SystemAvDecoder::CanDecodeAac() || !SystemAvDecoder::CanDecodeHeAac()) {
++      return {};
++    }
++    return {{AudioCodec::kAAC, AudioCodecProfile::kUnknown}};
++  }
++
++  std::unique_ptr<VideoDecoder> CreateVideoDecoder(
++      scoped_refptr<base::SequencedTaskRunner> task_runner,
++      MediaLog* media_log,
++      mojom::CommandBufferIdPtr command_buffer_id,
++      RequestOverlayInfoCB request_overlay_info_cb,
++      const gfx::ColorSpace& target_color_space,
++      mojo::PendingRemote<mojom::VideoDecoder> oop_video_decoder) override {
++    return SystemVideoDecoder::Create(media_log->Clone());
++  }
++
++  SupportedVideoDecoderConfigs GetSupportedVideoDecoderConfigs() override {
++    return SystemVideoDecoder::GetSupportedConfigs();
++  }
++
++  VideoDecoderType GetDecoderImplementationType() override { return VideoDecoderType::kFFmpeg; }
++};
++
++SystemCodecsClient& GetClient() {
++  static base::NoDestructor<SystemCodecsClient> client;
++  return *client;
++}
++
++// There are no protected media here, but the decoder services ask for it.
++MojoCdmServiceContext& GetCdmContext() {
++  static base::NoDestructor<MojoCdmServiceContext> context;
++  return *context;
++}
++
++// The decoder belongs to its connection and goes away with it.
++void BindAudioDecoder(scoped_refptr<base::SingleThreadTaskRunner> task_runner,
++                      mojo::PendingReceiver<mojom::AudioDecoder> receiver) {
++  mojo::MakeSelfOwnedReceiver<mojom::AudioDecoder>(
++      std::make_unique<MojoAudioDecoderService>(&GetClient(), &GetCdmContext(), task_runner),
++      std::move(receiver), task_runner);
++}
++
++}  // namespace
++
++void PreloadSystemCodecs() {
++  LoadSystemAvLibrary();
++}
++
++SystemCodecsService::SystemCodecsService(
++    mojo::PendingReceiver<mojom::SystemCodecsService> receiver)
++    : audio_task_runner_(base::ThreadPool::CreateSingleThreadTaskRunner(
++          {base::TaskPriority::USER_BLOCKING, base::MayBlock()})),
++      receiver_(this, std::move(receiver)) {}
++
++SystemCodecsService::~SystemCodecsService() = default;
++
++void SystemCodecsService::GetSystemCodecs(GetSystemCodecsCallback callback) {
++  auto codecs = mojom::SystemCodecs::New();
++  codecs->audio = GetClient().GetSupportedAudioDecoderConfigs();
++  codecs->video = GetClient().GetSupportedVideoDecoderConfigs();
++  std::move(callback).Run(std::move(codecs));
++}
++
++void SystemCodecsService::CreateAudioDecoder(mojo::PendingReceiver<mojom::AudioDecoder> receiver) {
++  audio_task_runner_->PostTask(
++      FROM_HERE, base::BindOnce(&BindAudioDecoder, audio_task_runner_, std::move(receiver)));
++}
++
++void SystemCodecsService::CreateVideoDecoder(mojo::PendingReceiver<mojom::VideoDecoder> receiver) {
++  mojo::MakeSelfOwnedReceiver<mojom::VideoDecoder>(
++      std::make_unique<MojoVideoDecoderService>(&GetClient(), &GetCdmContext(),
++                                                mojo::PendingRemote<mojom::VideoDecoder>()),
++      std::move(receiver));
++}
++
++}  // namespace media
+diff --git a/media/mojo/services/system_codecs_service.h b/media/mojo/services/system_codecs_service.h
+new file mode 100644
+index 0000000000..ef7ceed050
+--- /dev/null
++++ b/media/mojo/services/system_codecs_service.h
+@@ -0,0 +1,47 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef MEDIA_MOJO_SERVICES_SYSTEM_CODECS_SERVICE_H_
++#define MEDIA_MOJO_SERVICES_SYSTEM_CODECS_SERVICE_H_
++
++#include <memory>
++
++#include "base/memory/scoped_refptr.h"
++#include "base/memory/weak_ptr.h"
++#include "media/mojo/mojom/system_codecs.mojom.h"
++#include "media/mojo/services/media_mojo_export.h"
++#include "media/mojo/services/mojo_cdm_service_context.h"
++#include "mojo/public/cpp/bindings/pending_receiver.h"
++#include "mojo/public/cpp/bindings/receiver.h"
++
++namespace base {
++class SingleThreadTaskRunner;
++}
++
++namespace media {
++
++class MojoMediaClient;
++
++// Before the sandbox closes: loads the system's library.
++MEDIA_MOJO_EXPORT void PreloadSystemCodecs();
++
++// The system codecs process. Sound has a thread of its own, and so has each video.
++class MEDIA_MOJO_EXPORT SystemCodecsService : public mojom::SystemCodecsService {
++ public:
++  explicit SystemCodecsService(mojo::PendingReceiver<mojom::SystemCodecsService> receiver);
++  SystemCodecsService(const SystemCodecsService&) = delete;
++  SystemCodecsService& operator=(const SystemCodecsService&) = delete;
++  ~SystemCodecsService() override;
++
++  // mojom::SystemCodecsService:
++  void GetSystemCodecs(GetSystemCodecsCallback callback) override;
++  void CreateAudioDecoder(mojo::PendingReceiver<mojom::AudioDecoder> receiver) override;
++  void CreateVideoDecoder(mojo::PendingReceiver<mojom::VideoDecoder> receiver) override;
++
++ private:
++  const scoped_refptr<base::SingleThreadTaskRunner> audio_task_runner_;
++  mojo::Receiver<mojom::SystemCodecsService> receiver_;
++};
++
++}  // namespace media
++
++#endif  // MEDIA_MOJO_SERVICES_SYSTEM_CODECS_SERVICE_H_
+diff --git a/media/renderers/default_decoder_factory.cc b/media/renderers/default_decoder_factory.cc
+index 0fdadbd675..3a029a3e71 100644
+--- a/media/renderers/default_decoder_factory.cc
++++ b/media/renderers/default_decoder_factory.cc
+@@ -169,6 +169,13 @@ void DefaultDecoderFactory::CreateVideoDecoders(
+   video_decoders->push_back(
+       std::make_unique<FFmpegVideoDecoder>(media_log->Clone()));
+ #endif
++
++#if BUILDFLAG(IS_LINUX)
++  if (external_decoder_factory_) {
++    external_decoder_factory_->CreateSystemVideoDecoder(task_runner, media_log,
++                                                        video_decoders);
++  }
++#endif  // BUILDFLAG(IS_LINUX)
+ }
+ 
+ base::WeakPtr<DecoderFactory> DefaultDecoderFactory::GetWeakPtr() {
+diff --git a/media/system_codecs/BUILD.gn b/media/system_codecs/BUILD.gn
+new file mode 100644
+index 0000000000..7baaa25071
+--- /dev/null
++++ b/media/system_codecs/BUILD.gn
+@@ -0,0 +1,20 @@
++# Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++assert(is_linux)
++
++source_set("system_codecs") {
++  visibility = [ "//media/mojo/services" ]
++  sources = [
++    "system_audio_decoder.cc",
++    "system_audio_decoder.h",
++    "system_av_library.cc",
++    "system_av_library.h",
++    "system_video_decoder.cc",
++    "system_video_decoder.h",
++  ]
++  deps = [
++    "//base",
++    "//media",
++  ]
++  libs = [ "dl" ]
++}
+diff --git a/media/system_codecs/system_audio_decoder.cc b/media/system_codecs/system_audio_decoder.cc
+new file mode 100644
+index 0000000000..58705c5bf5
+--- /dev/null
++++ b/media/system_codecs/system_audio_decoder.cc
+@@ -0,0 +1,265 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "media/system_codecs/system_audio_decoder.h"
++
++#include <utility>
++#include <vector>
++
++#include "base/compiler_specific.h"
++#include "base/functional/callback.h"
++#include "base/task/bind_post_task.h"
++#include "media/base/channel_layout.h"
++#include "media/base/decoder_buffer.h"
++#include "media/base/limits.h"
++#include "media/base/sample_format.h"
++#include "media/base/timestamp_constants.h"
++
++namespace media {
++
++namespace {
++
++// More than any AAC packet has. HE-AAC turns 1024 samples into 2048.
++constexpr int kMaxSamples = 8192;
++constexpr int kMaxAacChannels = 8;
++
++ChannelLayout ToChannelLayout(uint64_t mask, int channel_count) {
++  // The layouts that AAC has, with the bits of FFmpeg and WAVE files.
++  switch (mask) {
++    case 0x004:
++      return CHANNEL_LAYOUT_MONO;
++    case 0x003:
++      return CHANNEL_LAYOUT_STEREO;
++    case 0x00b:
++      return CHANNEL_LAYOUT_2POINT1;
++    case 0x007:
++      return CHANNEL_LAYOUT_SURROUND;
++    case 0x107:
++      return CHANNEL_LAYOUT_4_0;
++    case 0x033:
++      return CHANNEL_LAYOUT_QUAD;
++    case 0x603:
++      return CHANNEL_LAYOUT_2_2;
++    case 0x037:
++      return CHANNEL_LAYOUT_5_0_BACK;
++    case 0x607:
++      return CHANNEL_LAYOUT_5_0;
++    case 0x03f:
++      return CHANNEL_LAYOUT_5_1_BACK;
++    case 0x60f:
++      return CHANNEL_LAYOUT_5_1;
++    case 0x13f:
++      return CHANNEL_LAYOUT_6_1_BACK;
++    case 0x70f:
++      return CHANNEL_LAYOUT_6_1;
++    case 0x637:
++      return CHANNEL_LAYOUT_7_0;
++    case 0x63f:
++      return CHANNEL_LAYOUT_7_1;
++    case 0x6cf:
++      return CHANNEL_LAYOUT_7_1_WIDE;
++    case 0x0ff:
++      return CHANNEL_LAYOUT_7_1_WIDE_BACK;
++    default:
++      return GuessChannelLayout(channel_count);
++  }
++}
++
++// kUnknownSampleFormat if our audio buffers don't have it.
++SampleFormat ToSampleFormat(int format) {
++  switch (format) {
++    case SystemAvFrame::kS16:
++      return kSampleFormatS16;
++    case SystemAvFrame::kFloat:
++      return kSampleFormatF32;
++    case SystemAvFrame::kPlanarS16:
++      return kSampleFormatPlanarS16;
++    case SystemAvFrame::kPlanarFloat:
++      return kSampleFormatPlanarF32;
++    default:
++      return kUnknownSampleFormat;
++  }
++}
++
++}  // namespace
++
++SystemAudioDecoder::SystemAudioDecoder(std::unique_ptr<MediaLog> media_log)
++    : media_log_(std::move(media_log)), pool_(base::MakeRefCounted<AudioBufferMemoryPool>()) {
++  DETACH_FROM_SEQUENCE(sequence_checker_);
++}
++
++SystemAudioDecoder::~SystemAudioDecoder() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++}
++
++AudioDecoderType SystemAudioDecoder::GetDecoderType() const {
++  return AudioDecoderType::kFFmpeg;
++}
++
++void SystemAudioDecoder::Initialize(const AudioDecoderConfig& config,
++                                    CdmContext* cdm_context,
++                                    InitCB init_cb,
++                                    const OutputCB& output_cb,
++                                    const WaitingCB& waiting_cb) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  init_cb = base::BindPostTaskToCurrentDefault(std::move(init_cb));
++  decoder_.reset();
++  if (config.is_encrypted()) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedEncryptionMode);
++    return;
++  }
++  if (config.codec() != AudioCodec::kAAC || config.profile() == AudioCodecProfile::kXHE_AAC ||
++      !SystemAvDecoder::CanDecodeAac()) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedCodec);
++    return;
++  }
++  decoder_ = SystemAvDecoder::Create(SystemAvCodec::kAac,
++                                     {.audio_specific_config = base::span(config.extra_data())});
++  if (!decoder_) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedConfig);
++    return;
++  }
++  config_ = config;
++  output_cb_ = output_cb;
++  has_failed_ = is_finished_ = false;
++  ResetTimestamps(config.samples_per_second());
++  std::move(init_cb).Run(DecoderStatus::Codes::kOk);
++}
++
++void SystemAudioDecoder::Decode(scoped_refptr<DecoderBuffer> buffer, DecodeCB decode_cb) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  decode_cb = base::BindPostTaskToCurrentDefault(std::move(decode_cb));
++  if (!decoder_ || has_failed_) {
++    std::move(decode_cb).Run(DecoderStatus::Codes::kFailed);
++    return;
++  }
++  if (is_finished_) {
++    std::move(decode_cb).Run(DecoderStatus::Codes::kOk);
++    return;
++  }
++  DecoderStatus status = DecodeBuffer(*buffer);
++  has_failed_ = !status.is_ok();
++  is_finished_ = buffer->end_of_stream();
++  std::move(decode_cb).Run(std::move(status));
++}
++
++void SystemAudioDecoder::Reset(base::OnceClosure closure) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (decoder_) {
++    decoder_->Flush();
++    has_failed_ = is_finished_ = false;
++    ResetTimestamps(sample_rate_);
++  }
++  base::BindPostTaskToCurrentDefault(std::move(closure)).Run();
++}
++
++DecoderStatus SystemAudioDecoder::DecodeBuffer(const DecoderBuffer& buffer) {
++  base::span<const uint8_t> packet;
++  if (!buffer.end_of_stream()) {
++    if (buffer.is_encrypted()) {
++      return DecoderStatus::Codes::kUnsupportedEncryptionMode;
++    }
++    if (buffer.timestamp() == kNoTimestamp) {
++      return DecoderStatus::Codes::kFailed;
++    }
++    packet = base::span(buffer);
++    if (packet.empty()) {
++      return DecoderStatus::Codes::kOk;
++    }
++  }
++
++  bool is_sent = false;
++  bool has_output = false;
++  while (true) {
++    if (!is_sent) {
++      const auto status = decoder_->Send(packet, 0);
++      is_sent = status != SystemAvDecoder::Status::kAgain;
++      if (is_sent && status != SystemAvDecoder::Status::kOk) {
++        MEDIA_LOG(ERROR, media_log_)
++            << "Failed to send audio packet for decoding: " << buffer.AsHumanReadableString();
++        return DecoderStatus::Codes::kFailed;
++      }
++    }
++    SystemAvFrame frame;
++    const auto status = decoder_->Receive(frame);
++    if (status == SystemAvDecoder::Status::kOk) {
++      // At the end there is no new time for what the decoder still had.
++      if (!buffer.end_of_stream() && !DeliverFrame(buffer, frame)) {
++        return DecoderStatus::Codes::kFailed;
++      }
++      has_output = true;
++      continue;
++    }
++    if (status == SystemAvDecoder::Status::kAgain ||
++        status == SystemAvDecoder::Status::kEndOfStream) {
++      if (is_sent) {
++        break;
++      }
++      if (status == SystemAvDecoder::Status::kAgain) {
++        // It wants neither a packet nor to give a frame, which it must not do.
++        return DecoderStatus::Codes::kFailed;
++      }
++      break;
++    }
++    // One damaged packet. Go on with the next.
++    MEDIA_LOG(DEBUG, media_log_) << "Failed to decode an audio buffer: "
++                                 << buffer.AsHumanReadableString();
++    break;
++  }
++
++  // The helper also has to know about packets without output.
++  if (!has_output && !buffer.end_of_stream()) {
++    discard_helper_->ProcessBuffers(AudioDiscardHelper::TimeInfo::FromBuffer(buffer), nullptr);
++  }
++  return DecoderStatus::Codes::kOk;
++}
++
++bool SystemAudioDecoder::DeliverFrame(const DecoderBuffer& buffer, const SystemAvFrame& frame) {
++  const int count = frame.sample_count();
++  const int channels = frame.channel_count();
++  const int rate = frame.sample_rate();
++  const SampleFormat format = ToSampleFormat(frame.format());
++  const uint8_t* const* data = frame.channel_data();
++  if (count < 1 || count > kMaxSamples || channels < 1 || channels > kMaxAacChannels ||
++      rate < limits::kMinSampleRate || rate > limits::kMaxSampleRate ||
++      format == kUnknownSampleFormat || !data) {
++    MEDIA_LOG(ERROR, media_log_) << "Unsupported output: " << count << " samples, " << channels
++                                 << " channels, " << rate << " Hz, format " << frame.format();
++    return false;
++  }
++
++  // Interleaved formats have all channels in the first block.
++  const bool is_planar = IsPlanar(format);
++  const size_t block_size =
++      static_cast<size_t>(count) * SampleFormatToBytesPerChannel(format) * (is_planar ? 1 : channels);
++  std::vector<base::span<const uint8_t>> blocks;
++  for (int i = 0; i < (is_planar ? channels : 1); ++i) {
++    const uint8_t* block = UNSAFE_BUFFERS(data[i]);
++    if (!block) {
++      return false;
++    }
++    blocks.push_back(UNSAFE_BUFFERS(base::span(block, block_size)));
++  }
++
++  if (rate != sample_rate_) {
++    ResetTimestamps(rate);
++  }
++  auto output = AudioBuffer::CopyFrom(format, ToChannelLayout(frame.channel_mask(), channels),
++                                      channels, rate, count, blocks, buffer.timestamp(), pool_);
++  // Cuts off what the encoder added before the start and behind the end.
++  if (discard_helper_->ProcessBuffers(AudioDiscardHelper::TimeInfo::FromBuffer(buffer),
++                                      output.get())) {
++    output_cb_.Run(std::move(output));
++  }
++  return true;
++}
++
++void SystemAudioDecoder::ResetTimestamps(int sample_rate) {
++  sample_rate_ = sample_rate;
++  const int delay = static_cast<int>(static_cast<int64_t>(config_.codec_delay()) * sample_rate /
++                                     config_.samples_per_second());
++  discard_helper_ =
++      std::make_unique<AudioDiscardHelper>(sample_rate, delay, /*delayed_discard=*/false);
++  discard_helper_->Reset(delay);
++}
++
++}  // namespace media
+diff --git a/media/system_codecs/system_audio_decoder.h b/media/system_codecs/system_audio_decoder.h
+new file mode 100644
+index 0000000000..a442ac0f05
+--- /dev/null
++++ b/media/system_codecs/system_audio_decoder.h
+@@ -0,0 +1,57 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef MEDIA_SYSTEM_CODECS_SYSTEM_AUDIO_DECODER_H_
++#define MEDIA_SYSTEM_CODECS_SYSTEM_AUDIO_DECODER_H_
++
++#include <memory>
++
++#include "base/memory/scoped_refptr.h"
++#include "base/sequence_checker.h"
++#include "media/base/audio_buffer.h"
++#include "media/base/audio_decoder.h"
++#include "media/base/audio_decoder_config.h"
++#include "media/base/audio_discard_helper.h"
++#include "media/base/media_log.h"
++#include "media/system_codecs/system_av_library.h"
++
++namespace media {
++
++// Decodes AAC with the system's library. Behaves like FFmpegAudioDecoder, which does it in Chrome.
++class SystemAudioDecoder : public AudioDecoder {
++ public:
++  explicit SystemAudioDecoder(std::unique_ptr<MediaLog> media_log);
++  SystemAudioDecoder(const SystemAudioDecoder&) = delete;
++  SystemAudioDecoder& operator=(const SystemAudioDecoder&) = delete;
++  ~SystemAudioDecoder() override;
++
++  // AudioDecoder:
++  AudioDecoderType GetDecoderType() const override;
++  void Initialize(const AudioDecoderConfig& config,
++                  CdmContext* cdm_context,
++                  InitCB init_cb,
++                  const OutputCB& output_cb,
++                  const WaitingCB& waiting_cb) override;
++  void Decode(scoped_refptr<DecoderBuffer> buffer, DecodeCB decode_cb) override;
++  void Reset(base::OnceClosure closure) override;
++
++ private:
++  DecoderStatus DecodeBuffer(const DecoderBuffer& buffer);
++  bool DeliverFrame(const DecoderBuffer& buffer, const SystemAvFrame& frame);
++  void ResetTimestamps(int sample_rate);
++
++  const std::unique_ptr<MediaLog> media_log_;
++  const scoped_refptr<AudioBufferMemoryPool> pool_;
++  AudioDecoderConfig config_;
++  OutputCB output_cb_;
++  std::unique_ptr<SystemAvDecoder> decoder_;
++  std::unique_ptr<AudioDiscardHelper> discard_helper_;
++  // What comes out. HE-AAC can have another rate and more channels than the file says.
++  int sample_rate_ = 0;
++  bool has_failed_ = false;
++  bool is_finished_ = false;
++  SEQUENCE_CHECKER(sequence_checker_);
++};
++
++}  // namespace media
++
++#endif  // MEDIA_SYSTEM_CODECS_SYSTEM_AUDIO_DECODER_H_
+diff --git a/media/system_codecs/system_av_library.cc b/media/system_codecs/system_av_library.cc
+new file mode 100644
+index 0000000000..1f875384c7
+--- /dev/null
++++ b/media/system_codecs/system_av_library.cc
+@@ -0,0 +1,857 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "media/system_codecs/system_av_library.h"
++
++#include <dlfcn.h>
++#include <errno.h>
++#include <limits.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <utility>
++
++#include "base/compiler_specific.h"
++#include "base/containers/span.h"
++#include "base/memory/ptr_util.h"
++
++namespace media {
++
++namespace {
++
++// Where the members of AVFrame are that moved between versions. Measured with the headers of each
++// version on x86-64. desktop/test/system-codecs/offsets.c prints them for the installed one.
++struct Layout {
++  int codec_version;
++  int util_version;
++  size_t pixel_shape;  // sample_aspect_ratio
++  size_t sample_rate;
++  size_t color_range;  // followed by color_primaries, color_trc and colorspace
++  size_t channels;     // `channels`, or `ch_layout` since FFmpeg 5.1
++  size_t channel_mask;
++};
++
++constexpr auto kLayouts = std::to_array<Layout>({
++    // FFmpeg 9: Arch.
++    {63, 61, 124, 180, 280, 384 + 4, 384 + 8},
++    // FFmpeg 8: Ubuntu 26.04.
++    {62, 60, 124, 180, 280, 384 + 4, 384 + 8},
++    // FFmpeg 7: Debian 13.
++    {61, 59, 128, 192, 296, 408 + 4, 408 + 8},
++    // FFmpeg 6: Ubuntu 24.04.
++    {60, 58, 128, 208, 320, 448 + 4, 448 + 8},
++    // FFmpeg 5: Debian 12. 5.0 had no `ch_layout` yet, but still fills in the older members.
++    {59, 57, 128, 208, 320, 380, 216},
++    // FFmpeg 4: Ubuntu 22.04.
++    {58, 56, 128, 272, 384, 444, 280},
++});
++
++// Members that are at the same place in all of these versions.
++constexpr size_t kFrameData = 0;
++constexpr size_t kFrameLineSizes = 64;
++constexpr size_t kFrameExtendedData = 96;
++constexpr size_t kFrameWidth = 104;
++constexpr size_t kFrameHeight = 108;
++constexpr size_t kFrameSampleCount = 112;
++constexpr size_t kFrameFormat = 116;
++constexpr size_t kFramePts = 136;
++constexpr size_t kPacketPts = 8;
++constexpr size_t kPacketData = 24;
++constexpr size_t kPacketSize = 32;
++
++constexpr int kCodecIdH264 = 27;
++constexpr int kCodecIdAac = 0x15002;
++constexpr int kNewExtraData = 1;  // AV_PKT_DATA_NEW_EXTRADATA
++constexpr int kErrorAgain = -EAGAIN;
++constexpr int kErrorNoMemory = -ENOMEM;
++constexpr int kErrorEndOfStream = -('E' | 'O' << 8 | 'F' << 16 | ' ' << 24);
++constexpr int kLogQuiet = -8;
++constexpr int kThreadFrame = 1;
++constexpr int kThreadSlice = 2;
++// Like limits::kMaxCanvas.
++constexpr int64_t kMaxPixels = 1 << 28;
++
++// Debian and Ubuntu, then the folder where RPM Fusion puts the complete library beside Fedora's
++// limited one, then everyone else.
++constexpr auto kFolders = std::to_array<const char*>({
++    "/usr/lib/x86_64-linux-gnu",
++    "/usr/lib64/ffmpeg",
++    "/usr/lib64",
++    "/usr/lib",
++});
++
++struct Library {
++  RAW_PTR_EXCLUSION const Layout* layout;  // One of kLayouts.
++  unsigned (*avcodec_version)();
++  unsigned (*avutil_version)();
++  void (*av_log_set_level)(int);
++  AVCodec* (*avcodec_find_decoder)(int);
++  AVCodec* (*avcodec_find_decoder_by_name)(const char*);
++  AVCodecContext* (*avcodec_alloc_context3)(const AVCodec*);
++  void (*avcodec_free_context)(AVCodecContext**);
++  int (*avcodec_open2)(AVCodecContext*, const AVCodec*, void**);
++  int (*avcodec_send_packet)(AVCodecContext*, const AVPacket*);
++  int (*avcodec_receive_frame)(AVCodecContext*, AVFrame*);
++  void (*avcodec_flush_buffers)(AVCodecContext*);
++  AVPacket* (*av_packet_alloc)();
++  void (*av_packet_free)(AVPacket**);
++  void (*av_packet_unref)(AVPacket*);
++  uint8_t* (*av_packet_new_side_data)(AVPacket*, int, size_t);
++  AVFrame* (*av_frame_alloc)();
++  void (*av_frame_free)(AVFrame**);
++  void (*av_frame_unref)(AVFrame*);
++  int (*av_opt_set_int)(void*, const char*, int64_t, int);
++};
++
++// Set once, before there are other threads.
++Library g_library;
++bool g_is_loaded = false;
++
++// Whether only the administrator can change the file or folder, and every folder above it.
++bool IsOwnedBySystem(std::string path) {
++  while (true) {
++    struct stat info;
++    if (stat(path.c_str(), &info) || info.st_uid != 0 || (info.st_mode & (S_IWGRP | S_IWOTH))) {
++      return false;
++    }
++    if (path == "/") {
++      return true;
++    }
++    const size_t slash = path.rfind('/');
++    path.resize(slash == 0 || slash == std::string::npos ? 1 : slash);
++  }
++}
++
++// The library brings others with it, which the system looks up by name. LD_LIBRARY_PATH comes
++// first there. An empty part means the current folder, which can be the one with the downloads.
++bool IsSearchPathSafe() {
++  const char* value = getenv("LD_LIBRARY_PATH");
++  if (!value || !*value) {
++    return true;
++  }
++  std::string rest = value;
++  while (true) {
++    const size_t end = rest.find_first_of(":;");
++    const std::string folder = rest.substr(0, end);
++    if (folder.empty() || folder[0] != '/') {
++      return false;
++    }
++    struct stat info;
++    if (!stat(folder.c_str(), &info) &&
++        ((info.st_uid != 0 && info.st_uid != getuid()) || (info.st_mode & S_IWOTH))) {
++      return false;
++    }
++    if (end == std::string::npos) {
++      return true;
++    }
++    rest = rest.substr(end + 1);
++  }
++}
++
++template <typename Function>
++bool Find(void* handle, const char* name, Function& function) {
++  // Also finds the functions of libavutil, in exactly the version that this libavcodec uses.
++  function = reinterpret_cast<Function>(dlsym(handle, name));
++  return function;
++}
++
++DISABLE_CFI_DLSYM
++bool Use(void* handle, const Layout& layout) {
++#define FIND(name) Find(handle, #name, g_library.name)
++  const bool has_all =
++      FIND(avcodec_version) && FIND(avutil_version) && FIND(av_log_set_level) &&
++      FIND(avcodec_find_decoder) && FIND(avcodec_find_decoder_by_name) &&
++      FIND(avcodec_alloc_context3) && FIND(avcodec_free_context) && FIND(avcodec_open2) &&
++      FIND(avcodec_send_packet) && FIND(avcodec_receive_frame) && FIND(avcodec_flush_buffers) &&
++      FIND(av_packet_alloc) && FIND(av_packet_free) && FIND(av_packet_unref) &&
++      FIND(av_packet_new_side_data) && FIND(av_frame_alloc) && FIND(av_frame_free) &&
++      FIND(av_frame_unref) && FIND(av_opt_set_int);
++#undef FIND
++  if (!has_all || static_cast<int>(g_library.avcodec_version() >> 16) != layout.codec_version ||
++      static_cast<int>(g_library.avutil_version() >> 16) != layout.util_version) {
++    return false;
++  }
++  g_library.layout = &layout;
++  g_library.av_log_set_level(kLogQuiet);
++  return true;
++}
++
++template <typename T>
++void Put(AVPacket* packet, size_t offset, T value) {
++  UNSAFE_BUFFERS(memcpy(reinterpret_cast<uint8_t*>(packet) + offset, &value, sizeof(value)));
++}
++
++// The index of the sampling rate, the channels and so on. False for anything that an ADTS header
++// can't say.
++struct AdtsFields {
++  int object_type;
++  int frequency_index;
++  int channel_config;
++};
++
++bool ReadAudioSpecificConfig(base::span<const uint8_t> config, AdtsFields& fields) {
++  if (config.size() < 2) {
++    return false;
++  }
++  const uint32_t bits = config[0] << 24 | config[1] << 16 | (config.size() > 2 ? config[2] : 0) << 8 |
++                        (config.size() > 3 ? config[3] : 0);
++  fields.object_type = bits >> 27;
++  fields.frequency_index = (bits >> 23) & 15;
++  fields.channel_config = (bits >> 19) & 15;
++  if (fields.object_type == 5 || fields.object_type == 29) {
++    // HE-AAC that says so: the rate after the channels is the doubled one, then comes the real
++    // type. The decoder finds the rest in the packets.
++    if (((bits >> 15) & 15) == 15) {
++      return false;
++    }
++    fields.object_type = (bits >> 10) & 31;
++  }
++  return fields.object_type >= 1 && fields.object_type <= 4 && fields.frequency_index <= 12 &&
++         fields.channel_config >= 1 && fields.channel_config <= 7;
++}
++
++bool HasAdtsHeader(base::span<const uint8_t> packet) {
++  return packet.size() > 7 && packet[0] == 0xff && (packet[1] & 0xf6) == 0xf0 &&
++         static_cast<size_t>((packet[3] & 3) << 11 | packet[4] << 3 | packet[5] >> 5) ==
++             packet.size();
++}
++
++// Short clips, made for this check.
++// Four packets of a 1 kHz tone, AAC-LC, 48 kHz, stereo.
++constexpr uint8_t kAacClip[] = {
++    0xff, 0xf1, 0x4c, 0x80, 0x10, 0x3f, 0xfc, 0x21, 0x44, 0x6c, 0xe6, 0x66,
++    0x4b, 0xac, 0xb2, 0x4e, 0xc9, 0x3b, 0x24, 0xdf, 0xf8, 0xff, 0xbf, 0xb7,
++    0x5f, 0xff, 0x77, 0xfe, 0xbf, 0x7e, 0x3f, 0xfe, 0xef, 0xfd, 0x7e, 0xff,
++    0xbf, 0xff, 0xd5, 0xff, 0x6f, 0xbb, 0x8f, 0x56, 0x3c, 0x00, 0x63, 0xd5,
++    0x8f, 0x00, 0x18, 0xf5, 0x63, 0xc0, 0x06, 0x7d, 0xd6, 0xcb, 0x25, 0x59,
++    0x0d, 0xbb, 0xcb, 0x0e, 0xee, 0x1a, 0x4c, 0x51, 0x03, 0x44, 0xa6, 0xd5,
++    0x64, 0x36, 0xef, 0x2c, 0x3b, 0xb8, 0x69, 0x31, 0x44, 0x0d, 0x12, 0x9b,
++    0xbc, 0x6c, 0x72, 0x91, 0x45, 0x2e, 0x2b, 0xd0, 0xaf, 0x42, 0xbd, 0x0a,
++    0xf4, 0xff, 0xc1, 0xff, 0xe5, 0xff, 0xf7, 0x4f, 0xff, 0x77, 0xff, 0xdd,
++    0x3f, 0xff, 0xc7, 0xff, 0xd5, 0x1c, 0x7a, 0xb1, 0xe0, 0x03, 0x1e, 0xac,
++    0x78, 0x00, 0xc7, 0xab, 0x1e, 0x00, 0x00, 0x00, 0x38, 0xff, 0xf1, 0x4c,
++    0x80, 0x08, 0x9f, 0xfc, 0x21, 0x75, 0x0f, 0xfd, 0x00, 0x48, 0x15, 0x1c,
++    0xd3, 0x5f, 0x3b, 0xcd, 0xe7, 0xfd, 0xbf, 0xf7, 0xd7, 0xb3, 0xa6, 0xae,
++    0x07, 0x7d, 0xfd, 0xfd, 0xe1, 0x3e, 0x4f, 0x8f, 0x8c, 0xc8, 0x1f, 0x1f,
++    0x1f, 0x00, 0x67, 0xf7, 0x01, 0xff, 0x80, 0x1d, 0xf7, 0x84, 0x1f, 0xe0,
++    0xc2, 0x40, 0x53, 0xe1, 0x10, 0xfa, 0x5c, 0xd3, 0x5f, 0x3b, 0xcd, 0xbf,
++    0xf8, 0x00, 0x00, 0x01, 0xc0, 0xff, 0xf1, 0x4c, 0x80, 0x08, 0xdf, 0xfc,
++    0x21, 0x15, 0x0f, 0xfc, 0x00, 0x3c, 0x25, 0x0a, 0xdd, 0x56, 0xf7, 0x9f,
++    0xfd, 0x3f, 0xf8, 0xff, 0xff, 0x1f, 0xce, 0xae, 0x4b, 0x9b, 0x00, 0xc0,
++    0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xd6, 0xc0, 0xeb, 0x70, 0x60,
++    0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60,
++    0x60, 0x62, 0x4e, 0xeb, 0x78, 0x14, 0xfa, 0xca, 0xdd, 0x56, 0xf7, 0x80,
++    0x00, 0x00, 0x38, 0xff, 0xf1, 0x4c, 0x80, 0x08, 0x7f, 0xfc, 0x21, 0x15,
++    0x0f, 0xfe, 0x00, 0x3a, 0x95, 0x19, 0x9b, 0xac, 0xde, 0xf7, 0xff, 0xe1,
++    0xff, 0x6f, 0xff, 0xff, 0xf5, 0xab, 0x92, 0xe6, 0x0e, 0x77, 0x9e, 0x79,
++    0xe7, 0x9e, 0x79, 0xe3, 0xf9, 0x88, 0xc3, 0xcf, 0x3c, 0xf3, 0xcf, 0x3c,
++    0xf3, 0xcf, 0x3c, 0xf3, 0xcf, 0x3c, 0xf0, 0x49, 0x9d, 0x45, 0x5e, 0xa6,
++    0x66, 0xeb, 0x37, 0xbd, 0xff, 0xf8, 0x00, 0x00, 0x00, 0xe0,
++};
++
++// Three packets of HE-AAC v2, which looks like 24 kHz and mono from outside.
++constexpr uint8_t kHeAacClip[] = {
++    0xff, 0xf1, 0x58, 0x40, 0x28, 0x41, 0x54, 0x01, 0x22, 0x35, 0xac, 0xf4,
++    0xd6, 0xb8, 0x03, 0x2e, 0x8a, 0x55, 0x53, 0x22, 0x65, 0xd9, 0x90, 0xb0,
++    0x22, 0x86, 0x51, 0xd6, 0x37, 0x69, 0x69, 0x2a, 0x2c, 0x72, 0x68, 0x3f,
++    0xca, 0xb7, 0x2a, 0x2f, 0x95, 0xab, 0x42, 0xf4, 0x7e, 0x3a, 0xf0, 0xd7,
++    0xde, 0x4d, 0x87, 0xa5, 0x17, 0x51, 0xc4, 0x79, 0xc6, 0x97, 0x27, 0xa0,
++    0xff, 0xcc, 0x2f, 0x0d, 0x91, 0xf2, 0x97, 0xc8, 0xc8, 0x6d, 0x68, 0x2a,
++    0x0d, 0x32, 0xe8, 0x36, 0x30, 0x2a, 0x32, 0x45, 0x99, 0x09, 0x41, 0xea,
++    0x90, 0x4a, 0x10, 0xb2, 0x95, 0x0d, 0x0d, 0x30, 0x14, 0x5e, 0x5c, 0x52,
++    0xbf, 0xf3, 0x5f, 0xaa, 0x24, 0x4c, 0x05, 0x68, 0xaa, 0x7c, 0x1e, 0xb5,
++    0xf3, 0x6a, 0xf0, 0xd6, 0xd2, 0xc2, 0x21, 0x98, 0xf7, 0xbe, 0x29, 0x65,
++    0x93, 0x61, 0xbb, 0xaa, 0xa9, 0xf1, 0x40, 0xdf, 0x10, 0x53, 0x82, 0x52,
++    0xae, 0x54, 0x29, 0xa3, 0xb9, 0x21, 0xda, 0x6d, 0x43, 0x84, 0x48, 0x21,
++    0x01, 0xbe, 0x0a, 0x49, 0x9c, 0xd8, 0x15, 0xdc, 0xec, 0xe3, 0x64, 0x51,
++    0x61, 0x07, 0x09, 0x98, 0x0d, 0x24, 0xc4, 0xa7, 0xb2, 0xab, 0xa4, 0x0e,
++    0x9d, 0x60, 0x86, 0x39, 0xf2, 0x29, 0x19, 0xd3, 0x2b, 0xe5, 0xd4, 0x00,
++    0x00, 0x00, 0x00, 0x08, 0x94, 0xa5, 0xc9, 0x2c, 0xb3, 0x44, 0x49, 0x7c,
++    0xcb, 0x74, 0xd6, 0xd0, 0x76, 0x0c, 0x26, 0x8c, 0xd8, 0xa5, 0x22, 0x06,
++    0x97, 0x87, 0xd1, 0xc0, 0x08, 0x0c, 0x2b, 0xa3, 0x3a, 0x90, 0xca, 0x73,
++    0x92, 0x67, 0xce, 0x46, 0xf7, 0xe1, 0x16, 0x77, 0x85, 0xd3, 0xd2, 0xa0,
++    0x00, 0x00, 0x15, 0x6d, 0xb8, 0x04, 0x00, 0x02, 0x2b, 0x4b, 0xa6, 0xe8,
++    0xb5, 0xdd, 0x88, 0x08, 0x24, 0xdd, 0x49, 0x8e, 0x0a, 0x48, 0xb7, 0x34,
++    0x48, 0x09, 0x4f, 0x78, 0x2d, 0xb3, 0xbb, 0x6a, 0x13, 0xcd, 0x33, 0x75,
++    0xf0, 0xd5, 0x56, 0xfe, 0xaf, 0xaf, 0x68, 0x4c, 0xa0, 0x36, 0xe5, 0x84,
++    0xa3, 0xf7, 0xed, 0x10, 0xaf, 0x0d, 0x78, 0x0d, 0xd1, 0x9d, 0x74, 0x05,
++    0x95, 0x5d, 0x46, 0x72, 0xd2, 0x83, 0x8a, 0x1c, 0x7a, 0x82, 0xf6, 0x90,
++    0x6d, 0xb3, 0x78, 0x26, 0x8b, 0x14, 0xfe, 0x97, 0x43, 0x56, 0x09, 0x90,
++    0xa0, 0xfd, 0x7b, 0x45, 0xf9, 0xb4, 0x05, 0x08, 0xc0, 0x07, 0xff, 0xf1,
++    0x58, 0x40, 0x27, 0x41, 0x6c, 0x01, 0x24, 0x35, 0xad, 0x14, 0xa6, 0xc8,
++    0xdb, 0xae, 0x06, 0x61, 0x1d, 0xb1, 0x0d, 0x50, 0xa5, 0xcc, 0xb0, 0xa4,
++    0x03, 0xbb, 0x24, 0x7f, 0xa7, 0xeb, 0xdc, 0x3f, 0x1c, 0x63, 0xb5, 0x15,
++    0x23, 0x68, 0x81, 0xee, 0x0e, 0xab, 0xf5, 0xe7, 0x46, 0x25, 0xf0, 0xbe,
++    0x73, 0xe6, 0xd7, 0x8d, 0xd2, 0xc5, 0xd1, 0xf0, 0xfa, 0xc5, 0x0e, 0x46,
++    0xe3, 0xde, 0x33, 0x1c, 0x48, 0x01, 0xc6, 0xf1, 0xca, 0x01, 0xe9, 0xe1,
++    0xd9, 0xd7, 0xf0, 0xca, 0xa0, 0x13, 0x2e, 0x4c, 0xfc, 0xc1, 0x84, 0xe2,
++    0x92, 0xc9, 0xad, 0x45, 0x8a, 0xa9, 0x60, 0x08, 0x70, 0xc8, 0xd4, 0x03,
++    0x6d, 0xb6, 0x9a, 0xe1, 0x75, 0x81, 0x6e, 0xcb, 0x71, 0xaf, 0x5d, 0x25,
++    0x2c, 0xd8, 0xa4, 0x9e, 0x04, 0xf8, 0xb2, 0xd1, 0x20, 0x5d, 0x7d, 0x38,
++    0x48, 0xb8, 0xcf, 0x53, 0x64, 0x04, 0x35, 0x5c, 0x15, 0xb2, 0x12, 0xe5,
++    0x5b, 0x2a, 0xf3, 0x45, 0x20, 0xa8, 0xac, 0x75, 0x99, 0x76, 0xa8, 0xbe,
++    0xea, 0x2f, 0xdd, 0x8a, 0x21, 0x00, 0xcc, 0xc7, 0x15, 0x50, 0x27, 0xa9,
++    0x81, 0x30, 0xa7, 0x42, 0xda, 0x21, 0x7c, 0x09, 0xd1, 0x8b, 0xea, 0x3d,
++    0x7e, 0x0e, 0xae, 0x1b, 0x6b, 0x72, 0x24, 0x51, 0x2a, 0xfb, 0x05, 0x0a,
++    0x99, 0xd0, 0x30, 0xbe, 0x87, 0xbf, 0x18, 0x00, 0x65, 0x70, 0x1c, 0x66,
++    0xba, 0x83, 0x95, 0x71, 0xd5, 0xd1, 0xee, 0x4d, 0x95, 0xb5, 0x33, 0x77,
++    0x5e, 0x05, 0xac, 0xca, 0x22, 0x66, 0x06, 0x6b, 0x12, 0x7a, 0x34, 0xe5,
++    0x45, 0xf5, 0xcc, 0x73, 0x12, 0x15, 0xa0, 0xe9, 0x9b, 0xc4, 0xf8, 0x82,
++    0x36, 0x02, 0xb5, 0xdf, 0xb8, 0xf5, 0xe4, 0xbb, 0xde, 0x64, 0x4c, 0x00,
++    0xb7, 0x8d, 0x7d, 0xd2, 0xe3, 0x12, 0x73, 0xd3, 0x8e, 0xca, 0x73, 0x95,
++    0xe4, 0x87, 0x72, 0x0b, 0x6e, 0x70, 0x36, 0x60, 0x00, 0x7e, 0xb9, 0x93,
++    0xc1, 0x7c, 0x3d, 0xd3, 0xcb, 0x80, 0x9a, 0x62, 0x0d, 0xa5, 0x8d, 0x5d,
++    0xdc, 0x57, 0x97, 0x75, 0x32, 0x4c, 0xc9, 0xd5, 0x2b, 0x4b, 0xde, 0x0b,
++    0x5b, 0x62, 0x87, 0xf0, 0x94, 0x93, 0x0a, 0xea, 0xaf, 0x76, 0x92, 0xa3,
++    0xe1, 0x6a, 0xfc, 0x14, 0x6b, 0xbe, 0x0a, 0x20, 0x28, 0x46, 0x00, 0x07,
++    0xff, 0xf1, 0x58, 0x40, 0x28, 0x61, 0x80, 0x01, 0x2a, 0x35, 0xaa, 0x4d,
++    0x96, 0x5e, 0x89, 0x72, 0xa3, 0x19, 0x2a, 0xa0, 0x0c, 0xb4, 0x25, 0x04,
++    0x54, 0x02, 0x3c, 0x16, 0x59, 0xdb, 0x7c, 0xf3, 0x82, 0xbb, 0xc9, 0xd8,
++    0xb9, 0xca, 0xed, 0xa7, 0x6d, 0xe3, 0x4e, 0x39, 0xa6, 0x0e, 0x7f, 0x41,
++    0xf4, 0x8a, 0xe6, 0x77, 0xeb, 0x66, 0xa0, 0xe9, 0x6f, 0x90, 0xbf, 0xcd,
++    0x27, 0xe1, 0xf9, 0xea, 0x77, 0xfc, 0x42, 0xb1, 0xd7, 0xcc, 0x8e, 0x7b,
++    0x75, 0x5a, 0x92, 0xa8, 0x2b, 0x79, 0x04, 0x7f, 0x53, 0xc7, 0x6a, 0x0f,
++    0x4f, 0xbe, 0xe6, 0xd1, 0xbb, 0x1a, 0xa7, 0x8f, 0xc8, 0xcc, 0xfa, 0xf8,
++    0xfb, 0x17, 0x45, 0x52, 0x5b, 0xdf, 0x70, 0xd9, 0x87, 0x58, 0x9d, 0x98,
++    0x1b, 0x1d, 0x0b, 0x86, 0x69, 0x0c, 0xf4, 0xdd, 0x25, 0x5a, 0x4e, 0x59,
++    0x1a, 0xf3, 0x07, 0xa7, 0xca, 0x51, 0xc5, 0x0a, 0xcb, 0xb1, 0xb8, 0x40,
++    0x44, 0xcf, 0x19, 0x7c, 0x92, 0x95, 0x76, 0x91, 0x0b, 0xbb, 0xad, 0xf6,
++    0xf7, 0xd8, 0x13, 0xee, 0x66, 0x00, 0x84, 0x7a, 0xaa, 0xd5, 0x4d, 0x92,
++    0x61, 0x25, 0x75, 0x4c, 0x9c, 0x1c, 0x9f, 0xba, 0x58, 0xa1, 0xcb, 0x02,
++    0x10, 0x6a, 0xf7, 0xfa, 0x14, 0x9e, 0xbc, 0xb8, 0x50, 0x0f, 0x23, 0x6e,
++    0x84, 0x00, 0xaf, 0xe0, 0x89, 0x12, 0x81, 0x41, 0xda, 0x20, 0xf3, 0xf0,
++    0x23, 0xef, 0x60, 0x66, 0x40, 0x01, 0xc6, 0xd7, 0x3a, 0xaf, 0x9b, 0x35,
++    0x00, 0xa6, 0xa5, 0x7c, 0x50, 0xb0, 0x92, 0x89, 0x36, 0xcc, 0xd4, 0x4b,
++    0x8d, 0x7e, 0x39, 0x6e, 0xb9, 0x00, 0x0a, 0x4f, 0x3d, 0x61, 0xf0, 0x6f,
++    0x19, 0xec, 0xc2, 0x9d, 0xbd, 0xb9, 0x49, 0x7f, 0xa5, 0x40, 0xd4, 0x01,
++    0xdc, 0xa5, 0xa2, 0xfa, 0x25, 0x8a, 0x14, 0x40, 0x00, 0x0d, 0x92, 0xbc,
++    0xe9, 0x4c, 0x1e, 0x6d, 0x58, 0x80, 0x01, 0xb4, 0xf2, 0x4d, 0x51, 0x7c,
++    0xd2, 0x8b, 0xb9, 0xfc, 0xcb, 0x8c, 0xc8, 0x4e, 0x37, 0xef, 0xa4, 0x40,
++    0xa9, 0xee, 0xc2, 0xbf, 0x48, 0x87, 0x13, 0xf3, 0xf8, 0x18, 0x05, 0xb6,
++    0x4f, 0xa5, 0x6d, 0x96, 0xee, 0xbb, 0xcd, 0x26, 0xd5, 0x8c, 0x5d, 0x97,
++    0x09, 0x6e, 0xd3, 0xe8, 0xde, 0x05, 0xa0, 0xdc, 0x0e, 0x3a, 0xa5, 0xfd,
++    0xf8, 0x28, 0x2e, 0xfc, 0x0f, 0x88, 0x02, 0x11, 0x80, 0x01, 0xc0,
++};
++
++// Five pictures of 64x48, High profile, with B-frames and CABAC.
++constexpr uint8_t kH264Clip[] = {
++    0x00, 0x00, 0x00, 0x01, 0x67, 0x64, 0x00, 0x0a, 0xac, 0xd1, 0x84, 0x7b,
++    0x0e, 0x6a, 0x0c, 0x02, 0x0a, 0x80, 0x00, 0x00, 0x03, 0x00, 0x80, 0x00,
++    0x00, 0x19, 0x07, 0x89, 0x12, 0x8d, 0x00, 0x00, 0x00, 0x01, 0x68, 0xe9,
++    0x78, 0x39, 0x2c, 0x8b, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x00, 0xcf,
++    0x8d, 0x5b, 0x4c, 0x41, 0xa1, 0xa6, 0xdb, 0x0b, 0x73, 0x1e, 0xe4, 0xe4,
++    0x4d, 0xf4, 0x09, 0xaa, 0xce, 0xfa, 0x7e, 0xa9, 0xcd, 0x72, 0xce, 0xf0,
++    0x3b, 0x2e, 0x8d, 0x35, 0x20, 0xaa, 0xc3, 0xff, 0xff, 0xd5, 0xaf, 0x3b,
++    0x9a, 0x3b, 0x49, 0x37, 0xc8, 0xda, 0x3f, 0x32, 0x5c, 0x88, 0xbf, 0x20,
++    0x2b, 0x5e, 0xb2, 0xce, 0x41, 0xce, 0x2a, 0x84, 0xef, 0x84, 0xfd, 0xb2,
++    0x25, 0xe0, 0xf6, 0x2c, 0x07, 0xb6, 0xe8, 0x06, 0x12, 0x77, 0x8d, 0xdd,
++    0xf5, 0x25, 0x87, 0x8d, 0x29, 0x3f, 0x06, 0x60, 0xa8, 0x4f, 0x7c, 0x1b,
++    0x35, 0xaf, 0xb1, 0x2b, 0x3a, 0xab, 0x25, 0xe1, 0xca, 0xdb, 0x44, 0x38,
++    0x4d, 0x51, 0xda, 0xd9, 0x1c, 0xe2, 0xbc, 0x20, 0xba, 0xce, 0xcb, 0x28,
++    0xd0, 0x50, 0x29, 0x52, 0x17, 0xac, 0x72, 0x02, 0x1d, 0x88, 0x5f, 0xdf,
++    0x92, 0x0f, 0xb0, 0x86, 0x75, 0xc0, 0x00, 0x9d, 0x2d, 0x4b, 0x5a, 0xc9,
++    0x56, 0x56, 0x53, 0xe2, 0x38, 0x8e, 0x3d, 0x0e, 0x8d, 0xa5, 0x7e, 0x01,
++    0x71, 0xe3, 0x6a, 0x8b, 0x8e, 0x9b, 0xf9, 0x62, 0xc8, 0x5c, 0xb9, 0x41,
++    0xd5, 0x5d, 0xf7, 0xe9, 0x85, 0xa2, 0x6c, 0xa0, 0xb6, 0x53, 0x75, 0xda,
++    0xf1, 0xfb, 0x5e, 0x6c, 0x96, 0xad, 0xde, 0x97, 0x6e, 0xbb, 0x15, 0x92,
++    0xf9, 0x78, 0xc1, 0xfc, 0x0c, 0xbc, 0x81, 0x04, 0x34, 0x14, 0x49, 0x62,
++    0x52, 0x7d, 0x8f, 0x25, 0xdd, 0xd5, 0x8e, 0x27, 0x0b, 0x03, 0x99, 0x43,
++    0xd9, 0xaf, 0xd8, 0x0f, 0x31, 0x04, 0x89, 0xd4, 0x15, 0x2a, 0x7e, 0x40,
++    0xf2, 0x6b, 0x27, 0xd1, 0x41, 0xbc, 0x77, 0x18, 0xff, 0xe5, 0x93, 0xce,
++    0xc3, 0x9d, 0x28, 0x9f, 0xec, 0xb4, 0x1b, 0x45, 0x32, 0xd3, 0xd1, 0xe1,
++    0xf9, 0xe8, 0x4d, 0x29, 0x1d, 0x23, 0xb9, 0x3f, 0xcb, 0x2a, 0xe7, 0xa4,
++    0xbc, 0xa8, 0x7f, 0x09, 0xc3, 0xdb, 0xc2, 0x22, 0x08, 0xfa, 0xad, 0x2b,
++    0xfe, 0x0d, 0xf0, 0xa4, 0xa8, 0xf0, 0xd0, 0x38, 0x32, 0xd1, 0x61, 0xf1,
++    0xad, 0xa5, 0x59, 0xb9, 0x1f, 0x14, 0x3c, 0xac, 0xae, 0x2f, 0x5a, 0xca,
++    0x30, 0x32, 0x7c, 0x8d, 0xf9, 0xcb, 0x0a, 0x3b, 0x2e, 0xfa, 0x28, 0x43,
++    0x97, 0xfe, 0xf8, 0xa9, 0x47, 0x43, 0x0e, 0x2a, 0xf7, 0x66, 0xc1, 0x00,
++    0x00, 0x00, 0x01, 0x41, 0x9a, 0x26, 0xd8, 0x84, 0xbf, 0xf2, 0x77, 0x37,
++    0xa4, 0xa5, 0x62, 0x34, 0x12, 0xda, 0x9e, 0x25, 0xd5, 0x96, 0xa4, 0x08,
++    0x00, 0xc0, 0x00, 0x00, 0x00, 0x01, 0x01, 0x9e, 0x42, 0x72, 0x16, 0xff,
++    0xfc, 0xe0, 0xf1, 0x00, 0x00, 0x00, 0x01, 0x01, 0x9e, 0x44, 0x72, 0x16,
++    0xff, 0xfc, 0xe0, 0xf0, 0x00, 0x00, 0x00, 0x01, 0x41, 0x9a, 0x48, 0xbf,
++    0x08, 0x64, 0xca, 0x61, 0x0b, 0x7f, 0x8d, 0x81,
++};
++
++// Two pictures of 64x48, High 10 profile.
++constexpr uint8_t kH264HighBitDepthClip[] = {
++    0x00, 0x00, 0x00, 0x01, 0x67, 0x6e, 0x00, 0x0a, 0xa6, 0xcb, 0x30, 0x8f,
++    0x60, 0x22, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x00, 0x03, 0x00, 0x64,
++    0x1e, 0x24, 0x4c, 0xd0, 0x00, 0x00, 0x00, 0x01, 0x68, 0xe9, 0x70, 0x13,
++    0x4b, 0x22, 0xc0, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x19, 0xff, 0x78,
++    0x13, 0x03, 0x64, 0xa3, 0xd6, 0x41, 0x49, 0x98, 0x49, 0x4e, 0xdd, 0xcc,
++    0xa6, 0xde, 0xc4, 0x30, 0xa2, 0x78, 0xf7, 0x58, 0x71, 0x80, 0xbe, 0xe6,
++    0x93, 0xc5, 0xc0, 0x52, 0x7d, 0x08, 0xe4, 0xe9, 0x63, 0x03, 0x2a, 0xcd,
++    0x5f, 0x26, 0x6c, 0x43, 0xf7, 0xec, 0x26, 0x30, 0x04, 0x8e, 0x1b, 0x54,
++    0x79, 0xa3, 0xd4, 0xc4, 0xd7, 0x36, 0x99, 0xf3, 0x2e, 0x59, 0x71, 0xb7,
++    0xca, 0x33, 0xd1, 0x2b, 0x5b, 0x18, 0xd4, 0x9d, 0xe3, 0x89, 0x48, 0xcc,
++    0x20, 0x81, 0x06, 0xaa, 0x02, 0x33, 0xa9, 0x37, 0x0c, 0xd3, 0x3a, 0xd6,
++    0x77, 0xa1, 0x64, 0x85, 0x7f, 0x98, 0xc5, 0xea, 0xc4, 0xae, 0x0e, 0xc5,
++    0xad, 0xc7, 0xb0, 0xbb, 0xc0, 0x33, 0xbb, 0xe5, 0xc0, 0xd9, 0x0b, 0x23,
++    0x0f, 0x1d, 0xc1, 0x12, 0xa7, 0x4e, 0x7e, 0x3a, 0x31, 0x65, 0xdb, 0x64,
++    0x3a, 0xad, 0xf4, 0x05, 0x7e, 0x5f, 0xbb, 0x00, 0x00, 0x00, 0x01, 0x41,
++    0x9a, 0x3b, 0x11, 0x9f, 0x97, 0x47, 0x30,
++};
++
++// The sum over all pictures or the loudness, to compare with what has to come out.
++struct Outcome {
++  int frames = 0;
++  int samples = 0;
++  int sample_rate = 0;
++  int channels = 0;
++  double energy = 0;
++  uint32_t hash = 2166136261u;
++  bool is_plausible = true;
++};
++
++void AddSound(const SystemAvFrame& frame, Outcome& outcome) {
++  outcome.sample_rate = frame.sample_rate();
++  outcome.channels = frame.channel_count();
++  const int count = frame.sample_count();
++  outcome.samples += count;
++  if (count < 1 || count > 8192 || outcome.channels < 1 || outcome.channels > 8 ||
++      !frame.channel_data() || !frame.channel_data()[0]) {
++    outcome.is_plausible = false;
++    return;
++  }
++  // The first speaker is enough.
++  const uint8_t* data = frame.channel_data()[0];
++  const int step = frame.format() == SystemAvFrame::kS16 || frame.format() == SystemAvFrame::kFloat
++                       ? outcome.channels
++                       : 1;
++  for (int i = 0; i < count; ++i) {
++    float value = 0;
++    if (frame.format() == SystemAvFrame::kFloat || frame.format() == SystemAvFrame::kPlanarFloat) {
++      UNSAFE_BUFFERS(memcpy(&value, data + i * step * 4, 4));
++    } else if (frame.format() == SystemAvFrame::kS16 ||
++               frame.format() == SystemAvFrame::kPlanarS16) {
++      int16_t number;
++      UNSAFE_BUFFERS(memcpy(&number, data + i * step * 2, 2));
++      value = number / 32768.0f;
++    } else {
++      outcome.is_plausible = false;
++      return;
++    }
++    outcome.energy += value * value;
++  }
++}
++
++void AddPicture(const SystemAvFrame& frame, int bytes_per_sample, Outcome& outcome) {
++  // The order of the pictures counts as well.
++  outcome.hash = (outcome.hash ^ static_cast<uint32_t>(frame.pts())) * 16777619u;
++  if (frame.width() != 64 || frame.height() != 48) {
++    outcome.is_plausible = false;
++    return;
++  }
++  for (size_t index = 0; index < 3; ++index) {
++    const size_t row_bytes = (index ? 32 : 64) * bytes_per_sample;
++    const size_t rows = index ? 24 : 48;
++    const auto plane = frame.plane(index, row_bytes, rows);
++    if (plane.empty()) {
++      outcome.is_plausible = false;
++      return;
++    }
++    for (size_t row = 0; row < rows; ++row) {
++      for (uint8_t byte : plane.subspan(row * frame.stride(index), row_bytes)) {
++        outcome.hash = (outcome.hash ^ byte) * 16777619u;
++      }
++    }
++  }
++}
++
++// Decodes a whole clip. `split` returns the size of the next packet.
++template <typename Split>
++Outcome DecodeClip(SystemAvCodec codec,
++                   base::span<const uint8_t> clip,
++                   Split split,
++                   int format,
++                   int bytes_per_sample) {
++  Outcome outcome;
++  auto decoder = SystemAvDecoder::Create(codec, {});
++  if (!decoder) {
++    outcome.is_plausible = false;
++    return outcome;
++  }
++  bool is_finished = false;
++  for (int64_t pts = 0; !is_finished; pts += 1000) {
++    const size_t size = clip.empty() ? 0 : split(clip);
++    if (size > clip.size() || (!clip.empty() && !size) ||
++        decoder->Send(clip.first(size), pts) != SystemAvDecoder::Status::kOk) {
++      outcome.is_plausible = false;
++      return outcome;
++    }
++    is_finished = !size;
++    clip = clip.subspan(size);
++    while (true) {
++      SystemAvFrame frame;
++      const auto status = decoder->Receive(frame);
++      if (status == SystemAvDecoder::Status::kAgain ||
++          status == SystemAvDecoder::Status::kEndOfStream) {
++        break;
++      }
++      if (status != SystemAvDecoder::Status::kOk ||
++          (codec == SystemAvCodec::kH264 && frame.format() != format)) {
++        outcome.is_plausible = false;
++        return outcome;
++      }
++      ++outcome.frames;
++      if (codec == SystemAvCodec::kAac) {
++        AddSound(frame, outcome);
++      } else {
++        AddPicture(frame, bytes_per_sample, outcome);
++      }
++      if (!outcome.is_plausible) {
++        return outcome;
++      }
++    }
++  }
++  return outcome;
++}
++
++size_t SplitAdts(base::span<const uint8_t> clip) {
++  return clip.size() < 7 ? 0 : (clip[3] & 3) << 11 | clip[4] << 3 | clip[5] >> 5;
++}
++
++// Up to the start code after the next slice (types 1 and 5).
++size_t SplitPictures(base::span<const uint8_t> clip) {
++  bool has_slice = false;
++  for (size_t i = 0; i + 3 < clip.size(); ++i) {
++    if (clip[i] || clip[i + 1] || clip[i + 2] != 1) {
++      continue;
++    }
++    if (has_slice) {
++      return i && !clip[i - 1] ? i - 1 : i;
++    }
++    const int type = clip[i + 3] & 31;
++    has_slice = type == 1 || type == 5;
++  }
++  return clip.size();
++}
++
++}  // namespace
++
++void LoadSystemAvLibrary() {
++  if (g_is_loaded || !IsSearchPathSafe()) {
++    return;
++  }
++  for (const Layout& layout : kLayouts) {
++    for (const char* folder : kFolders) {
++      const std::string name =
++          std::string(folder) + "/libavcodec.so." + std::to_string(layout.codec_version);
++      std::array<char, PATH_MAX> path;
++      if (!realpath(name.c_str(), path.data()) || !IsOwnedBySystem(path.data())) {
++        continue;
++      }
++      void* handle = dlopen(path.data(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
++      if (handle && Use(handle, layout)) {
++        g_is_loaded = true;
++        return;
++      }
++    }
++  }
++}
++
++SystemAvFrame::SystemAvFrame() = default;
++
++SystemAvFrame::SystemAvFrame(SystemAvFrame&& other) : frame_(std::exchange(other.frame_, nullptr)) {}
++
++SystemAvFrame& SystemAvFrame::operator=(SystemAvFrame&& other) {
++  std::swap(frame_, other.frame_);
++  return *this;
++}
++
++DISABLE_CFI_DLSYM
++SystemAvFrame::~SystemAvFrame() {
++  if (frame_) {
++    g_library.av_frame_free(&frame_);
++  }
++}
++
++template <typename T>
++T SystemAvFrame::Get(size_t offset) const {
++  T value;
++  UNSAFE_BUFFERS(
++      memcpy(&value, reinterpret_cast<const uint8_t*>(frame_) + offset, sizeof(value)));
++  return value;
++}
++
++int SystemAvFrame::format() const {
++  const int format = Get<int>(kFrameFormat);
++  // FFmpeg 4 had two more formats in the middle of the list, next to VAAPI.
++  return g_library.layout->codec_version == 58 && format > 46 ? format - 2 : format;
++}
++
++int64_t SystemAvFrame::pts() const {
++  return Get<int64_t>(kFramePts);
++}
++
++int SystemAvFrame::sample_count() const {
++  return Get<int>(kFrameSampleCount);
++}
++
++int SystemAvFrame::sample_rate() const {
++  return Get<int>(g_library.layout->sample_rate);
++}
++
++int SystemAvFrame::channel_count() const {
++  return Get<int>(g_library.layout->channels);
++}
++
++uint64_t SystemAvFrame::channel_mask() const {
++  // `ch_layout` starts with the kind of its order, and only the usual one (1) has a mask.
++  const Layout& layout = *g_library.layout;
++  if (layout.channel_mask == layout.channels + 4 && Get<int>(layout.channels - 4) != 1) {
++    return 0;
++  }
++  return Get<uint64_t>(layout.channel_mask);
++}
++
++const uint8_t* const* SystemAvFrame::channel_data() const {
++  return Get<const uint8_t* const*>(kFrameExtendedData);
++}
++
++int SystemAvFrame::width() const {
++  return Get<int>(kFrameWidth);
++}
++
++int SystemAvFrame::height() const {
++  return Get<int>(kFrameHeight);
++}
++
++int SystemAvFrame::pixel_width() const {
++  return Get<int>(g_library.layout->pixel_shape);
++}
++
++int SystemAvFrame::pixel_height() const {
++  return Get<int>(g_library.layout->pixel_shape + 4);
++}
++
++int SystemAvFrame::primaries() const {
++  return Get<int>(g_library.layout->color_range + 4);
++}
++
++int SystemAvFrame::transfer() const {
++  return Get<int>(g_library.layout->color_range + 8);
++}
++
++int SystemAvFrame::matrix() const {
++  return Get<int>(g_library.layout->color_range + 12);
++}
++
++bool SystemAvFrame::is_full_range() const {
++  return Get<int>(g_library.layout->color_range) == 2;
++}
++
++size_t SystemAvFrame::stride(size_t index) const {
++  return std::max(0, Get<int>(kFrameLineSizes + index * sizeof(int)));
++}
++
++base::span<const uint8_t> SystemAvFrame::plane(size_t index, size_t row_bytes, size_t rows) const {
++  const auto* data = Get<const uint8_t*>(kFrameData + index * sizeof(uint8_t*));
++  if (!data || stride(index) < row_bytes || !rows) {
++    return {};
++  }
++  // The library allocated whole rows, apart from the unused end of the last one.
++  return UNSAFE_BUFFERS(base::span(data, stride(index) * (rows - 1) + row_bytes));
++}
++
++SystemAvDecoder::SystemAvDecoder() = default;
++
++DISABLE_CFI_DLSYM
++SystemAvDecoder::~SystemAvDecoder() {
++  if (packet_) {
++    g_library.av_packet_free(&packet_);
++  }
++  if (context_) {
++    g_library.avcodec_free_context(&context_);
++  }
++}
++
++// static
++DISABLE_CFI_DLSYM
++std::unique_ptr<SystemAvDecoder> SystemAvDecoder::CreateByName(const AVCodec* codec,
++                                                               SystemAvCodec type,
++                                                               const Options& options) {
++  auto decoder = base::WrapUnique(new SystemAvDecoder());
++  decoder->context_ = codec ? g_library.avcodec_alloc_context3(codec) : nullptr;
++  decoder->packet_ = g_library.av_packet_alloc();
++  if (!decoder->context_ || !decoder->packet_) {
++    return nullptr;
++  }
++  const auto set = [&](const char* name, int64_t value) {
++    return g_library.av_opt_set_int(decoder->context_, name, value, 0) >= 0;
++  };
++  if (!set("threads", options.thread_count) ||
++      !set("thread_type", kThreadSlice | (options.low_delay ? 0 : kThreadFrame)) ||
++      !set("max_pixels", kMaxPixels) ||
++      g_library.avcodec_open2(decoder->context_, codec, nullptr) < 0) {
++    return nullptr;
++  }
++  if (type == SystemAvCodec::kAac && !options.audio_specific_config.empty()) {
++    decoder->audio_specific_config_.assign(options.audio_specific_config.begin(),
++                                           options.audio_specific_config.end());
++    decoder->is_config_pending_ = true;
++  }
++  // Every AVCodec starts with its name.
++  const char* name;
++  UNSAFE_BUFFERS(memcpy(&name, codec, sizeof(name)));
++  decoder->needs_adts_headers_ = type == SystemAvCodec::kAac && std::string(name) != "aac";
++  return decoder;
++}
++
++// static
++DISABLE_CFI_DLSYM
++std::unique_ptr<SystemAvDecoder> SystemAvDecoder::Create(SystemAvCodec codec,
++                                                         const Options& options) {
++  if (!g_is_loaded) {
++    return nullptr;
++  }
++  // FFmpeg's own decoders first. Fedora's library can have others instead.
++  for (const char* name : {codec == SystemAvCodec::kAac ? "aac" : "h264",
++                           codec == SystemAvCodec::kAac ? "libfdk_aac" : "libopenh264"}) {
++    if (auto decoder =
++            CreateByName(g_library.avcodec_find_decoder_by_name(name), codec, options)) {
++      return decoder;
++    }
++  }
++  return CreateByName(
++      g_library.avcodec_find_decoder(codec == SystemAvCodec::kAac ? kCodecIdAac : kCodecIdH264),
++      codec, options);
++}
++
++DISABLE_CFI_DLSYM
++SystemAvDecoder::Status SystemAvDecoder::Send(base::span<const uint8_t> packet, int64_t pts) {
++  std::string with_header;
++  if (packet.size() > INT_MAX / 2) {
++    return Status::kError;
++  }
++  if (!packet.empty() && is_config_pending_) {
++    const auto config = base::as_byte_span(audio_specific_config_);
++    if (needs_adts_headers_) {
++      if (!HasAdtsHeader(packet)) {
++        if (!AddAdtsHeader(config, packet, with_header)) {
++          return Status::kError;
++        }
++        packet = base::as_byte_span(with_header);
++      }
++    } else {
++      uint8_t* data = g_library.av_packet_new_side_data(packet_, kNewExtraData, config.size());
++      if (!data) {
++        return Status::kOutOfMemory;
++      }
++      UNSAFE_BUFFERS(base::span(data, config.size())).copy_from(config);
++    }
++  }
++  // The library makes a copy with the unused bytes behind it that it needs.
++  Put(packet_, kPacketData, packet.empty() ? nullptr : packet.data());
++  Put(packet_, kPacketSize, static_cast<int>(packet.size()));
++  Put(packet_, kPacketPts, pts);
++  const int result = g_library.avcodec_send_packet(context_, packet_);
++  Put(packet_, kPacketData, static_cast<const uint8_t*>(nullptr));
++  Put(packet_, kPacketSize, 0);
++  g_library.av_packet_unref(packet_);
++  if (result == kErrorAgain) {
++    return Status::kAgain;
++  }
++  if (result >= 0 || result == kErrorEndOfStream) {
++    is_config_pending_ = is_config_pending_ && (needs_adts_headers_ || packet.empty());
++    return Status::kOk;
++  }
++  return result == kErrorNoMemory ? Status::kOutOfMemory : Status::kError;
++}
++
++DISABLE_CFI_DLSYM
++SystemAvDecoder::Status SystemAvDecoder::Receive(SystemAvFrame& frame) {
++  if (!frame.frame_ && !(frame.frame_ = g_library.av_frame_alloc())) {
++    return Status::kOutOfMemory;
++  }
++  const int result = g_library.avcodec_receive_frame(context_, frame.frame_);
++  if (result >= 0) {
++    return Status::kOk;
++  }
++  if (result == kErrorAgain) {
++    return Status::kAgain;
++  }
++  if (result == kErrorEndOfStream) {
++    return Status::kEndOfStream;
++  }
++  return result == kErrorNoMemory ? Status::kOutOfMemory : Status::kError;
++}
++
++DISABLE_CFI_DLSYM
++void SystemAvDecoder::Flush() {
++  g_library.avcodec_flush_buffers(context_);
++}
++
++// static
++bool SystemAvDecoder::CanDecodeAac() {
++  static const bool result = [] {
++    const Outcome outcome = DecodeClip(SystemAvCodec::kAac, kAacClip, SplitAdts, 0, 0);
++    const double loudness = std::sqrt(outcome.energy / std::max(outcome.samples, 1));
++    return outcome.is_plausible && outcome.frames >= 3 && outcome.sample_rate == 48000 &&
++           outcome.channels == 2 && loudness > 0.06 && loudness < 0.08;
++  }();
++  return result;
++}
++
++// static
++bool SystemAvDecoder::CanDecodeHeAac() {
++  static const bool result = [] {
++    const Outcome outcome = DecodeClip(SystemAvCodec::kAac, kHeAacClip, SplitAdts, 0, 0);
++    const double loudness = std::sqrt(outcome.energy / std::max(outcome.samples, 1));
++    return outcome.is_plausible && outcome.frames >= 2 && outcome.sample_rate == 48000 &&
++           outcome.channels == 2 && outcome.samples == outcome.frames * 2048 && loudness > 0.005 &&
++           loudness < 0.009;
++  }();
++  return result;
++}
++
++// static
++bool SystemAvDecoder::CanDecodeH264() {
++  // The standard says exactly what has to come out, so any difference is a fault.
++  static const bool result = [] {
++    const Outcome outcome =
++        DecodeClip(SystemAvCodec::kH264, kH264Clip, SplitPictures, SystemAvFrame::k420, 1);
++    return outcome.is_plausible && outcome.frames == 5 && outcome.hash == 4072832533u;
++  }();
++  return result;
++}
++
++// static
++bool SystemAvDecoder::CanDecodeH264HighBitDepth() {
++  static const bool result = [] {
++    const Outcome outcome = DecodeClip(SystemAvCodec::kH264, kH264HighBitDepthClip, SplitPictures,
++                                       SystemAvFrame::k420P10, 2);
++    return outcome.is_plausible && outcome.frames == 2 && outcome.hash == 3260246553u;
++  }();
++  return result;
++}
++
++bool AddAdtsHeader(base::span<const uint8_t> audio_specific_config,
++                   base::span<const uint8_t> packet,
++                   std::string& output) {
++  AdtsFields fields;
++  const size_t size = packet.size() + 7;
++  if (size > 0x1fff || !ReadAudioSpecificConfig(audio_specific_config, fields)) {
++    return false;
++  }
++  const std::array<uint8_t, 7> header = {
++      0xff,
++      0xf1,
++      static_cast<uint8_t>((fields.object_type - 1) << 6 | fields.frequency_index << 2 |
++                           fields.channel_config >> 2),
++      static_cast<uint8_t>((fields.channel_config & 3) << 6 | size >> 11),
++      static_cast<uint8_t>(size >> 3),
++      static_cast<uint8_t>((size & 7) << 5 | 0x1f),
++      0xfc,
++  };
++  output.assign(header.begin(), header.end());
++  output.append(packet.begin(), packet.end());
++  return true;
++}
++
++}  // namespace media
+diff --git a/media/system_codecs/system_av_library.h b/media/system_codecs/system_av_library.h
+new file mode 100644
+index 0000000000..39c2b9c13a
+--- /dev/null
++++ b/media/system_codecs/system_av_library.h
+@@ -0,0 +1,152 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef MEDIA_SYSTEM_CODECS_SYSTEM_AV_LIBRARY_H_
++#define MEDIA_SYSTEM_CODECS_SYSTEM_AV_LIBRARY_H_
++
++#include <stddef.h>
++#include <stdint.h>
++
++#include <memory>
++#include <string>
++
++#include "base/containers/span.h"
++#include "base/memory/raw_ptr_exclusion.h"
++#include "base/memory/raw_span.h"
++
++// Forward declarations only: our own FFmpeg headers describe another version than the system's.
++struct AVCodec;
++struct AVCodecContext;
++struct AVFrame;
++struct AVPacket;
++
++namespace media {
++
++// H.264 and AAC through the system's own libavcodec (FFmpeg 4.4 to 9), because Drystone ships no
++// decoder for them. Everything that knows about the library's versions is in this file. It is used
++// in the system codecs process only, which has no access to files, the network or other processes.
++//
++// Loads the library. Has to run before the sandbox closes, on the only thread. Only folders of the
++// system are looked at. Does nothing if there is no library that can be used.
++void LoadSystemAvLibrary();
++
++enum class SystemAvCodec { kAac, kH264 };
++
++// A decoded picture or piece of sound. Owns its memory and may be moved to another thread.
++class SystemAvFrame {
++ public:
++  SystemAvFrame();
++  SystemAvFrame(SystemAvFrame&&);
++  SystemAvFrame& operator=(SystemAvFrame&&);
++  ~SystemAvFrame();
++
++  // The values of AVSampleFormat and AVPixelFormat that can come out. They are the same in all
++  // versions.
++  enum SampleFormat { kS16 = 1, kFloat = 3, kPlanarS16 = 6, kPlanarFloat = 8 };
++  enum PixelFormat {
++    k420 = 0,
++    k422 = 4,
++    k444 = 5,
++    k420Full = 12,
++    k422Full = 13,
++    k444Full = 14,
++    k420P10 = 62,
++    k422P10 = 64,
++    k444P10 = 68,
++  };
++
++  int format() const;
++  int64_t pts() const;
++
++  // Sound.
++  int sample_count() const;
++  int sample_rate() const;
++  int channel_count() const;
++  // One bit per speaker, as in AVChannelLayout. 0 if the speakers are not known.
++  uint64_t channel_mask() const;
++  const uint8_t* const* channel_data() const;
++
++  // Pictures.
++  int width() const;
++  int height() const;
++  int pixel_width() const;
++  int pixel_height() const;
++  // The numbers of ISO 23001-8, apart from `is_full_range`.
++  int primaries() const;
++  int transfer() const;
++  int matrix() const;
++  bool is_full_range() const;
++  // The rows of one of the three planes. Empty if they don't hold `row_bytes` each.
++  base::span<const uint8_t> plane(size_t index, size_t row_bytes, size_t rows) const;
++  size_t stride(size_t index) const;
++
++ private:
++  friend class SystemAvDecoder;
++  template <typename T>
++  T Get(size_t offset) const;
++
++  // Not from Chromium's allocator, so raw_ptr can't protect these three.
++  RAW_PTR_EXCLUSION AVFrame* frame_ = nullptr;
++};
++
++class SystemAvDecoder {
++ public:
++  struct Options {
++    int thread_count = 1;
++    // Don't decode several pictures at once, which delays the first.
++    bool low_delay = false;
++    // AAC without ADTS headers needs its AudioSpecificConfig.
++    base::raw_span<const uint8_t> audio_specific_config;
++  };
++
++  // Null if the system has no such decoder.
++  static std::unique_ptr<SystemAvDecoder> Create(SystemAvCodec codec, const Options& options);
++
++  // Whether the system's decoder really works: decodes short clips once and compares the result.
++  static bool CanDecodeAac();
++  static bool CanDecodeHeAac();
++  static bool CanDecodeH264();
++  static bool CanDecodeH264HighBitDepth();
++
++  SystemAvDecoder(const SystemAvDecoder&) = delete;
++  SystemAvDecoder& operator=(const SystemAvDecoder&) = delete;
++  ~SystemAvDecoder();
++
++  enum class Status {
++    kOk,
++    // Nothing (more) to get for now.
++    kAgain,
++    kEndOfStream,
++    kOutOfMemory,
++    kError,
++  };
++
++  // An empty packet ends the stream. After kAgain, all frames have to be taken first.
++  Status Send(base::span<const uint8_t> packet, int64_t pts);
++  Status Receive(SystemAvFrame& frame);
++  // Forgets everything, for example to jump to another place.
++  void Flush();
++
++ private:
++  SystemAvDecoder();
++
++  static std::unique_ptr<SystemAvDecoder> CreateByName(const AVCodec* codec,
++                                                       SystemAvCodec type,
++                                                       const Options& options);
++
++  RAW_PTR_EXCLUSION AVCodecContext* context_ = nullptr;
++  RAW_PTR_EXCLUSION AVPacket* packet_ = nullptr;
++  // FFmpeg's own AAC decoder takes the configuration beside the first packet. Others, such as
++  // Fraunhofer's in Fedora, get ADTS headers.
++  std::string audio_specific_config_;
++  bool is_config_pending_ = false;
++  bool needs_adts_headers_ = false;
++};
++
++// Puts an ADTS header before a packet of AAC. False if the configuration doesn't fit into one.
++bool AddAdtsHeader(base::span<const uint8_t> audio_specific_config,
++                   base::span<const uint8_t> packet,
++                   std::string& output);
++
++}  // namespace media
++
++#endif  // MEDIA_SYSTEM_CODECS_SYSTEM_AV_LIBRARY_H_
+diff --git a/media/system_codecs/system_video_decoder.cc b/media/system_codecs/system_video_decoder.cc
+new file mode 100644
+index 0000000000..ec9ea908b5
+--- /dev/null
++++ b/media/system_codecs/system_video_decoder.cc
+@@ -0,0 +1,264 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "media/system_codecs/system_video_decoder.h"
++
++#include <algorithm>
++#include <array>
++#include <optional>
++#include <utility>
++
++#include "base/functional/callback_helpers.h"
++#include "base/task/bind_post_task.h"
++#include "media/base/decoder_buffer.h"
++#include "media/base/limits.h"
++#include "media/base/video_aspect_ratio.h"
++#include "media/base/video_color_space.h"
++#include "media/base/video_frame.h"
++#include "media/base/video_types.h"
++#include "ui/gfx/color_space.h"
++#include "ui/gfx/geometry/rect.h"
++#include "ui/gfx/geometry/size.h"
++
++namespace media {
++
++namespace {
++
++VideoPixelFormat ToPixelFormat(int format) {
++  switch (format) {
++    case SystemAvFrame::k420:
++    case SystemAvFrame::k420Full:
++      return PIXEL_FORMAT_I420;
++    case SystemAvFrame::k422:
++    case SystemAvFrame::k422Full:
++      return PIXEL_FORMAT_I422;
++    case SystemAvFrame::k444:
++    case SystemAvFrame::k444Full:
++      return PIXEL_FORMAT_I444;
++    case SystemAvFrame::k420P10:
++      return PIXEL_FORMAT_YUV420P10;
++    case SystemAvFrame::k422P10:
++      return PIXEL_FORMAT_YUV422P10;
++    case SystemAvFrame::k444P10:
++      return PIXEL_FORMAT_YUV444P10;
++    default:
++      return PIXEL_FORMAT_UNKNOWN;
++  }
++}
++
++gfx::ColorSpace ToColorSpace(const SystemAvFrame& frame, VideoPixelFormat format) {
++  constexpr int kRgb = 0;
++  constexpr int kUnspecified = 2;
++  if (frame.matrix() == kRgb && VideoPixelFormatToChromaSampling(format) != VideoChromaSampling::k444) {
++    // Some files say so of ordinary video. See crbug.com/1067377.
++    return gfx::ColorSpace::CreateREC709();
++  }
++  if (frame.primaries() != kUnspecified || frame.transfer() != kUnspecified ||
++      frame.matrix() != kUnspecified) {
++    return VideoColorSpace(frame.primaries(), frame.transfer(), frame.matrix(),
++                           frame.is_full_range() ? gfx::ColorSpace::RangeID::FULL
++                                                 : gfx::ColorSpace::RangeID::LIMITED)
++        .ToGfxColorSpace();
++  }
++  return frame.is_full_range() ? gfx::ColorSpace::CreateJpeg() : gfx::ColorSpace();
++}
++
++}  // namespace
++
++// static
++std::unique_ptr<VideoDecoder> SystemVideoDecoder::Create(std::unique_ptr<MediaLog> media_log) {
++  return std::make_unique<OffloadingVideoDecoder>(
++      0, std::vector<VideoCodec>{VideoCodec::kH264},
++      std::make_unique<SystemVideoDecoder>(std::move(media_log)));
++}
++
++// static
++SupportedVideoDecoderConfigs SystemVideoDecoder::GetSupportedConfigs() {
++  SupportedVideoDecoderConfigs configs;
++  const gfx::Size smallest(1, 1);
++  const gfx::Size biggest(limits::kMaxDimension, limits::kMaxDimension);
++  if (SystemAvDecoder::CanDecodeH264()) {
++    configs.emplace_back(H264PROFILE_BASELINE, H264PROFILE_HIGH, smallest, biggest,
++                         /*allow_encrypted=*/false, /*require_encrypted=*/false);
++  }
++  if (SystemAvDecoder::CanDecodeH264HighBitDepth()) {
++    configs.emplace_back(H264PROFILE_HIGH10PROFILE, H264PROFILE_HIGH444PREDICTIVEPROFILE, smallest,
++                         biggest, /*allow_encrypted=*/false, /*require_encrypted=*/false);
++  }
++  return configs;
++}
++
++SystemVideoDecoder::SystemVideoDecoder(std::unique_ptr<MediaLog> media_log)
++    : media_log_(std::move(media_log)) {
++  DETACH_FROM_SEQUENCE(sequence_checker_);
++}
++
++SystemVideoDecoder::~SystemVideoDecoder() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++}
++
++VideoDecoderType SystemVideoDecoder::GetDecoderType() const {
++  return VideoDecoderType::kFFmpeg;
++}
++
++bool SystemVideoDecoder::NeedsBitstreamConversion() const {
++  // Start codes instead of lengths, with all parameters in the stream: then the decoder needs
++  // nothing from the config.
++  return true;
++}
++
++void SystemVideoDecoder::Initialize(const VideoDecoderConfig& config,
++                                    bool low_delay,
++                                    CdmContext* cdm_context,
++                                    InitCB init_cb,
++                                    const OutputCB& output_cb,
++                                    const WaitingCB& waiting_cb) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  init_cb = base::BindPostTaskToCurrentDefault(std::move(init_cb));
++  decoder_.reset();
++  if (config.is_encrypted()) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedEncryptionMode);
++    return;
++  }
++  if (config.codec() != VideoCodec::kH264 ||
++      std::ranges::none_of(GetSupportedConfigs(), [&](const auto& supported) {
++        return config.profile() == VIDEO_CODEC_PROFILE_UNKNOWN || supported.Matches(config);
++      })) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedConfig);
++    return;
++  }
++  // As many threads as in FFmpegVideoDecoder: three for 1080p, and more for bigger pictures.
++  const int threads = base::saturated_cast<int>(
++      int64_t{config.coded_size().width()} * config.coded_size().height() * 3 / 1920 / 1080);
++  decoder_ = SystemAvDecoder::Create(
++      SystemAvCodec::kH264,
++      {.thread_count = VideoDecoder::GetRecommendedThreadCount(threads), .low_delay = low_delay});
++  if (!decoder_) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kFailedToCreateDecoder);
++    return;
++  }
++  config_ = config;
++  output_cb_ = output_cb;
++  has_failed_ = is_finished_ = false;
++  std::move(init_cb).Run(DecoderStatus::Codes::kOk);
++}
++
++void SystemVideoDecoder::Decode(scoped_refptr<DecoderBuffer> buffer, DecodeCB decode_cb) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  decode_cb = base::BindPostTaskToCurrentDefault(std::move(decode_cb));
++  if (!decoder_ || has_failed_) {
++    std::move(decode_cb).Run(DecoderStatus::Codes::kFailed);
++    return;
++  }
++  if (is_finished_) {
++    std::move(decode_cb).Run(DecoderStatus::Codes::kOk);
++    return;
++  }
++  DecoderStatus status = DecodeBuffer(*buffer);
++  has_failed_ = !status.is_ok();
++  is_finished_ = buffer->end_of_stream();
++  std::move(decode_cb).Run(std::move(status));
++}
++
++void SystemVideoDecoder::Reset(base::OnceClosure closure) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (decoder_) {
++    decoder_->Flush();
++    has_failed_ = is_finished_ = false;
++  }
++  base::BindPostTaskToCurrentDefault(std::move(closure)).Run();
++}
++
++void SystemVideoDecoder::Detach() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  decoder_.reset();
++  DETACH_FROM_SEQUENCE(sequence_checker_);
++}
++
++DecoderStatus SystemVideoDecoder::DecodeBuffer(const DecoderBuffer& buffer) {
++  base::span<const uint8_t> packet;
++  int64_t pts = 0;
++  if (!buffer.end_of_stream()) {
++    if (buffer.is_encrypted()) {
++      return DecoderStatus::Codes::kUnsupportedEncryptionMode;
++    }
++    packet = base::span(buffer);
++    pts = buffer.timestamp().InMicroseconds();
++    if (packet.empty()) {
++      return DecoderStatus::Codes::kOk;
++    }
++  }
++
++  bool is_sent = false;
++  while (true) {
++    if (!is_sent) {
++      const auto status = decoder_->Send(packet, pts);
++      is_sent = status != SystemAvDecoder::Status::kAgain;
++      if (is_sent && status != SystemAvDecoder::Status::kOk) {
++        MEDIA_LOG(ERROR, media_log_)
++            << "Failed to send video packet for decoding: " << buffer.AsHumanReadableString();
++        return status == SystemAvDecoder::Status::kOutOfMemory ? DecoderStatus::Codes::kOutOfMemory
++                                                               : DecoderStatus::Codes::kFailed;
++      }
++    }
++    SystemAvFrame frame;
++    const auto status = decoder_->Receive(frame);
++    if (status == SystemAvDecoder::Status::kOk) {
++      if (!DeliverFrame(std::move(frame))) {
++        MEDIA_LOG(ERROR, media_log_) << "The system's decoder returned an unusable picture.";
++        return DecoderStatus::Codes::kFailed;
++      }
++      continue;
++    }
++    if (is_sent && (status == SystemAvDecoder::Status::kAgain ||
++                    status == SystemAvDecoder::Status::kEndOfStream)) {
++      return DecoderStatus::Codes::kOk;
++    }
++    return status == SystemAvDecoder::Status::kOutOfMemory ? DecoderStatus::Codes::kOutOfMemory
++                                                           : DecoderStatus::Codes::kFailed;
++  }
++}
++
++bool SystemVideoDecoder::DeliverFrame(SystemAvFrame frame) {
++  const VideoPixelFormat format = ToPixelFormat(frame.format());
++  const gfx::Rect visible_rect(std::max(0, frame.width()), std::max(0, frame.height()));
++  if (format == PIXEL_FORMAT_UNKNOWN || visible_rect.IsEmpty() ||
++      visible_rect.width() > limits::kMaxDimension ||
++      visible_rect.height() > limits::kMaxDimension) {
++    return false;
++  }
++  // The library always has memory for whole blocks, so an odd size can be rounded up.
++  const gfx::Size coded_size = VideoFrame::DetermineAlignedSize(format, visible_rect.size());
++  std::array<base::span<const uint8_t>, 3> planes;
++  for (size_t i = 0; i < planes.size(); ++i) {
++    planes[i] = frame.plane(i, VideoFrame::RowBytes(i, format, coded_size.width()),
++                            VideoFrame::Rows(i, format, coded_size.height()));
++    if (planes[i].empty()) {
++      return false;
++    }
++  }
++
++  // What the file says goes before what the stream says, as in Chromium.
++  VideoAspectRatio aspect_ratio = config_.aspect_ratio();
++  if (!aspect_ratio.IsValid() && frame.pixel_width() > 0 && frame.pixel_height() > 0) {
++    aspect_ratio = VideoAspectRatio::PAR(frame.pixel_width(), frame.pixel_height());
++  }
++  auto video_frame = VideoFrame::WrapExternalYuvData(
++      format, coded_size, visible_rect, aspect_ratio.GetNaturalSize(visible_rect), frame.stride(0),
++      frame.stride(1), frame.stride(2), planes[0], planes[1], planes[2],
++      base::Microseconds(frame.pts()));
++  if (!video_frame) {
++    return false;
++  }
++  const gfx::ColorSpace color_space = ToColorSpace(frame, format);
++  video_frame->set_color_space(color_space.IsValid()
++                                   ? color_space
++                                   : config_.color_space_info().ToGfxColorSpace());
++  video_frame->set_hdr_metadata(config_.hdr_metadata());
++  video_frame->metadata().power_efficient = false;
++  // The picture stays in the library's memory until the frame was copied for the page's process.
++  video_frame->AddDestructionObserver(base::DoNothingWithBoundArgs(std::move(frame)));
++  output_cb_.Run(std::move(video_frame));
++  return true;
++}
++
++}  // namespace media
+diff --git a/media/system_codecs/system_video_decoder.h b/media/system_codecs/system_video_decoder.h
+new file mode 100644
+index 0000000000..4fc3c8bead
+--- /dev/null
++++ b/media/system_codecs/system_video_decoder.h
+@@ -0,0 +1,60 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef MEDIA_SYSTEM_CODECS_SYSTEM_VIDEO_DECODER_H_
++#define MEDIA_SYSTEM_CODECS_SYSTEM_VIDEO_DECODER_H_
++
++#include <memory>
++
++#include "base/sequence_checker.h"
++#include "media/base/media_log.h"
++#include "media/base/supported_video_decoder_config.h"
++#include "media/base/video_decoder_config.h"
++#include "media/filters/offloading_video_decoder.h"
++#include "media/system_codecs/system_av_library.h"
++
++namespace media {
++
++// Decodes H.264 with the system's library, for computers whose graphics card doesn't. Behaves like
++// FFmpegVideoDecoder, which does it in Chrome.
++class SystemVideoDecoder : public OffloadableVideoDecoder {
++ public:
++  // The decoder on a thread of its own, so that sound goes on while a picture takes long.
++  static std::unique_ptr<VideoDecoder> Create(std::unique_ptr<MediaLog> media_log);
++  static SupportedVideoDecoderConfigs GetSupportedConfigs();
++
++  explicit SystemVideoDecoder(std::unique_ptr<MediaLog> media_log);
++  SystemVideoDecoder(const SystemVideoDecoder&) = delete;
++  SystemVideoDecoder& operator=(const SystemVideoDecoder&) = delete;
++  ~SystemVideoDecoder() override;
++
++  // VideoDecoder:
++  VideoDecoderType GetDecoderType() const override;
++  void Initialize(const VideoDecoderConfig& config,
++                  bool low_delay,
++                  CdmContext* cdm_context,
++                  InitCB init_cb,
++                  const OutputCB& output_cb,
++                  const WaitingCB& waiting_cb) override;
++  void Decode(scoped_refptr<DecoderBuffer> buffer, DecodeCB decode_cb) override;
++  void Reset(base::OnceClosure closure) override;
++  bool NeedsBitstreamConversion() const override;
++
++  // OffloadableVideoDecoder:
++  void Detach() override;
++
++ private:
++  DecoderStatus DecodeBuffer(const DecoderBuffer& buffer);
++  bool DeliverFrame(SystemAvFrame frame);
++
++  const std::unique_ptr<MediaLog> media_log_;
++  VideoDecoderConfig config_;
++  OutputCB output_cb_;
++  std::unique_ptr<SystemAvDecoder> decoder_;
++  bool has_failed_ = false;
++  bool is_finished_ = false;
++  SEQUENCE_CHECKER(sequence_checker_);
++};
++
++}  // namespace media
++
++#endif  // MEDIA_SYSTEM_CODECS_SYSTEM_VIDEO_DECODER_H_
+diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbox_linux.cc
+index 12f64e925a..8f62113f9e 100644
+--- a/sandbox/policy/linux/sandbox_linux.cc
++++ b/sandbox/policy/linux/sandbox_linux.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <dirent.h>
+ #include <fcntl.h>
++#include <sched.h>
+ #include <stdint.h>
+ #include <sys/resource.h>
+ #include <sys/stat.h>
+@@ -208,12 +209,14 @@ void SandboxLinux::PreinitializeSandbox() {
+   pre_initialized_ = true;
+ }
+ 
+-void SandboxLinux::EngageNamespaceSandbox(bool from_zygote) {
+-  CHECK(EngageNamespaceSandboxInternal(from_zygote));
++void SandboxLinux::EngageNamespaceSandbox(bool from_zygote,
++                                          bool own_network) {
++  CHECK(EngageNamespaceSandboxInternal(from_zygote, own_network));
+ }
+ 
+ bool SandboxLinux::EngageNamespaceSandboxIfPossible() {
+-  return EngageNamespaceSandboxInternal(false /* from_zygote */);
++  return EngageNamespaceSandboxInternal(false /* from_zygote */,
++                                        false /* own_network */);
+ }
+ 
+ std::vector<int> SandboxLinux::GetFileDescriptorsToClose() {
+@@ -419,7 +422,8 @@ bool SandboxLinux::InitializeSandbox(sandbox::mojom::Sandbox sandbox_type,
+   // Turn on the namespace sandbox if our caller wants it (and the zygote hasn't
+   // done so already).
+   if (options.engage_namespace_sandbox)
+-    EngageNamespaceSandbox(false /* from_zygote */);
++    EngageNamespaceSandbox(false /* from_zygote */,
++                           options.engage_network_namespace);
+ 
+   // Check for open directories, which can break the semantic sandbox layer. In
+   // some cases the caller doesn't want to enable the semantic sandbox layer,
+@@ -618,7 +622,8 @@ void SandboxLinux::StopThreadAndEnsureNotCounted(base::Thread* thread) const {
+   CHECK(ThreadHelpers::StopThreadAndWatchProcFS(proc_fd.get(), thread));
+ }
+ 
+-bool SandboxLinux::EngageNamespaceSandboxInternal(bool from_zygote) {
++bool SandboxLinux::EngageNamespaceSandboxInternal(bool from_zygote,
++                                                  bool own_network) {
+   CHECK(pre_initialized_);
+   CHECK(IsSingleThreaded())
+       << "The process cannot have multiple threads when engaging the namespace "
+@@ -639,6 +644,10 @@ bool SandboxLinux::EngageNamespaceSandboxInternal(bool from_zygote) {
+     return false;
+   }
+ 
++  if (own_network) {
++    PCHECK(sys_unshare(CLONE_NEWNET) == 0);
++  }
++
+   // Note: this requires SealSandbox() to be called later in this process to be
+   // safe, as this class is keeping a file descriptor to /proc/.
+   CHECK(Credentials::DropFileSystemAccess(proc_fd_));
+diff --git a/sandbox/policy/linux/sandbox_linux.h b/sandbox/policy/linux/sandbox_linux.h
+index 33e40cd2f8..6a36185d30 100644
+--- a/sandbox/policy/linux/sandbox_linux.h
++++ b/sandbox/policy/linux/sandbox_linux.h
+@@ -103,6 +103,10 @@ class SANDBOX_POLICY_EXPORT SandboxLinux {
+     // for this process and the step is to be performed here explicitly.
+     bool engage_namespace_sandbox = false;
+ 
++    // With `engage_namespace_sandbox`: also gives the process a network of its
++    // own with nothing in it, as the zygote has.
++    bool engage_network_namespace = false;
++
+     // Allow starting the sandbox with multiple threads already running. This
+     // will enable TSYNC for seccomp-BPF, which syncs the seccomp-BPF policy
+     // across all running threads.
+@@ -144,7 +148,7 @@ class SANDBOX_POLICY_EXPORT SandboxLinux {
+   // InitializeSandbox().
+   // Terminates the process in case the sandboxing operations cannot complete
+   // successfully.
+-  void EngageNamespaceSandbox(bool from_zygote);
++  void EngageNamespaceSandbox(bool from_zygote, bool own_network = false);
+ 
+   // Performs the same actions as EngageNamespaceSandbox, but is allowed to
+   // to fail. This is useful when sandboxed non-renderer processes could
+@@ -273,7 +277,7 @@ class SANDBOX_POLICY_EXPORT SandboxLinux {
+   // Returns false if it fails to transition to a new user namespace, but
+   // after transitioning to a new user namespace we don't allow this function
+   // to fail.
+-  bool EngageNamespaceSandboxInternal(bool from_zygote);
++  bool EngageNamespaceSandboxInternal(bool from_zygote, bool own_network);
+ 
+   // A file descriptor to /proc. It's dangerous to have it around as it could
+   // allow for sandbox bypasses. It needs to be closed before we consider
+diff --git a/sandbox/policy/linux/sandbox_seccomp_bpf_linux.cc b/sandbox/policy/linux/sandbox_seccomp_bpf_linux.cc
+index 50b2478e6c..b3c9a99850 100644
+--- a/sandbox/policy/linux/sandbox_seccomp_bpf_linux.cc
++++ b/sandbox/policy/linux/sandbox_seccomp_bpf_linux.cc
+@@ -210,6 +210,8 @@ std::unique_ptr<BPFBasePolicy> SandboxSeccompBPF::PolicyForSandboxType(
+     case sandbox::mojom::Sandbox::kSpeechRecognition:
+       return std::make_unique<SpeechRecognitionProcessPolicy>();
+ #if BUILDFLAG(IS_LINUX)
++    case sandbox::mojom::Sandbox::kSystemCodecs:
++      return std::make_unique<ServiceProcessPolicy>();
+     case sandbox::mojom::Sandbox::kXrCompositing:
+       return std::make_unique<XrProcessPolicy>();
+ #endif  // BUILDFLAG(IS_LINUX)
+@@ -306,6 +308,7 @@ void SandboxSeccompBPF::RunSandboxSanityChecks(
+     case sandbox::mojom::Sandbox::kOnDeviceTranslation:
+ #endif  // BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+ #if BUILDFLAG(IS_LINUX)
++    case sandbox::mojom::Sandbox::kSystemCodecs:
+     case sandbox::mojom::Sandbox::kXrCompositing:
+ #endif  // BUILDFLAG(IS_LINUX)
+     case sandbox::mojom::Sandbox::kAudio:
+diff --git a/sandbox/policy/mojom/sandbox.mojom b/sandbox/policy/mojom/sandbox.mojom
+index 2e237d70bf..cff1ab7643 100644
+--- a/sandbox/policy/mojom/sandbox.mojom
++++ b/sandbox/policy/mojom/sandbox.mojom
+@@ -148,6 +148,11 @@ enum Sandbox {
+   // On Windows the kService sandbox type is used.
+   [EnableIf=is_linux|is_mac|is_chromeos] kOnDeviceTranslation,
+ 
++  // Decodes H.264 and AAC with the library of the system. The process loads it
++  // first, and then locks itself up like a process with websites: no files, no
++  // network, no devices.
++  [EnableIf=is_linux] kSystemCodecs,
++
+   // Like kUtility but allows loading of the shape detection internal library.
+   [EnableIf=is_chromeos|is_linux] kShapeDetection,
+ };
+diff --git a/sandbox/policy/sandbox_type.cc b/sandbox/policy/sandbox_type.cc
+index 2d61c0c52e..de27b1a80c 100644
+--- a/sandbox/policy/sandbox_type.cc
++++ b/sandbox/policy/sandbox_type.cc
+@@ -76,6 +76,10 @@ constexpr char kShapeDetectionSandbox[] = "shape_detection";
+ // #if is redundant, however, we cannot include "media/gpu/buildflags.h" on all
+ // platforms, only one those that need to evaluate the use..., hence this
+ // pattern, here and elsewhere. This problem is specific to this file.
++#if BUILDFLAG(IS_LINUX)
++constexpr char kSystemCodecsSandbox[] = "system_codecs";
++#endif  // BUILDFLAG(IS_LINUX)
++
+ #if BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+ constexpr char kHardwareVideoDecodingSandbox[] = "hardware_video_decoding";
+ #endif
+@@ -181,6 +185,9 @@ void SetCommandLineFlagsForSandboxType(base::CommandLine* command_line,
+     case Sandbox::kScreenAI:
+     case Sandbox::kPlatformRuntime:
+ #endif
++#if BUILDFLAG(IS_LINUX)
++    case Sandbox::kSystemCodecs:
++#endif  // BUILDFLAG(IS_LINUX)
+     case Sandbox::kSpeechRecognition:
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_CHROMEOS)
+     case Sandbox::kOnDeviceTranslation:
+@@ -275,6 +282,10 @@ std::string StringFromUtilitySandboxType(Sandbox sandbox_type) {
+       return kServiceSandboxWithJit;
+     case Sandbox::kSpeechRecognition:
+       return kSpeechRecognitionSandbox;
++#if BUILDFLAG(IS_LINUX)
++    case Sandbox::kSystemCodecs:
++      return kSystemCodecsSandbox;
++#endif  // BUILDFLAG(IS_LINUX)
+ #if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || \
+     BUILDFLAG(IS_WIN)
+     case Sandbox::kPrintBackend:
+@@ -417,6 +428,11 @@ sandbox::mojom::Sandbox UtilitySandboxTypeFromString(
+   if (sandbox_string == kSpeechRecognitionSandbox) {
+     return Sandbox::kSpeechRecognition;
+   }
++#if BUILDFLAG(IS_LINUX)
++  if (sandbox_string == kSystemCodecsSandbox) {
++    return Sandbox::kSystemCodecs;
++  }
++#endif  // BUILDFLAG(IS_LINUX)
+ #if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || \
+     BUILDFLAG(IS_WIN)
+   if (sandbox_string == kPrintBackendSandbox) {

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Proves that a built app has no H.264 or AAC decoder or encoder of its own.
 
-Both formats are covered by patents, so the app has to use the phone's. This reads the
-names of all functions and tables in the finished library.
+Both formats are covered by patents, so the app has to use those of the phone or the PC. This
+reads the names of all functions and tables in the finished programs, before these are stripped.
 
-    scripts/check_codecs.py <work folder>
+    scripts/check_codecs.py <work folder>             the phone app
+    scripts/check_codecs.py <browser> [<library>...]  a PC build with everything in its package
 
 Exit code: 0 = none found, 1 = found some, 2 = the check could not run.
 """
@@ -28,30 +29,43 @@ EXPECTED = {"ff_flac_decoder", "ff_mp3_decoder", "ff_vorbis_decoder", "ff_aac_pa
             "ff_mov_demuxer"}
 
 
-def main():
-    source = pathlib.Path(sys.argv[1], "src")
-    library = source / "out/release/lib.unstripped/libchrome.so"
-    nm = source / "third_party/llvm-build/Release+Asserts/bin/llvm-nm"
-    output = subprocess.run([nm, "--format=just-symbols", library], check=True,
-                            capture_output=True, text=True).stdout
+def names_in(file, nm):
+    output = subprocess.run([nm, file], check=True, capture_output=True, text=True).stdout
+    names = (line.split()[-1] for line in output.splitlines())
     # Some names carry a suffix from the optimiser, such as ff_flac_decoder.llvm.123.
-    names = {line.split(".llvm.")[0] for line in output.splitlines()}
+    names = {name.split(".llvm.")[0] for name in names}
+    if not names:
+        raise ValueError(f"{file} has no names, so there is nothing to check.")
+    return names
 
-    if missing := EXPECTED - names:
-        raise ValueError(f"names missing from {library}: {', '.join(sorted(missing))}")
-    if found := sorted(name for name in names if FORBIDDEN.search(name)):
-        print(f"{len(found)} parts of H.264 or AAC codecs are in the app:")
-        print("\n".join(f"  {name}" for name in found[:20]))
+
+def main(files):
+    nm = "nm"
+    if files[0].is_dir():
+        source = files[0] / "src"
+        files = [source / "out/release/lib.unstripped/libchrome.so"]
+        nm = source / "third_party/llvm-build/Release+Asserts/bin/llvm-nm"
+    names = {file: names_in(file, nm) for file in files}
+
+    if missing := EXPECTED - names[files[0]]:
+        raise ValueError(f"names missing from {files[0]}: {', '.join(sorted(missing))}")
+    found = {file: sorted(filter(FORBIDDEN.search, names[file])) for file in files}
+    for file, parts in found.items():
+        if parts:
+            print(f"{len(parts)} parts of H.264 or AAC codecs are in {file.name}:")
+            print("\n".join(f"  {name}" for name in parts[:20]))
+    if any(found.values()):
         return 1
-    print(f"No H.264 or AAC codec among {len(names)} names.")
+    print(f"No H.264 or AAC codec among {sum(map(len, names.values()))} names in "
+          f"{len(files)} files.")
     return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
     try:
-        sys.exit(main())
+        sys.exit(main([pathlib.Path(name) for name in sys.argv[1:]]))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Could not check: {error}", file=sys.stderr)
         sys.exit(2)

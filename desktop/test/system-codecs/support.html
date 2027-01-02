@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>What sites are told</title>
+<script>
+window.result = (async () => {
+  const v = document.createElement('video'), r = {};
+  for (const t of ['video/mp4; codecs="avc1.42E01E"', 'video/mp4; codecs="avc1.64001F"', 'video/mp4; codecs="avc1.6E0028"', 'video/mp4; codecs="avc1.64001F, mp4a.40.2"', 'audio/mp4; codecs="mp4a.40.2"', 'audio/mp4; codecs="mp4a.40.5"', 'audio/mp4; codecs="mp4a.40.29"', 'audio/mp4; codecs="mp4a.40.42"', 'audio/aac', 'video/mp4', 'video/webm; codecs="vp9, opus"'])
+    r[t] = `${v.canPlayType(t) || 'no'} / MSE ${MediaSource.isTypeSupported(t)}`;
+  const mc = async c => { const x = await navigator.mediaCapabilities.decodingInfo({ type: 'media-source', ...c }); return x.supported + ' smooth ' + x.smooth + ' efficient ' + x.powerEfficient; };
+  r.capH264 = await mc({ video: { contentType: 'video/mp4; codecs="avc1.64001F"', width: 1280, height: 720, bitrate: 2e6, framerate: 30 } });
+  r.capAac = await mc({ audio: { contentType: 'audio/mp4; codecs="mp4a.40.2"', channels: 2, bitrate: 128000, samplerate: 48000 } });
+  if (window.VideoDecoder) r.webCodecsVideo = (await VideoDecoder.isConfigSupported({ codec: 'avc1.64001F' })).supported;
+  if (window.AudioDecoder) r.webCodecsAudio = (await AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2 })).supported;
+  r.rtc = RTCRtpReceiver.getCapabilities('video').codecs.map(c => c.mimeType.slice(6)).filter((x, i, a) => a.indexOf(x) === i).join();
+  return r;
+})();
+</script>
