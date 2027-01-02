@@ -1,0 +1,9 @@
+# Windows, 64-bit Intel and AMD processors. Joined with common.gn by desktop/scripts/prepare.py.
+
+target_os = "win"
+target_cpu = "x64"
+
+# H.264 and AAC are decoded by Windows and the graphics card. The browser itself contains no
+# decoder or encoder for them, as on the phone.
+proprietary_codecs = true
+enable_ffmpeg_video_decoders = false

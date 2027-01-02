@@ -1,0 +1,76 @@
+# Checks that one of GitHub's Windows machines can build the Windows version, and measures how
+# long it takes. It publishes nothing and keeps no files.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-6giv9n]
+    paths:
+      - .github/workflows/desktop-windows.yml
+      - desktop/windows/**
+      - desktop/args/windows.gn
+      - desktop/patches/windows/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 300
+    env:
+      DEPOT_TOOLS_WIN_TOOLCHAIN: "0"
+      WORK: D:\d
+    steps:
+      - name: Keep line endings and allow long paths
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The machine
+        run: |
+          Get-CimInstance Win32_ComputerSystem | Format-List NumberOfLogicalProcessors, TotalPhysicalMemory
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+      - name: Install the Windows SDK
+        run: desktop/windows/install-sdk.ps1
+      - name: Download Chromium and apply the patches
+        run: python desktop/scripts/prepare.py $env:WORK
+      - name: Set up the compiler cache
+        run: |
+          choco install ccache -y --no-progress
+          Add-Content "$env:WORK\src\out\drystone\args.gn" 'cc_wrapper = "ccache"'
+          $env:PATH = "$env:WORK\depot_tools;$env:PATH"
+          $env:DEPOT_TOOLS_UPDATE = "0"
+          Set-Location "$env:WORK\src"
+          gn gen out/drystone --fail-on-unused-args
+      - name: Measure a small part, twice
+        env:
+          CCACHE_DIR: D:\ccache
+          CCACHE_SLOPPINESS: modules,time_macros
+          CCACHE_NOHASHDIR: "1"
+          CCACHE_DEPEND: "1"
+        run: |
+          $env:PATH = "$env:WORK\depot_tools;$env:PATH"
+          $env:DEPOT_TOOLS_UPDATE = "0"
+          Set-Location "$env:WORK\src"
+          siso query inputs -C out/drystone mini_installer > "$env:RUNNER_TEMP\inputs.txt"
+          Write-Host "Object files for the installer: $((Select-String -Path "$env:RUNNER_TEMP\inputs.txt" -Pattern '\.obj$').Count)"
+          $first = Measure-Command { autoninja -C out/drystone base | Out-Host }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ccache --show-stats
+          ccache --zero-stats
+          Remove-Item -Recurse -Force out/drystone/obj/base
+          $second = Measure-Command { autoninja -C out/drystone base | Out-Host }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ccache --show-stats
+          Write-Host "base: $([int]$first.TotalSeconds) s without cache, $([int]$second.TotalSeconds) s with it"
+      - name: Room left
+        if: always()
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
