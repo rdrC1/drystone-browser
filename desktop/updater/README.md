@@ -58,10 +58,12 @@ installer have to do:
 2. `chrome.exe` looks for `Updater\state\unproven-<its version>` when it starts as the browser, before it
    changes the current folder. If the file is there and `DRYSTONE_STARTED` is not set, it runs
    `Updater\drystone-updater.exe start <its arguments, exactly as written>` and ends. If that program
-   can't be started, it goes on.
+   can't be started, it goes on. Starts that somebody waits for, such as `--uninstall`, always go on.
    If `Updater\drystone-updater.exe` is missing, it runs
-   `Application\<version>\drystone-updater.exe --register`, which puts it back.
+   `Application\<version>\drystone-updater.exe --repair`, which puts it back unless an update is at it.
 3. It removes `DRYSTONE_STARTED` from its environment, so that a restarted browser comes back here.
+
+For Windows, the updater is built with `-ldflags="-s -w -H=windowsgui"`. Otherwise a black window appears.
 
 The patch `desktop/patches/windows/0203-start-new-versions-with-the-updater.patch` does 2 and 3. The
 installer's part is not done yet.

@@ -1,5 +1,5 @@
 diff --git a/chrome/app/chrome_exe_main_win.cc b/chrome/app/chrome_exe_main_win.cc
-index 5f9fa29..24fa74e 100644
+index 5f9fa29..9a7614d 100644
 --- a/chrome/app/chrome_exe_main_win.cc
 +++ b/chrome/app/chrome_exe_main_win.cc
 @@ -12,7 +12,9 @@
@@ -20,7 +20,7 @@ index 5f9fa29..24fa74e 100644
  #include "base/files/file_path.h"
  #include "base/files/file_util.h"
  #include "base/logging.h"
-@@ -112,6 +115,96 @@ void SetCwdForBrowserProcess() {
+@@ -112,6 +115,106 @@ void SetCwdForBrowserProcess() {
            .DirName());
  }
  
@@ -72,6 +72,18 @@ index 5f9fa29..24fa74e 100644
 +    ::SetEnvironmentVariableW(kStarted, nullptr);
 +    return false;
 +  }
++  // Somebody waits for the end, the output or the exit code of these. The
++  // installer, for example, asks with --uninstall whether to go on.
++  base::CommandLine command_line =
++      base::CommandLine::FromString(::GetCommandLineW());
++  for (const char* name :
++       {"uninstall", "hide-icons", "show-icons", "make-default-browser",
++        "pack-extension", "headless", "enable-automation",
++        "remote-debugging-pipe"}) {
++    if (command_line.HasSwitch(name)) {
++      return false;
++    }
++  }
 +
 +  std::array<wchar_t, MAX_PATH + 1> buffer;
 +  const DWORD length =
@@ -92,7 +104,7 @@ index 5f9fa29..24fa74e 100644
 +    const base::FilePath own =
 +        application.Append(version).Append(L"drystone-updater.exe");
 +    if (base::PathExists(own)) {
-+      RunUpdater(own, L"--register");
++      RunUpdater(own, L"--repair");
 +    }
 +    return false;
 +  }
@@ -101,10 +113,8 @@ index 5f9fa29..24fa74e 100644
 +    return false;
 +  }
 +
-+  // The handle of a parent process is only valid here.
-+  base::CommandLine command_line =
-+      base::CommandLine::FromString(::GetCommandLineW());
 +  std::wstring arguments;
++  // The handle of a parent process is only valid here.
 +  if (command_line.HasSwitch(switches::kWaitForParentHandle)) {
 +    WaitForParentProcess(&command_line);
 +    arguments = command_line.GetArgumentsString();
@@ -117,7 +127,7 @@ index 5f9fa29..24fa74e 100644
  bool IsFastStartSwitch(const std::string& command_line_switch) {
    return command_line_switch == switches::kProfileDirectory;
  }
-@@ -264,6 +357,11 @@ int main() {
+@@ -264,6 +367,11 @@ int main() {
    // If we are already a fiber then continue normal execution.
  #endif  // defined(ARCH_CPU_32_BITS)
  

@@ -327,6 +327,33 @@ func (e Engine) Register(source string) error {
 	if err := e.mutate(func(versions *state.Versions) error { *versions = state.Versions{}; return nil }); err != nil {
 		return err
 	}
+	return e.checkRegularly()
+}
+
+// Repair puts a missing updater back, and leaves everything else as it is: a version on trial stays so.
+func (e Engine) Repair(source string) error {
+	if err := os.MkdirAll(e.path("state"), 0o700); err != nil {
+		return err
+	}
+	// An update replaces the updater, and it is missing for a moment.
+	unlock, err := state.Lock(e.path("state", "update.lock"), false)
+	if errors.Is(err, state.ErrLocked) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if exists(e.path(updater)) {
+		return nil
+	}
+	if err := e.replaceUpdater(source); err != nil {
+		return err
+	}
+	return e.checkRegularly()
+}
+
+func (e Engine) checkRegularly() error {
 	if err := e.startTask(); err != nil {
 		log.Print("Can't set up a task, so Drystone looks for updates when you sign in: ", err)
 		return windows.SetValue(runKey, "Drystone Update", `"`+e.path(updater)+`" run`)
