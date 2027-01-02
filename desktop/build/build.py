@@ -155,8 +155,10 @@ def help_others(work, own):
 
 
 def finish(work):
+    if phone_app_waits():
+        sys.exit("The phone app needs the machines. Start this build again later.")
     subprocess.run(["ccache", "--zero-stats"], check=True)
-    status = subprocess.run(["autoninja", "-C", "out/release", *TARGETS],
+    status = subprocess.run(["autoninja", "-C", "out/release", "-k", "0", *TARGETS],
                             cwd=work / "src", check=False).returncode
     subprocess.run(["ccache", "--show-stats"], check=True)
     return status

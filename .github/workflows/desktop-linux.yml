@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-of6si7]
-    paths: [.github/workflows/desktop-linux.yml, desktop/**]
+    paths: [.github/workflows/desktop-linux.yml, .github/actions/desktop-linux/**, desktop/**]
 
 permissions:
   contents: read
@@ -29,6 +29,8 @@ jobs:
       # To see which machines are behind, and whether the phone app waits.
       actions: read
     strategy:
+      # The others go on after a mistake, so that one run finds all of them.
+      fail-fast: false
       matrix:
         share: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     env:
@@ -68,8 +70,14 @@ jobs:
 
   finish:
     needs: compile
+    if: "!cancelled()"
     runs-on: ubuntu-24.04
     timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,3 +114,29 @@ jobs:
           path: ${{ env.WORK }}/browser.tar.zst.cms
           compression-level: 0
           retention-days: 5
+      # What the next build needs to do only what changed: scripts/reuse.py. Without the finished
+      # program, for the same reason as above.
+      - name: Pack the output folder
+        run: |
+          rm "$WORK/browser.tar.zst" "$WORK/browser.tar.zst.cms" "$WORK/src/out/release/chrome"
+          scripts/reuse.py remember "$WORK"
+          scripts/out_folder.sh pack "$WORK" "$RUNNER_TEMP/linux-folder.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-folder
+          path: ${{ runner.temp }}/linux-folder.tar.zst
+          compression-level: 0
+          retention-days: 14
+      # Also after a mistake: it has every file that did compile.
+      - name: Pack the compiled files
+        if: "!cancelled() && env.WORK"
+        run: |
+          rm -f "$RUNNER_TEMP/linux-folder.tar.zst"
+          tar -cf "$RUNNER_TEMP/linux-compiled.tar" -C "$WORK" ccache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled() && env.WORK"
+        with:
+          name: linux-compiled
+          path: ${{ runner.temp }}/linux-compiled.tar
+          compression-level: 0
+          retention-days: 14
