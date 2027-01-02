@@ -524,6 +524,11 @@ func TestStay(t *testing.T) {
 			<-ended
 			// If the test were interrupted, both versions would fail, which counts as a fault of the computer.
 			c.expect(t, version)
+			var known state.Updates
+			state.Load(c.stateFile(), &known)
+			if time.Until(known.NextCheck) < interval-time.Minute {
+				t.Errorf("tries again at %v", known.NextCheck)
+			}
 		})
 	}
 }

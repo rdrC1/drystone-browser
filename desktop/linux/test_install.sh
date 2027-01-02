@@ -7,8 +7,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME=$work/home
 unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
-mkdir -p "$work/real"
-ln -s real "$HOME"  # As on Fedora's image based systems.
+real="$work/c++ x[1 p(q) a.b"
+mkdir "$real"
+ln -s "$real" "$HOME"  # /home is a link on Fedora's image based systems.
 home=$HOME/.local/share/drystone
 failed=0
 
@@ -28,7 +29,7 @@ put() {
 remove() { "$here/install.sh" --remove > "$work/output" 2>&1; }
 
 put
-"$work/real/.local/share/drystone/versions/1.2.3.4/drystone" 60 &
+"$real/.local/share/drystone/versions/1.2.3.4/drystone" 60 &
 browser=$!
 sleep 0.2
 check "refuses while the browser runs" eval '! remove && [ -d "$home" ] && [ -d "$HOME/.cache/drystone" ]'
@@ -38,7 +39,7 @@ wait $browser 2> /dev/null || true
 # An updater at work. Only its name and its first argument count here.
 mkfifo "$work/pipe"
 echo 'read -r _ < pipe' > "$work/run"
-(cd "$work" && exec -a "$work/real/.local/share/drystone/updater/drystone-updater" bash run) &
+(cd "$work" && exec -a "$real/.local/share/drystone/updater/drystone-updater" bash run) &
 updater=$!
 sleep 0.2
 check "the updater's stand-in runs" kill -0 $updater

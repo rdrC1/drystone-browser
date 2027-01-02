@@ -83,9 +83,9 @@ func (e Engine) Run(ctx context.Context, force bool) error {
 		// Unpacking and trying a version costs more than asking.
 		if !errors.Is(err, errInstall) {
 			known.NextCheck = now.Add(retry)
-		}
-		if ctx.Err() != nil {
-			known.NextCheck = now // The browser was closed. The download goes on when it starts again.
+			if ctx.Err() != nil {
+				known.NextCheck = now // The browser was closed. The download goes on when it starts again.
+			}
 		}
 	}
 	return errors.Join(err, state.Save(e.stateFile(), known))

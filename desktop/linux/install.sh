@@ -11,8 +11,9 @@ menu=$data/applications/drystone.desktop
 profile=/etc/apparmor.d/drystone-$(id -un)
 
 # Programs are seen under their real path. On some systems /home is a link to /var/home.
-real=$(realpath -m "$home")
-running() { pgrep -u "$(id -u)" -f "^($home|$real)/$1" > /dev/null; }
+# The folder's name can contain characters that mean something in a pattern.
+folders=$(printf '%s\n' "$home" "$(realpath -m "$home")" | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd '|')
+running() { pgrep -u "$(id -u)" -f "^($folders)/$1" > /dev/null; }
 
 if [ "${1:-}" = --remove ]; then
   # A running browser would write its cache again.
@@ -21,7 +22,7 @@ if [ "${1:-}" = --remove ]; then
     exit 1
   fi
   if [ -x "$home/updater/drystone-updater" ]; then "$home/updater/drystone-updater" --unregister; fi
-  pkill -u "$(id -u)" -f "^($home|$real)/updater/drystone-updater run" || true
+  pkill -u "$(id -u)" -f "^($folders)/updater/drystone-updater run" || true
   rm -rf "$home" "$menu"
   # The same place as in Chromium (GetUserCacheDirectory). Somebody can have put a data folder of their
   # own there with --user-data-dir. Only data folders contain a file "Local State".
