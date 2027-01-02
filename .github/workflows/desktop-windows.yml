@@ -45,7 +45,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/desktop-windows
       - name: Compile 50 files
+        env:
+          CCACHE_LOGFILE: D:\d\ccache.log
         run: python desktop/build/build.py $env:WORK sample 50
+      - name: What the cache made of the first file
+        run: |
+          ccache --version | Select-Object -First 1
+          $log = Get-Content "$env:WORK\ccache.log"
+          $process = ($log[0] -split " ")[1]
+          $log | Where-Object { $_.Contains(" $process ") } | Select-Object -First 80
       - name: Pack
         run: |
           ccache --show-stats
