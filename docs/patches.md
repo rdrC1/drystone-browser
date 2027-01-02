@@ -52,7 +52,7 @@ Chromium's security data, such as revoked certificates, still comes from Google.
 
 | Patch | Change |
 | --- | --- |
-| 0002, 0007 | The app is called Drystone in every language. Credits to the Chromium project remain |
+| 0002, 0007 | The app is called Drystone in every language. Credits to the Chromium project remain. Hungarian endings after the name are written as they fit it |
 | 0016 | "Help" opens the [help page](help.md) of Drystone |
 | 0003 | Leaves out about 20 MB of libraries for Android headsets. AR on phones is not affected |
 | 0004 | Menus are available in 51 languages instead of 81, and in English for all others. Web pages are not affected |

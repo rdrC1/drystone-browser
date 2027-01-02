@@ -197,7 +197,7 @@ public final class UpdateStatus {
                 context.getString(R.string.drystone_update_newest),
                 context.getString(
                         R.string.drystone_update_installed_version,
-                        Updater.installed(context).versionName),
+                        Updater.installedVersion(context)),
                 null,
                 null);
     }

@@ -10,6 +10,7 @@ on:
       - tools/signing-key.html
       - .github/actions/emulator/**
       - .github/workflows/updater-test.yml
+      - patches/0007-say-drystone-in-every-language.patch
 
 permissions:
   contents: read
@@ -63,6 +64,7 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/test_release.py
+      - run: scripts/test_names.py
       - run: scripts/test_next_part.py
       - run: scripts/test_list_objects.py
       - run: scripts/test_reuse.py

@@ -114,6 +114,22 @@ final class Updater {
         }
     }
 
+    /**
+     * The installed version as the releases name it. Android's version name is Chromium's alone, and
+     * the last two digits of the version code count our releases of the same Chromium.
+     */
+    static String installedVersion(Context context) {
+        PackageInfo installed = installed(context);
+        String name = installed.versionName;
+        long code = installed.getLongVersionCode();
+        long revision = code % 100;
+        if (revision == 0 || !name.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) return name;
+        String[] parts = name.split("\\.");
+        // Only if the version code follows Chromium's scheme for this version name.
+        boolean release = code / 100 == Long.parseLong(parts[2]) * 1000 + Long.parseLong(parts[3]);
+        return release ? name + "-" + revision : name;
+    }
+
     /** The release found by the last check if it is newer than the installed one, or null. */
     Release newer() {
         String json = mPrefs.getString(PREF_RELEASE, null);
