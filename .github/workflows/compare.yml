@@ -65,8 +65,8 @@ jobs:
           [[ "$FROM_NOTHING" =~ ^[0-9a-f]{64}$ ]]
           if [ "$RELEASED" = "$FROM_NOTHING" ]; then exit 0; fi
           gh label create build-differs --repo "$GITHUB_REPOSITORY" --force \
-            --description "A release is not the same as its build from nothing" --color B60205
+            --description "A release is not identical to its build from scratch" --color B60205
           gh issue create --repo "$GITHUB_REPOSITORY" --label build-differs \
-            --title "Release $VERSION ($CODE) differs from its build from nothing" \
-            --body "Released: $RELEASED, from nothing: $FROM_NOTHING. Phones are still getting this release. To stop that, mark the last good one as latest: \`gh release edit <tag> --latest\`. Then find out why they differ. While this is open, every release is built from nothing, and nothing ever continues from this one. [Log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            --title "Release $VERSION ($CODE) differs from its build from scratch" \
+            --body "Released: $RELEASED. Built from scratch: $FROM_NOTHING. Phones still receive this release. To stop this, mark the last good release as the latest: \`gh release edit <tag> --latest\`. Then find out why the builds differ. While this issue is open, every release is built from scratch, and no build continues from this one. [Log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
           exit 1

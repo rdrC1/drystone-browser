@@ -1,80 +1,101 @@
-# Privacy policy of Drystone
+# Drystone privacy policy
 
-Last changed: 26 December 2026
+Last updated: 2 January 2027
 
-Drystone is an open-source web browser for Android, built on Chromium. This page says what the
-app sends, to whom, and what stays on your phone. All of it can be checked against the code in
-this repository.
+Drystone is an open-source web browser for Android, based on Chromium. This policy describes what
+the app stores on your phone, what it sends, and who receives it.
 
-## The short version
+## Summary
 
-- The Drystone project has no servers and receives no data from the app.
-- There is no account, no sync, no advertising, and no usage or crash reports.
-- Websites, your search engine, your phone and a few services listed below still get what they
-  need to work.
+- The Drystone project runs no servers for the app and receives no data from it.
+- Drystone has no account, no sync, no advertising, no analytics and no crash reporting.
+- Websites, your search engine, GitHub and a few Google services receive the data listed under
+  [Data the app sends](#data-the-app-sends), which they need in order to work.
 
-## What stays on your phone
+## Data stored on your phone
 
-History, bookmarks, open tabs, downloads, cookies, site data and settings are stored on your
-phone. You can delete browsing data in the settings. If Android's backup is on, Android may keep
-some of the browser's settings in your phone's backup.
+History, bookmarks, open tabs, downloads, cookies, site data, settings, and any addresses or payment
+methods you save in the browser are stored on your phone. You can delete browsing data in the
+settings. Uninstalling the app removes all of it except the files you downloaded.
+
+Drystone does not take part in Android's cloud backup. If you set up a new phone by copying the old
+one directly, some phones copy app data as well.
 
 ## Passwords and passkeys
 
-Drystone leaves saving and filling passwords and passkeys to the password manager of your phone,
-which you choose in Android. To do its job, that app receives the address of the site, the
-fields of its sign-in form, and for passkeys the site's request. Its own privacy policy applies.
-Private keys of passkeys are kept by the password manager or security key, not by Drystone.
+Drystone leaves passwords and passkeys to the password manager you have chosen in Android. To fill in
+or save a login, that app receives the address of the site and the fields of the sign-in form. For a
+passkey, it receives the site's request. Your password manager's own privacy policy applies. The
+private key of a passkey stays with the password manager or security key and is never available to
+Drystone.
 
-## What the app sends
+## Data the app sends
 
-| When | To | What they can see |
+| When | Recipient | What the recipient can see |
 |---|---|---|
-| You open a page | The website, and the services it loads | What any browser shows them, such as your IP address, the address you ask for, your browser version and their cookies |
-| You search from the address bar | Your search engine, DuckDuckGo unless you change it | What you search for. Suggestions while typing are off until you turn them on |
-| A site's address is looked up | The name server of your phone or network | The name of the site, encrypted if that server offers it |
-| The app looks for its own update about every six hours, and shortly after you open it if the last successful check is more than six hours old. It downloads the update by itself only on an unmetered connection such as Wi-Fi, and on other connections only when you tap "Update now" | GitHub | Your IP address and that Drystone asks. Not your phone model or Android version |
-| The app looks for new lists of dangerous sites about every three hours, and shortly after you open it if the last check is older than that. A small file has the newest sites. The full list comes at most once a week on a connection with a data limit | GitHub (`raw.githubusercontent.com`) | Your IP address, the fixed name "Drystone" and a mark of the file version you have. No address you visit, no identifier |
-| The app updates its data files, mostly lists that protect you, such as withdrawn certificates | Google (`update.googleapis.com`, `dl.google.com`, `gvt1.com`) | Your IP address, the app's version, your Android version, the kind of processor and device, the amount of memory, which data files you have and when they were last checked, and a group label that Google gave the copy. No address of any page, no account |
-| A connection has failed | Google's connectivity check | Your IP address. Used to find the sign-in page of a public Wi-Fi |
-| A page plays protected video and you agree | Google | A number of your phone for the video protection. Not the page |
-| You allow a site to send notifications | Google, which delivers them on Android, and the site | That messages are sent to your phone |
+| You open a page | The website and the services it uses | What every browser sends, such as your IP address, the address you request, your browser version, and cookies the site has set |
+| You search from the address bar | Your search engine: [DuckDuckGo](https://duckduckgo.com/privacy), unless you choose another | Your search terms and IP address. Suggestions while you type are off unless you turn them on |
+| The address of a website is looked up | The DNS server of your phone or network | The name of the website. The request is encrypted if the server supports it |
+| Drystone checks for or downloads an app update | [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) | Your IP address and that the request comes from Drystone. Your phone model and Android version are not sent |
+| Drystone checks for or downloads new lists of dangerous sites | GitHub (`raw.githubusercontent.com`) | Your IP address, the name "Drystone" and which version of the file you have. No address you visit and no identifier |
+| Drystone updates Chromium's data files, which are mostly security lists such as revoked certificates | [Google](https://policies.google.com/privacy) (`update.googleapis.com`, `dl.google.com`, `gvt1.com`) | Your IP address, the app version, the Android version, the type of processor and device, the amount of memory, which data files you have and when they were last checked, and a group label assigned by Google. No address you visit and no account |
+| A connection fails | Google's connectivity check (`connectivitycheck.gstatic.com`) | Your IP address. The check finds the sign-in page of public Wi-Fi networks |
+| A page plays protected video and you allow it | Google | A device identifier used for video protection. The address of the page is not sent |
+| You allow a site to send notifications | Google, whose service delivers them on Android, and the site | That notifications are delivered to your phone |
 
-Some of these data files are downloaded without encryption, as in Chrome. The app checks their
-signature before it uses them.
+**App updates** are checked about every six hours, and shortly after you open Drystone if the last
+successful check was more than six hours ago. They are downloaded automatically only on unmetered
+connections such as Wi-Fi, and otherwise only when you tap "Update now".
 
-Drystone stops the other requests that Chromium itself would make to Google, such as those for
-filling in forms, for hints about pages and for translation. So Drystone cannot translate pages. It does not stop websites from
-contacting Google. [docs/google-addresses.md](docs/google-addresses.md) lists every Google
-address in the app.
+**Lists of dangerous sites** are checked about every three hours, and shortly after you open Drystone if
+the last check is older than that. On metered connections, the full list is downloaded at most once a
+week.
 
-## Your phone's own services
+Some of Chromium's data files are downloaded without encryption, as in Chrome. The app verifies their
+signature before using them.
 
-Passkeys, location (only for a site you allow), text message codes, scanning codes, casting and
-one of Android's fonts are handled by Google Play services or another part of your phone. They
-are separate from Drystone and have their own privacy terms. Google Play
-Protect may offer to scan an update. If you let it, Google receives the app file.
+Drystone blocks the other requests that Chromium itself would make to Google, such as those for
+autofill, page hints and translation. It does not stop websites from contacting Google.
+[Google addresses in the app](docs/google-addresses.md) lists every Google address in the app and
+its purpose.
+
+## Services on your phone
+
+Drystone uses services of your phone for passkeys, location, voice input and speech recognition,
+one-time codes in text messages, scanning codes, casting, and one of Android's fonts. Depending on
+your phone, these are provided by Google Play services or another app, and that provider's privacy
+policy applies. A website gets your location only if you allow it.
+
+Google Play Protect may offer to scan an update of Drystone. If you agree, Google receives the app
+file.
 
 ## Permissions
 
-Drystone asks for the camera, the microphone, your location and similar things only when you or
-a site you allow needs them. To update itself it asks once for permission to install apps.
+Drystone asks for access to the camera, microphone, location and similar functions only when you or a
+site you allow needs them. It asks for permission to install apps so that it can update itself. Like
+Chromium, it can see which apps are installed, which it needs to open links in other apps.
 
-## Dangerous sites
+## Warnings about dangerous sites
 
-Drystone does not use Google Safe Browsing. It warns about dangerous sites with lists that it
-keeps on your phone. They are made from the public lists of HaGeZi, CERT Polska, MetaMask and
-PhishDestroy, which your phone doesn't contact. The check happens on your phone, and no address
-you visit is sent anywhere. A listed site shows a warning page, and you can still go on. The
-warning is on by default. You can switch it off in Settings > Privacy and security, which also
-stops the downloads. The lists miss many dangerous sites, above all new ones.
+Drystone does not use Google Safe Browsing. It compares each page with lists stored on your phone, and
+no address you visit is sent anywhere for this. The lists are made from public lists by HaGeZi, CERT
+Polska, MetaMask and PhishDestroy; your phone does not contact these providers. If a site is listed,
+Drystone shows a warning, which you can choose to ignore.
+
+The warnings are on by default. You can turn them off, together with the downloads of the lists, in
+**Settings > Privacy and security**. The lists do not contain every dangerous site, and miss most new
+ones.
 
 ## Children
 
-Drystone is a general web browser. The project collects no data about anyone.
+Drystone is a general-purpose browser and is not directed at children. The project collects no
+personal data from anyone, whatever their age.
 
-## Changes and questions
+## Changes to this policy
 
-Changes to this policy appear in this file, and its history shows what changed. For questions,
-open an [issue](https://github.com/rdrC1/drystone-browser/issues). Issues are public, so don't
-put personal information in them.
+Changes are published in this file, and its history on GitHub shows every earlier version.
+
+## Contact
+
+Please open an [issue](https://github.com/rdrC1/drystone-browser/issues) for questions about this
+policy. Issues are public, so do not include personal information.

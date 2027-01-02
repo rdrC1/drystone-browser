@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs Drystone for the person who runs it, without administrator rights where possible.
-# Run it from the unpacked archive. "install.sh --remove" takes the program off again and keeps
-# bookmarks and passwords (~/.config/drystone).
+# Run it from the unpacked archive. "install.sh --remove" takes the program and its cache off
+# again and keeps bookmarks and passwords (~/.config/drystone).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,8 +10,28 @@ home=$data/drystone
 menu=$data/applications/drystone.desktop
 profile=/etc/apparmor.d/drystone-$(id -un)
 
+# Programs are seen under their real path. On some systems /home is a link to /var/home.
+# The folder's name can contain characters that mean something in a pattern.
+folders=$(printf '%s\n' "$home" "$(realpath -m "$home")" | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd '|')
+running() { pgrep -u "$(id -u)" -f "^($folders)/$1" > /dev/null; }
+
 if [ "${1:-}" = --remove ]; then
+  # A running browser would write its cache again.
+  if running "(current|versions/[^/]*)/drystone( |$)"; then
+    echo "Close Drystone first, then run this again." >&2
+    exit 1
+  fi
+  if [ -x "$home/updater/drystone-updater" ]; then "$home/updater/drystone-updater" --unregister; fi
+  pkill -u "$(id -u)" -f "^($folders)/updater/drystone-updater run" || true
   rm -rf "$home" "$menu"
+  # The same place as in Chromium (GetUserCacheDirectory). Somebody can have put a data folder of their
+  # own there with --user-data-dir. Only data folders contain a file "Local State".
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/drystone
+  if [ -n "$(find "$cache" -name "Local State" -print -quit 2> /dev/null)" ]; then
+    echo "$cache contains browser data, so it was kept."
+  else
+    rm -rf "$cache"
+  fi
   if [ -f "$profile" ]; then
     echo "To remove the sandbox rule as well: sudo apparmor_parser -R $profile && sudo rm $profile"
   fi
@@ -25,7 +45,7 @@ version=$("$here/drystone" --version | awk '{print $2}')
 mkdir -p "$home/versions" "$data/applications"
 target=$home/versions/$version
 # Replacing the files of a running browser would break it.
-if pgrep -f "^$home/(current|versions/$version)/drystone" > /dev/null; then
+if running "(current|versions/$version)/drystone"; then
   echo "Close Drystone first, then run this again." >&2
   exit 1
 fi
@@ -35,6 +55,8 @@ cp -r "$here" "$target.new"
 rm -rf "$target"
 mv "$target.new" "$target"
 ln -sfn "versions/$version" "$home/current"
+# Installs the launcher $home/drystone, and looks for updates from now on.
+"$target/drystone-updater" --register
 # Keep this version and the one before it, which is the way back if this one fails.
 for old in "$home"/versions/*; do
   if [ "$old" != "$target" ] && [ "$old" != "$home/$previous" ]; then rm -rf "$old"; fi
@@ -60,7 +82,7 @@ cat > "$menu" << ENTRY
 Type=Application
 Name=Drystone
 GenericName=Web Browser
-Exec=env CHROME_DESKTOP=drystone.desktop "$home/current/drystone" %U
+Exec="$home/drystone" %U
 Icon=$home/current/icon.png
 Terminal=false
 StartupNotify=true
@@ -71,10 +93,10 @@ Actions=new-window;private-window;
 
 [Desktop Action new-window]
 Name=New window
-Exec=env CHROME_DESKTOP=drystone.desktop "$home/current/drystone" --new-window
+Exec="$home/drystone" --new-window
 
 [Desktop Action private-window]
 Name=New private window
-Exec=env CHROME_DESKTOP=drystone.desktop "$home/current/drystone" --incognito
+Exec="$home/drystone" --incognito
 ENTRY
 echo "Drystone $version is installed. It is in your app menu."

@@ -1,0 +1,47 @@
+name: Test the PC updater
+
+# Quick tests without a browser. desktop/updater/test/real.py tests a real package.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - desktop/linux/install.sh
+      - desktop/linux/test_install.sh
+      - desktop/release/**
+      - desktop/updater/**
+      - .github/workflows/desktop-release.yml
+      - .github/workflows/desktop-updater.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-updater-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: ubuntu-24.04
+            packages: ./...
+          - system: windows-2025
+            packages: ./...
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop/updater
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: go version && go vet ${{ matrix.packages }}
+      - run: go test -v ${{ matrix.packages }}
+      - if: runner.os == 'Linux'
+        run: ../release/test_pc_release.py
+      - if: runner.os == 'Linux'
+        run: ../linux/test_install.sh

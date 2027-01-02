@@ -20,10 +20,13 @@ def ask(path):
 
 
 def newest(name, workflow):
-    """The newest run with this artifact. Only runs of our own workflow count: a pull request from
+    """The newest run with this artifact, if possible of the same branch, which has the fewest
+    differences. Only runs of our own workflow count: a pull request from
     someone else could upload an artifact with the same name."""
     kept = ask(f"actions/artifacts?name={name}&per_page=30")["artifacts"]
-    for artifact in sorted(kept, key=lambda item: item["id"], reverse=True):
+    branch = os.environ.get("GITHUB_REF_NAME")
+    for artifact in sorted(kept, reverse=True, key=lambda item: (
+            item["workflow_run"]["head_branch"] == branch, item["id"])):
         run = ask(f"actions/runs/{artifact['workflow_run']['id']}")
         if (not artifact["expired"] and run["event"] in ("push", "workflow_dispatch")
                 and run["path"] == f".github/workflows/{workflow}"

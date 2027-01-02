@@ -2,6 +2,14 @@ name: Set up the Linux build
 description: >-
   Makes room on the disk and downloads Chromium with our changes and the last build's output folder
 
+inputs:
+  version:
+    description: Chromium version of a release, which continues from no other build
+    default: ''
+  revision:
+    description: Our revision of that release
+    default: ''
+
 outputs:
   found:
     description: true if there is a last build to continue from
@@ -18,8 +26,16 @@ runs:
         sudo apt-get install -y btrfs-progs ccache
         scripts/compressed_disk.sh "$HOME/drystone.img" /mnt/drystone-work 40
         echo "WORK=/mnt/drystone-work" >> "$GITHUB_ENV"
+    - name: Set the version of the release
+      if: inputs.version
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        REVISION: ${{ inputs.revision }}
+      run: desktop/release/pc_release.py apply "$VERSION" "$REVISION"
     - name: Look for the last build
       id: last
+      if: "!inputs.version"
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}

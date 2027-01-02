@@ -1,41 +1,47 @@
-# Terms of use of Drystone
+# Drystone terms of use
 
-Last changed: 26 December 2026
+Last updated: 2 January 2027
 
-## The software
+## Licence
 
-Drystone is free, open-source software, built on Chromium. The code of this project is under the
-[BSD 3-Clause licence](LICENSE). Chromium and the other parts in the app have their own
-licences, listed in the app on the page `chrome://credits`. These terms take away none of the
+Drystone is free, open-source software based on Chromium. The project's own code is available under the
+[BSD 3-Clause licence](LICENSE). Chromium and the other components of the app are available under
+their own licences, which the app lists at `chrome://credits`. Nothing in these terms limits the
 rights those licences give you.
 
-## No service, no warranty
+## No warranty
 
-The Drystone project offers the app as it is, free of charge. It runs no online service for it
-and needs no account. There is no promise that the app works, is secure, is free of errors or
-keeps getting updates. Keep your phone and the app up to date.
+Drystone is provided free of charge and "as is", without warranty of any kind. The project does not
+promise that the app is free of errors, is secure, suits a particular purpose or will continue to
+receive updates.
 
-## Responsibility
+## Liability
 
-As far as the law allows, those who make Drystone are not liable for damage or loss from using
-it or not being able to use it. Rights that the law gives you and that cannot be excluded, for
-example as a consumer, stay as they are.
+To the extent permitted by law, the authors and contributors of Drystone are not liable for any damage
+or loss arising from the use of the app or from being unable to use it. Rights that cannot be excluded
+by law, such as your rights as a consumer, are not affected.
 
-## Your use
+## Your responsibilities
 
-You are responsible for how you use the browser and for following the law where you are.
-Websites, search engines, password managers, GitHub and Google's services have their own terms.
+You are responsible for how you use the browser and for complying with the laws that apply to you.
+Please keep Drystone and your phone up to date.
 
-## Names
+## Third-party services
 
-Drystone is an independent project. It is not made, approved or sponsored by Google. Chromium,
-Google, Android and other names belong to their owners.
+The project does not operate an online service for the app. Websites, search engines, password
+managers, GitHub and Google's services are run by others and have their own terms.
+
+## Trademarks
+
+Drystone is an independent project. It is not affiliated with, endorsed by or sponsored by Google.
+Chromium, Chrome, Google and Android are trademarks of Google LLC. Other names belong to their
+respective owners.
 
 ## Privacy
 
-See the [privacy policy](PRIVACY.md).
+The [privacy policy](PRIVACY.md) explains how the app handles data.
 
-## Changes and questions
+## Changes and contact
 
-Changes appear in this file. For questions, open an
-[issue](https://github.com/rdrC1/drystone-browser/issues).
+Changes to these terms are published in this file. Please open an
+[issue](https://github.com/rdrC1/drystone-browser/issues) for questions. Issues are public.

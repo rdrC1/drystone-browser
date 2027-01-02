@@ -1,0 +1,39 @@
+name: Problem report
+description: Something in Drystone does not work as expected
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Issues are public. Please leave out passwords, personal addresses and other private
+        information.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the steps, what you expected and what happened instead. If it concerns a website, include its address.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Drystone version
+      description: Shown under Settings > About Drystone.
+      placeholder: 159.0.8154.112
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+    validations:
+      required: true
+  - type: dropdown
+    id: chrome
+    attributes:
+      label: Does it also happen in Chrome or another Chromium browser?
+      options:
+        - "No"
+        - "Yes"
+        - I have not tried
+    validations:
+      required: true

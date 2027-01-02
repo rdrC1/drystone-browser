@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Drystone Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
 <resources>
     <string name="drystone_pitch_black">Koromfekete</string>
     <string name="drystone_pitch_black_summary">Teljesen fekete háttér, ha a böngésző sötét</string>
     <string name="drystone_darken_websites">Világos webhelyek sötétítése</string>
-    <string name="drystone_black_lines">Vékony szegélyekkel</string>
-    <string name="drystone_black_lines_summary">A menük és mezők is feketék, vékony vonallal</string>
+    <string name="drystone_black_lines">Vékony körvonalak</string>
+    <string name="drystone_black_lines_summary">A menük és a mezők feketék maradnak, vékony körvonallal</string>
 </resources>

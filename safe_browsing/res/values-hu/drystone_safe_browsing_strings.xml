@@ -16,10 +16,10 @@ found in the LICENSE file.
     <string name="drystone_danger_list_not_working">Nincs figyelmeztetés veszélyes webhelyekre</string>
     <string name="drystone_danger_list_on">Be, nyilvános listákkal ezen a telefonon</string>
     <string name="drystone_danger_list_off">Ki</string>
-    <string name="drystone_danger_list_explanation">Minden oldalt összevet nyilvános listákkal a telefonján. A megnyitott címeket senkinek sem küldi el. Sok veszélyes webhelyet ismer, de az új webhelyek többségét nem, és kevesebbet, mint a Google listája.</string>
-    <string name="drystone_danger_list_good">A lista dátuma: %1$s Sok veszélyes webhelyet ismer, de az új webhelyek többségét nem.</string>
-    <string name="drystone_danger_list_old">A lista dátuma: %1$s, ez már túl régi. Csatlakozzon Wi-Fi-hez, hogy új érkezzen.</string>
-    <string name="drystone_danger_list_missing">A lista még nincs ezen a telefonon. Magától megérkezik, ha van kapcsolat.</string>
+    <string name="drystone_danger_list_explanation">Minden oldalt összevet a telefonján tárolt nyilvános listákkal. Sok veszélyes webhelyet tartalmaznak, de az új webhelyek többségét nem. A megnyitott címeket senkinek sem küldi el.</string>
+    <string name="drystone_danger_list_good">A lista dátuma: %1$s</string>
+    <string name="drystone_danger_list_old">A lista dátuma: %1$s, ezért elavult. Csatlakozzon Wi-Fi-hez az új lista letöltéséhez.</string>
+    <string name="drystone_danger_list_missing">A lista még nincs letöltve. Automatikusan letöltődik, amikor van internetkapcsolat.</string>
     <string name="drystone_danger_list_not_ready">A lista még nem áll készen</string>
     <string name="drystone_danger_list_switched_off">Kikapcsolva. A Drystone nem figyelmeztet a veszélyes webhelyekre.</string>
 </resources>

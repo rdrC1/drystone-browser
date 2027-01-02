@@ -176,7 +176,6 @@ public class DrystoneDark {
                 isChosen(),
                 R.string.drystone_pitch_black,
                 R.string.drystone_pitch_black_summary);
-        // Temporary, to compare the two looks.
         addSwitch(
                 fragment,
                 PREF_LINES,
