@@ -22,7 +22,7 @@ FILES = [
 FOLDERS = ["locales", "resources", "MEIPreload", "IwaKeyDistribution"]
 EXTRA = {
     "install.sh": REPO / "desktop/linux/install.sh",
-    "icon.png": REPO / "icons/overlay/chrome/android/java/res_chromium_base/mipmap-xxxhdpi/app_icon.png",
+    "icon.png": REPO / "desktop/icons/overlay/chrome/app/theme/chromium/linux/product_logo_256.png",
     "LICENSE": REPO / "LICENSE",
 }
 

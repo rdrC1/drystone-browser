@@ -23,11 +23,22 @@ version=$("$here/drystone" --version | awk '{print $2}')
 [ -n "$version" ] || { echo "The program does not start on this system." >&2; exit 1; }
 
 mkdir -p "$home/versions" "$data/applications"
-rm -rf "$home/versions/$version.new"
-cp -r "$here" "$home/versions/$version.new"
-rm -rf "$home/versions/$version"
-mv "$home/versions/$version.new" "$home/versions/$version"
+target=$home/versions/$version
+# Replacing the files of a running browser would break it.
+if pgrep -f "^$home/(current|versions/$version)/drystone" > /dev/null; then
+  echo "Close Drystone first, then run this again." >&2
+  exit 1
+fi
+previous=$(readlink "$home/current" 2> /dev/null || true)
+rm -rf "$target.new"
+cp -r "$here" "$target.new"
+rm -rf "$target"
+mv "$target.new" "$target"
 ln -sfn "versions/$version" "$home/current"
+# Keep this version and the one before it, which is the way back if this one fails.
+for old in "$home"/versions/*; do
+  if [ "$old" != "$target" ] && [ "$old" != "$home/$previous" ]; then rm -rf "$old"; fi
+done
 
 # Chromium's sandbox needs user namespaces. Ubuntu 23.10 and newer only allow them to programs
 # that have a rule for it.
