@@ -1,0 +1,141 @@
+diff --git a/chrome/app/chrome_exe_main_win.cc b/chrome/app/chrome_exe_main_win.cc
+index 5f9fa29..9a7614d 100644
+--- a/chrome/app/chrome_exe_main_win.cc
++++ b/chrome/app/chrome_exe_main_win.cc
+@@ -12,7 +12,9 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <memory>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ #include "base/at_exit.h"
+@@ -21,6 +23,7 @@
+ #include "base/debug/alias.h"
+ #include "base/debug/handle_hooks_win.h"
+ #include "base/feature_list.h"
++#include "base/file_version_info.h"
+ #include "base/files/file_path.h"
+ #include "base/files/file_util.h"
+ #include "base/logging.h"
+@@ -112,6 +115,106 @@ void SetCwdForBrowserProcess() {
+           .DirName());
+ }
+ 
++// Runs a program of Drystone's updater without waiting for it. `arguments` are
++// used exactly as they are.
++bool RunUpdater(const base::FilePath& program, const std::wstring& arguments) {
++  std::wstring command_line = L"\"" + program.value() + L"\" " + arguments;
++  STARTUPINFOW startup_info = {.cb = sizeof(startup_info)};
++  PROCESS_INFORMATION process = {};
++  if (!::CreateProcessW(program.value().c_str(), command_line.data(), nullptr,
++                        nullptr, /*bInheritHandles=*/FALSE, 0, nullptr, nullptr,
++                        &startup_info, &process)) {
++    return false;
++  }
++  ::CloseHandle(process.hThread);
++  ::CloseHandle(process.hProcess);
++  return true;
++}
++
++// Returns what follows the program's name in the command line of this process.
++std::wstring GetRawArguments() {
++  const std::wstring_view line = ::GetCommandLineW();
++  bool quoted = false;
++  size_t end = 0;
++  for (; end < line.size(); ++end) {
++    if (line[end] == L'"') {
++      quoted = !quoted;
++    } else if (!quoted && (line[end] == L' ' || line[end] == L'\t')) {
++      break;
++    }
++  }
++  const size_t begin = line.find_first_not_of(L" \t", end);
++  return begin == std::wstring_view::npos ? std::wstring()
++                                          : std::wstring(line.substr(begin));
++}
++
++// A new version of Drystone is on trial at first: its updater copies the
++// databases, starts the browser, and goes back to the version before if it
++// crashes. Returns true if the updater took over and this process has to end.
++// See desktop/updater/README.md.
++bool StartOnTrial() {
++  if (!::IsBrowserProcess()) {
++    return false;
++  }
++  // Set if the updater started this process. A browser that restarts itself
++  // must not inherit it.
++  static constexpr wchar_t kStarted[] = L"DRYSTONE_STARTED";
++  if (::GetEnvironmentVariableW(kStarted, nullptr, 0)) {
++    ::SetEnvironmentVariableW(kStarted, nullptr);
++    return false;
++  }
++  // Somebody waits for the end, the output or the exit code of these. The
++  // installer, for example, asks with --uninstall whether to go on.
++  base::CommandLine command_line =
++      base::CommandLine::FromString(::GetCommandLineW());
++  for (const char* name :
++       {"uninstall", "hide-icons", "show-icons", "make-default-browser",
++        "pack-extension", "headless", "enable-automation",
++        "remote-debugging-pipe"}) {
++    if (command_line.HasSwitch(name)) {
++      return false;
++    }
++  }
++
++  std::array<wchar_t, MAX_PATH + 1> buffer;
++  const DWORD length =
++      ::GetModuleFileNameW(nullptr, buffer.data(), buffer.size());
++  const std::unique_ptr<FileVersionInfo> version_info =
++      FileVersionInfo::CreateFileVersionInfoForModule(CURRENT_MODULE());
++  if (!length || length >= buffer.size() || !version_info) {
++    return false;
++  }
++  const std::wstring version = base::UTF16ToWide(version_info->file_version());
++  const base::FilePath application =
++      base::FilePath(base::FilePath::StringViewType(buffer.data(), length))
++          .DirName();
++  const base::FilePath folder = application.DirName().Append(L"Updater");
++  const base::FilePath updater = folder.Append(L"drystone-updater.exe");
++  if (!base::PathExists(updater)) {
++    // Every installed version brings one along, which puts it back.
++    const base::FilePath own =
++        application.Append(version).Append(L"drystone-updater.exe");
++    if (base::PathExists(own)) {
++      RunUpdater(own, L"--repair");
++    }
++    return false;
++  }
++  if (!base::PathExists(
++          folder.Append(L"state").Append(L"unproven-" + version))) {
++    return false;
++  }
++
++  std::wstring arguments;
++  // The handle of a parent process is only valid here.
++  if (command_line.HasSwitch(switches::kWaitForParentHandle)) {
++    WaitForParentProcess(&command_line);
++    arguments = command_line.GetArgumentsString();
++  } else {
++    arguments = GetRawArguments();
++  }
++  return RunUpdater(updater, L"start " + arguments);
++}
++
+ bool IsFastStartSwitch(const std::string& command_line_switch) {
+   return command_line_switch == switches::kProfileDirectory;
+ }
+@@ -264,6 +367,11 @@ int main() {
+   // If we are already a fiber then continue normal execution.
+ #endif  // defined(ARCH_CPU_32_BITS)
+ 
++  // Before the current folder changes, because arguments can be relative to it.
++  if (StartOnTrial()) {
++    return 0;
++  }
++
+   SetCwdForBrowserProcess();
+   install_static::InitializeFromPrimaryModule();
+   SignalInitializeCrashReporting();

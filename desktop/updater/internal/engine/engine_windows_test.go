@@ -610,6 +610,36 @@ func TestRegister(t *testing.T) {
 	}
 }
 
+func TestRepair(t *testing.T) {
+	c := setUp(t)
+	source := filepath.Join(t.TempDir(), "new")
+	os.WriteFile(source, []byte("new"), 0o700)
+	trial := state.Versions{Previous: older, Unproven: newer, Crashes: 1}
+	state.Save(c.versionsFile(), trial)
+	repair := func(want string) {
+		t.Helper()
+		if err := c.Repair(source); err != nil {
+			t.Error(err)
+		}
+		if text, _ := os.ReadFile(c.path(updater)); string(text) != want {
+			t.Errorf("updater %q, not %q", text, want)
+		}
+	}
+	t.Cleanup(func() { c.Unregister() }) // The task is real.
+	repair("old updater")
+	os.Remove(c.path(updater))
+	unlock, err := state.Lock(c.path("state", "update.lock"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repair("") // An update is at it.
+	unlock()
+	repair("new")
+	if now := c.versions(); now.Previous != older || now.Unproven != newer || now.Crashes != 1 {
+		t.Errorf("the trial is over: %+v", now)
+	}
+}
+
 // The running updater can be replaced.
 func TestReplaceTheRunningUpdater(t *testing.T) {
 	c := setUp(t)
