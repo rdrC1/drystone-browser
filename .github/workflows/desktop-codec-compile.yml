@@ -1,0 +1,44 @@
+# Temporary: compiles only the files the codec patches touch, on one Windows machine. It takes the
+# Windows settings from the branch of the Windows build until that is merged.
+name: Windows codec compile check
+on:
+  push:
+    branches: [claude/project-thread-rkzcze]
+    paths: [desktop/windows/compile-check]
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  DEPOT_TOOLS_UPDATE: "0"
+  DEPOT_TOOLS_WIN_TOOLCHAIN: "0"
+jobs:
+  compile:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 350
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the Windows settings
+        run: |
+          git fetch -q --depth 1 origin claude/project-thread-6giv9n
+          git checkout FETCH_HEAD -- desktop/args/windows.gn desktop/windows/install-sdk.ps1
+      - run: desktop/windows/install-sdk.ps1
+      - name: Download Chromium and apply the patches
+        run: python desktop/scripts/prepare.py D:\d
+      - name: Compile the changed files
+        run: |
+          $env:PATH = "D:\d\depot_tools;$env:PATH"
+          cd D:\d\src
+          $files = "media/filters/win/media_foundation_audio_decoder.cc", "media/filters/win/media_foundation_h264_decoder.cc",
+            "media/mojo/services/gpu_mojo_media_client.cc", "media/mojo/services/gpu_mojo_media_client_win.cc",
+            "media/base/supported_types.cc", "media/renderers/default_decoder_factory.cc", "media/renderers/audio_renderer_impl.cc",
+            "media/filters/audio_file_reader.cc", "content/renderer/media/audio_decoder.cc", "content/renderer/media/platform_aac_decoder.cc",
+            "third_party/blink/renderer/modules/webaudio/base_audio_context.cc", "third_party/ffmpeg/libavcodec/aac_parser.c",
+            "third_party/ffmpeg/libavformat/autorename_libavformat_aacdec.c", "third_party/ffmpeg/libavcodec/parsers.c",
+            "third_party/ffmpeg/libavformat/allformats.c"
+          autoninja -k 0 -C out/release @($files | ForEach-Object { "../../$_^" })
+          exit $LASTEXITCODE
