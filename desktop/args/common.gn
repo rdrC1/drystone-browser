@@ -14,10 +14,11 @@ google_default_client_id = ""
 google_default_client_secret = ""
 disable_fieldtrial_testing_config = true
 
-# H.264 and AAC are covered by patents, so no decoder or encoder for them is built in. Using the
-# ones of the operating system is not done yet. Until then, pages get VP9, AV1 and Opus.
-proprietary_codecs = false
+# H.264 and AAC, as in the phone app: both formats are covered by patents, so no decoder or
+# encoder of our own is built in. Decoding them through the system is not finished yet.
+proprietary_codecs = true
 ffmpeg_branding = "Chromium"
+enable_ffmpeg_video_decoders = false
 media_use_openh264 = false
 
 # No support for virtual reality headsets.

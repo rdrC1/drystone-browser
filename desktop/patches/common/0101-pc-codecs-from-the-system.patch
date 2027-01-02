@@ -1,0 +1,17 @@
+diff --git a/media/BUILD.gn b/media/BUILD.gn
+index 413476733a..3581007d3c 100644
+--- a/media/BUILD.gn
++++ b/media/BUILD.gn
+@@ -89,8 +89,10 @@ buildflag_header("media_buildflags") {
+   }
+ }
+ 
+-# On Android the phone decodes H.264 and AAC, so FFmpeg doesn't need to.
+-if (proprietary_codecs && media_use_ffmpeg && target_os != "android") {
++# On Android the phone decodes H.264 and AAC, so FFmpeg doesn't need to. PCs use the graphics
++# card or the system's libraries for them, and have no decoder of their own either.
++if (proprietary_codecs && media_use_ffmpeg && target_os != "android" &&
++    target_os != "linux" && target_os != "win") {
+   assert(
+       ffmpeg_branding != "Chromium",
+       "proprietary codecs and ffmpeg_branding set to Chromium are incompatible")
