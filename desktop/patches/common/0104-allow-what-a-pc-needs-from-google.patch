@@ -1,0 +1,27 @@
+diff --git a/services/network/own_google_requests.cc b/services/network/own_google_requests.cc
+index 685b52772a..65a6b265fe 100644
+--- a/services/network/own_google_requests.cc
++++ b/services/network/own_google_requests.cc
+@@ -9,6 +9,7 @@
+ 
+ #include "base/logging.h"
+ #include "base/strings/string_split.h"
++#include "build/build_config.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+@@ -140,6 +141,14 @@ constexpr int32_t kAllowed[] = {
+     NAME("renderer_initiated_download"),
+     NAME("save_file_manager"),
+ 
++#if !BUILDFLAG(IS_ANDROID)
++    // PCs only. Installing and updating extensions from the Chrome Web Store, which is how
++    // password managers work there, and spelling dictionaries (Google learns the language).
++    NAME("extension_crx_fetcher"),
++    NAME("extension_manifest_fetcher"),
++    NAME("spellcheck_hunspell_dictionary"),
++#endif
++
+     // Only if the user has chosen Google as search engine.
+     NAME("omnibox_suggest"),
+     NAME("open_search"),
