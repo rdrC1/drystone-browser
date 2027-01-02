@@ -32,6 +32,10 @@ leave such issues lying around.
 Tags are the Chromium version, plus `-1`, `-2` and so on for further releases of the same version.
 Version codes are Chromium's, with this number in the last two digits, so they always rise.
 
+Only changes to the app itself start a release: the files that `SOURCES` in `scripts/release.py`
+names. A change in `scripts/` alone waits for the next release. If it closes a security hole, change
+one of those files with it.
+
 ## Continuing from the last build
 
 Chromium's build keeps everything it made in one output folder and redoes only what changed. Each
