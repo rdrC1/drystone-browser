@@ -1,0 +1,83 @@
+Pitch black interface on PC
+
+With the dark theme, the tabs, toolbar, menus and other surfaces are black, as on the
+phone. Extension themes, the system GTK or Qt colors and high contrast stay as they are.
+
+diff --git a/chrome/browser/ui/color/chrome_color_mixers.cc b/chrome/browser/ui/color/chrome_color_mixers.cc
+index 721cb58..421f8f5 100644
+--- a/chrome/browser/ui/color/chrome_color_mixers.cc
++++ b/chrome/browser/ui/color/chrome_color_mixers.cc
+@@ -9,6 +9,7 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/no_destructor.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/color/chrome_color_mixer.h"
+ #include "chrome/browser/ui/color/chrome_color_provider_utils.h"
+ #include "chrome/browser/ui/color/material_chrome_color_mixer.h"
+@@ -21,7 +22,12 @@
+ #include "chrome/browser/ui/color/omnibox_color_mixer.h"
+ #include "chrome/browser/ui/color/product_specifications_color_mixer.h"
+ #include "chrome/browser/ui/color/tab_strip_color_mixer.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_mixer.h"
++#include "ui/color/color_provider.h"
++#include "ui/color/color_provider_key.h"
+ #include "ui/color/color_provider_utils.h"
++#include "ui/color/color_recipe.h"
+ 
+ namespace {
+ 
+@@ -43,6 +49,43 @@ bool ChromeColorProviderUtilsCallbacks::ColorIdToCSSColorId(
+   return false;
+ }
+ 
++// Pitch black: the surfaces of the dark interface, in the shades of the phone
++// app. A theme, the system's GTK or Qt colors and high contrast are left alone.
++void AddPitchBlackColorMixer(ui::ColorProvider* provider,
++                             const ui::ColorProviderKey& key) {
++  if (key.color_mode != ui::ColorProviderKey::ColorMode::kDark ||
++      key.forced_colors != ui::ColorProviderKey::ForcedColors::kNone ||
++      key.system_theme != ui::SystemTheme::kDefault || key.custom_theme) {
++    return;
++  }
++  ui::ColorMixer& mixer = provider->AddMixer();
++
++  constexpr SkColor kBlack = SkColorSetRGB(0x00, 0x00, 0x00);
++  for (ui::ColorId id :
++       {ui::kColorSysSurface, ui::kColorSysBase, ui::kColorSysBaseContainer,
++        ui::kColorSysHeader, ui::kColorSysHeaderInactive,
++        ui::kColorSysSurface1, ui::kColorSysSurface2}) {
++    mixer[id] = {kBlack};
++  }
++  // What sits on the black and has to stand out from it.
++  mixer[ui::kColorSysSurface3] = {SkColorSetRGB(0x11, 0x11, 0x11)};
++  mixer[ui::kColorSysSurface4] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysSurface5] = {SkColorSetRGB(0x22, 0x22, 0x22)};
++  mixer[ui::kColorSysBaseContainerElevated] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysOmniboxContainer] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysHeaderContainer] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysHeaderContainerInactive] = {
++      SkColorSetRGB(0x11, 0x11, 0x11)};
++  mixer[ui::kColorSysOnHeaderDivider] = {SkColorSetRGB(0x33, 0x33, 0x33)};
++  mixer[ui::kColorSysDivider] = {SkColorSetRGB(0x33, 0x33, 0x33)};
++  // The open tab, apart from the black bar it sits in.
++  mixer[kColorTabBackgroundActiveFrameActive] = {
++      SkColorSetRGB(0x22, 0x22, 0x22)};
++  mixer[kColorTabBackgroundActiveFrameInactive] = {
++      SkColorSetRGB(0x17, 0x17, 0x17)};
++}
++
++
+ }  // namespace
+ 
+ void AddChromeColorMixers(ui::ColorProvider* provider,
+@@ -66,6 +109,8 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
+   // Must be the last one in order to override other mixer colors.
+   AddNativeChromeColorMixer(provider, key);
+ 
++  AddPitchBlackColorMixer(provider, key);
++
+   if (key.custom_theme) {
+     key.custom_theme->AddColorMixers(provider, key);
+   }
