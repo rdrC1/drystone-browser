@@ -11,6 +11,37 @@ const badge = px => px <= 48
   ? `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}"><circle cx="${px / 2}" cy="${px / 2}" r="${px / 2}" fill="${M.bg}"/>${draw(M.fitted(px, px * 0.8))}</svg>`
   : `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="18 18 72 72"><circle cx="54" cy="54" r="36" fill="${M.bg}"/>${draw(M.paths())}</svg>`;
 
+// The one-colour mark for the browser's own interface (the Settings header and the chip in the
+// address bar), 20 units tall on a 24 unit square, as a vector icon and as a picture.
+function glyph() {
+  const x = v => +((v - 54) * 0.4 + 12).toFixed(2), r = v => +(v * 0.4).toFixed(2);
+  const icon = [], d = [];
+  const add = (name, args) => icon.push([name, ...args.map(v => Number.isInteger(v) ? v : `${v}f`)].join(', '));
+  for (const { d: shape } of M.paths()) {
+    for (const command of shape.match(/[MLAZ][^MLAZ]*/g)) {
+      const type = command[0], n = command.slice(1).split(/[ ,]+/).filter(Boolean).map(Number);
+      if (type === 'Z') {
+        add('CLOSE', []);
+        d.push('Z');
+      } else if (type === 'A') {
+        const a = [r(n[0]), r(n[1]), n[2], n[3], n[4], x(n[5]), x(n[6])];
+        add('ARC_TO', a);
+        d.push(`A${a.join(' ')}`);
+      } else {
+        for (let i = 0; i < n.length; i += 2) {
+          const first = type === 'M' && i === 0;
+          add(first ? 'MOVE_TO' : 'LINE_TO', [x(n[i]), x(n[i + 1])]);
+          d.push(`${first ? 'M' : 'L'}${x(n[i])} ${x(n[i + 1])}`);
+        }
+      }
+    }
+  }
+  return {
+    icon: `// Drystone's mark, in place of Chromium's logo.\n\nCANVAS_DIMENSIONS, 24,\n${icon.join(',\n')}\n`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#E8EAED"><path d="${d.join('')}"/></svg>\n`,
+  };
+}
+
 (async () => {
   fs.rmSync(path.join(__dirname, 'overlay'), { recursive: true, force: true });
   fs.mkdirSync(path.join(out, 'linux'), { recursive: true });
@@ -28,4 +59,11 @@ const badge = px => px <= 48
   fs.writeFileSync(path.join(out, 'product_logo.svg'), badge(192) + '\n');
   fs.writeFileSync(path.join(out, 'product_logo_animation.svg'), badge(192) + '\n');
   await browser.close();
+  const mark = glyph();
+  for (const [file, text] of [['components/vector_icons/chromium/product.icon', mark.icon],
+    ['ui/webui/resources/images/chrome_logo_dark.svg', mark.svg]]) {
+    const target = path.join(__dirname, 'overlay', file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, text);
+  }
 })();

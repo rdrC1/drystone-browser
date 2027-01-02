@@ -1,0 +1,206 @@
+Show only what works in Drystone's PC settings
+
+No AI page and no Google services row, the profile page is called Profile, the
+security page speaks about Drystone's own warnings and has the WebGPU switch.
+Also Hungarian for the new settings texts.
+
+diff --git a/chrome/app/resources/generated_resources_hu.xtb b/chrome/app/resources/generated_resources_hu.xtb
+index b309532..9042f8a 100644
+--- a/chrome/app/resources/generated_resources_hu.xtb
++++ b/chrome/app/resources/generated_resources_hu.xtb
+@@ -9607,4 +9607,11 @@ Ide tartozhatnak a telepített szoftverekkel, valamint a fájlokkal, a böngész
+ <translation id="998347228911661591">Lapcsoportok szinkronizálása</translation>
+ <translation id="998747458861718449">&amp;Vizsgálat</translation>
+ <translation id="998852291477823323">A műveletet letiltották a konfigurált házirendek.</translation>
++<translation id="180570506880559601">Veszélyes webhelyek</translation>
++<translation id="2663317900813574863">Figyelmeztet, mielőtt egy veszélyes webhely megnyílna. A címeket ezen a számítógépen tárolt nyilvános listákkal veti össze, így a felkeresett címek nem kerülnek elküldésre.</translation>
++<translation id="7604124539681312819">Nem kap figyelmeztetést a veszélyes webhelyekről.</translation>
++<translation id="7108831373089538108">WebGPU</translation>
++<translation id="4576266203622839444">Néhány webhelynek 3D-s grafikához vagy mesterséges intelligenciához kell. Kikapcsolva biztonságosabb. A módosítás a Drystone bezárása és újranyitása után lép életbe.</translation>
++<translation id="6381421346744604172">Webhelyek sötétítése</translation>
++<translation id="3554451057226197452">Amíg a Drystone sötét, a világos webhelyek sötét színekkel jelennek meg</translation>
+ </translationbundle>
+\ No newline at end of file
+diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
+index d2058a5..35d1f60 100644
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -309,6 +309,24 @@
+     <message name="IDS_SETTINGS_COLOR_SCHEME_MODE" desc="Text of the label for selecting a color scheme mode for the browser.">
+       Mode
+     </message>
++    <message name="IDS_SETTINGS_DRYSTONE_PROFILE" desc="Title of the settings page for the profile.">
++      Profile
++    </message>
++    <message name="IDS_SETTINGS_DRYSTONE_WARNINGS" desc="Heading of the warnings about dangerous sites.">
++      Dangerous sites
++    </message>
++    <message name="IDS_SETTINGS_DRYSTONE_WARNINGS_ON" desc="Text below the choice that warns about dangerous sites.">
++      Warns you before a dangerous site opens. Each address is checked against public lists stored on this computer, so the addresses you visit aren't sent anywhere.
++    </message>
++    <message name="IDS_SETTINGS_DRYSTONE_WARNINGS_OFF" desc="Text below the choice that turns the warnings off.">
++      You won't be warned about dangerous sites.
++    </message>
++    <message name="IDS_SETTINGS_DRYSTONE_WEBGPU" desc="Label of the switch that lets websites use WebGPU.">
++      WebGPU
++    </message>
++    <message name="IDS_SETTINGS_DRYSTONE_WEBGPU_SUB" desc="Text below the WebGPU switch.">
++      A few sites need it for 3D graphics or AI. Off is safer. A change works after you close and reopen Drystone.
++    </message>
+     <message name="IDS_SETTINGS_DRYSTONE_DARKEN" desc="Label of the switch that darkens light websites.">
+       Darken websites
+     </message>
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index 0091603..b23d78a 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -325,6 +325,7 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+ #if BUILDFLAG(IS_LINUX)
+   (*s_allowlist)[::prefs::kSystemTheme] = settings_api::PrefType::kNumber;
+ #endif
++  (*s_allowlist)[::prefs::kWebGpuAllowed] = settings_api::PrefType::kBoolean;
+   (*s_allowlist)[drystone::kDarkenWebsitesPref] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHomePage] = settings_api::PrefType::kUrl;
+diff --git a/chrome/browser/resources/settings/people_page/people_page.html.ts b/chrome/browser/resources/settings/people_page/people_page.html.ts
+index 62ecdd2..606eb73 100644
+--- a/chrome/browser/resources/settings/people_page/people_page.html.ts
++++ b/chrome/browser/resources/settings/people_page/people_page.html.ts
+@@ -93,7 +93,7 @@ export function getHtml(this: SettingsPeoplePageElement) {
+     <cr-link-row id="google-services" label="$i18n{googleServicesPageTitle}"
+         @click="${this.onGoogleServicesClick_}"
+         role-description="$i18n{subpageArrowRoleDescription}"
+-        ?hidden="${!this.shouldHideSyncSetupLinkRow_()}">
++        hidden>
+     </cr-link-row>
+ 
+ <if expr="not is_chromeos">
+diff --git a/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts b/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
+index cf9a23f..045d21c 100644
+--- a/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
+@@ -19,7 +19,7 @@ export function getHtml(this: SettingsSecurityPageElement) {
+         pref-key="generated.safe_browsing"
+         selectable-elements="cr-radio-button, settings-collapse-radio-button"
+         @change="${this.onSafeBrowsingRadioChange_}">
+-      <settings-collapse-radio-button id="safeBrowsingEnhanced"
++      <settings-collapse-radio-button id="safeBrowsingEnhanced" hidden
+           name="${SafeBrowsingSetting.ENHANCED}"
+           pref-key="generated.safe_browsing" label="$i18n{safeBrowsingEnhanced}"
+           sub-label="$i18n{safeBrowsingEnhancedDescUpdated}"
+@@ -101,6 +101,7 @@ export function getHtml(this: SettingsSecurityPageElement) {
+       </settings-collapse-radio-button>
+       <settings-collapse-radio-button id="safeBrowsingStandard"
+           ?no-collapse="${this.hideExtendedReportingRadioButton_}"
++          no-collapse
+           name="${SafeBrowsingSetting.STANDARD}"
+           pref-key="generated.safe_browsing" label="$i18n{safeBrowsingStandard}"
+           sub-label="${this.getSafeBrowsingStandardSubLabel_()}"
+@@ -110,7 +111,7 @@ export function getHtml(this: SettingsSecurityPageElement) {
+           no-automatic-collapse>
+         <div slot="noSelectionCollapse">
+           ${!this.hideExtendedReportingRadioButton_ ? html`
+-            <settings-toggle-button id="safeBrowsingReportingToggle"
++            <settings-toggle-button id="safeBrowsingReportingToggle" hidden
+                 pref-key="safebrowsing.scout_reporting_enabled"
+                 label="$i18n{safeBrowsingStandardReportingLabel}"
+                 sub-label="$i18n{safeBrowsingEnableExtendedReportingDesc}"
+@@ -166,7 +167,7 @@ export function getHtml(this: SettingsSecurityPageElement) {
+   <div class="cr-row first">
+     <h2 class="cr-title-text">$i18n{advancedPageTitle}</h2>
+   </div>
+-  <settings-toggle-button id="passwordsLeakToggle"
++  <settings-toggle-button id="passwordsLeakToggle" hidden
+       label="$i18n{passwordsLeakDetectionLabel}"
+       pref-key="generated.password_leak_detection"
+       sub-label="${this.getPasswordsLeakToggleSubLabel_()}">
+@@ -209,6 +210,12 @@ export function getHtml(this: SettingsSecurityPageElement) {
+     </cr-link-row>
+   ` : ''}
+ 
++  <settings-toggle-button id="drystoneWebgpu" class="hr"
++      pref-key="drystone.webgpu_allowed"
++      label="$i18n{drystoneWebgpu}"
++      sub-label="$i18n{drystoneWebgpuSub}">
++  </settings-toggle-button>
++
+   <cr-link-row id="manageCertificatesLinkRow" class="hr"
+       role-description="$i18n{subpageArrowRoleDescription}"
+       label="$i18n{manageCertificates}"
+@@ -216,7 +223,7 @@ export function getHtml(this: SettingsSecurityPageElement) {
+       @click="${this.onManageCertificatesClick_}" external>
+   </cr-link-row>
+ 
+-  <cr-link-row id="advancedProtectionProgramLink" class="hr"
++  <cr-link-row id="advancedProtectionProgramLink" class="hr" hidden
+       label="$i18n{advancedProtectionProgramTitle}"
+       sub-label="$i18n{advancedProtectionProgramDesc}"
+       @click="${this.onAdvancedProtectionProgramLinkClick_}" external>
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 4833021..de8d91c 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -2509,7 +2509,7 @@ std::string GetPeopleSignInPromptSecondaryWithAccount(Profile* profile) {
+ void AddPeopleStrings(content::WebUIDataSource* html_source, Profile* profile) {
+   static constexpr webui::LocalizedString kLocalizedStrings[] = {
+       // Top level people strings:
+-      {"peoplePageTitle", IDS_SETTINGS_PEOPLE},
++      {"peoplePageTitle", IDS_SETTINGS_DRYSTONE_PROFILE},
+       {"syncSettingsSavedToast", IDS_SETTINGS_SYNC_SETTINGS_SAVED_TOAST_LABEL},
+       {"manageGoogleAccount", IDS_SETTINGS_MANAGE_GOOGLE_ACCOUNT},
+       {"syncAndNonPersonalizedServices",
+@@ -2757,7 +2757,7 @@ void AddPrivacyStrings(content::WebUIDataSource* html_source,
+       {"safeBrowsingEnhancedThingsToConsiderBulThree",
+        IDS_SETTINGS_SAFEBROWSING_ENHANCED_THINGS_TO_CONSIDER_BULLET_THREE},
+       {"safeBrowsingStandard", IDS_SETTINGS_SAFEBROWSING_STANDARD},
+-      {"safeBrowsingStandardDesc", IDS_SETTINGS_SAFEBROWSING_STANDARD_DESC},
++      {"safeBrowsingStandardDesc", IDS_SETTINGS_DRYSTONE_WARNINGS_ON},
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+       {"safeBrowsingStandardDescProxy",
+        IDS_SETTINGS_SAFEBROWSING_STANDARD_DESC_PROXY},
+@@ -2775,7 +2775,7 @@ void AddPrivacyStrings(content::WebUIDataSource* html_source,
+       {"safeBrowsingStandardReportingLabel",
+        IDS_SETTINGS_SAFEBROWSING_STANDARD_HELP_IMPROVE},
+       {"safeBrowsingNone", IDS_SETTINGS_SAFEBROWSING_NONE},
+-      {"safeBrowsingNoneDesc", IDS_SETTINGS_SAFEBROWSING_NONE_DESC},
++      {"safeBrowsingNoneDesc", IDS_SETTINGS_DRYSTONE_WARNINGS_OFF},
+       {"safeBrowsingDisableDialog",
+        IDS_SETTINGS_SAFEBROWSING_DISABLE_DIALOG_TITLE},
+       {"safeBrowsingDisableDialogDesc",
+@@ -2786,7 +2786,9 @@ void AddPrivacyStrings(content::WebUIDataSource* html_source,
+        IDS_SETTINGS_SAFEBROWSING_ENABLEPROTECTION},
+       {"safeBrowsingEnableProtectionDesc",
+        IDS_SETTINGS_SAFEBROWSING_ENABLEPROTECTION_DESC},
+-      {"safeBrowsingSectionLabel", IDS_SETTINGS_SAFEBROWSING_SECTION_LABEL},
++      {"safeBrowsingSectionLabel", IDS_SETTINGS_DRYSTONE_WARNINGS},
++      {"drystoneWebgpu", IDS_SETTINGS_DRYSTONE_WEBGPU},
++      {"drystoneWebgpuSub", IDS_SETTINGS_DRYSTONE_WEBGPU_SUB},
+       {"syncAndGoogleServicesPrivacyDescription",
+        IDS_SETTINGS_SYNC_AND_GOOGLE_SERVICES_PRIVACY_DESC_UNIFIED_CONSENT},
+       {"urlKeyedAnonymizedDataCollection",
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 8b71e2d..f6d5419 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -689,9 +689,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   // Within the AI subpage are separate sections for Glic, for GEIC, and for all
+   // other AI features. The visibility of these is separately controlled, but
+   // we want to show the subpage if any of them are enabled.
+-  html_source->AddBoolean("showAiPage", !ai_settings_section.empty() ||
+-                                            show_ai_features_section ||
+-                                            enable_ai_mode_search);
++  // Google's AI features need Google's servers, which Drystone doesn't contact.
++  html_source->AddBoolean("showAiPage", false);
+   html_source->AddBoolean("showAiPageAiFeatureSection",
+                           show_ai_features_section);
+ 
+@@ -985,9 +984,6 @@ void SettingsUI::UpdateAiSettingsSection() {
+   base::DictValue update;
+   update.Set("aiSettingsSection", ai_settings_section);
+   update.Set("glicDisallowedByAdmin", enablement.DisallowedByAdmin());
+-  if (!ai_settings_section.empty()) {
+-    update.Set("showAiPage", true);
+-  }
+ 
+   content::WebUIDataSource::Update(
+       web_ui()->GetWebContents()->GetBrowserContext(),
