@@ -1,0 +1,30 @@
+# Copyright 2027 The Drystone Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+source_set("danger_list") {
+  sources = [
+    "danger_list.cc",
+    "danger_list.h",
+  ]
+  deps = [
+    "//third_party/boringssl",
+    "//third_party/zlib",
+  ]
+}
+
+source_set("safe_browsing") {
+  sources = [
+    "database_manager.cc",
+    "database_manager.h",
+  ]
+  public_deps = [ "//components/safe_browsing/core/browser/db:database_manager" ]
+  deps = [
+    ":danger_list",
+    "//base",
+    "//net",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+    "//url",
+  ]
+}

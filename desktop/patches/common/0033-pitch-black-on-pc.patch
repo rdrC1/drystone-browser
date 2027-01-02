@@ -1,0 +1,121 @@
+Pitch black interface on PC
+
+With the dark theme, the tabs, toolbar, menus and other surfaces are black, as on the
+phone. Extension themes, the system GTK or Qt colors and high contrast stay as they are.
+
+diff --git a/chrome/browser/ui/color/chrome_color_mixers.cc b/chrome/browser/ui/color/chrome_color_mixers.cc
+index 721cb58..e814aba 100644
+--- a/chrome/browser/ui/color/chrome_color_mixers.cc
++++ b/chrome/browser/ui/color/chrome_color_mixers.cc
+@@ -9,6 +9,7 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/no_destructor.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/color/chrome_color_mixer.h"
+ #include "chrome/browser/ui/color/chrome_color_provider_utils.h"
+ #include "chrome/browser/ui/color/material_chrome_color_mixer.h"
+@@ -21,7 +22,12 @@
+ #include "chrome/browser/ui/color/omnibox_color_mixer.h"
+ #include "chrome/browser/ui/color/product_specifications_color_mixer.h"
+ #include "chrome/browser/ui/color/tab_strip_color_mixer.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_mixer.h"
++#include "ui/color/color_provider.h"
++#include "ui/color/color_provider_key.h"
+ #include "ui/color/color_provider_utils.h"
++#include "ui/color/color_recipe.h"
+ 
+ namespace {
+ 
+@@ -43,6 +49,49 @@ bool ChromeColorProviderUtilsCallbacks::ColorIdToCSSColorId(
+   return false;
+ }
+ 
++// Pitch black: the surfaces of the dark interface, in the shades of the phone
++// app. A theme, the system's GTK or Qt colors and high contrast are left alone.
++void AddPitchBlackColorMixer(ui::ColorProvider* provider,
++                             const ui::ColorProviderKey& key) {
++  if (key.color_mode != ui::ColorProviderKey::ColorMode::kDark ||
++      key.forced_colors != ui::ColorProviderKey::ForcedColors::kNone ||
++      key.system_theme != ui::SystemTheme::kDefault || key.custom_theme) {
++    return;
++  }
++  ui::ColorMixer& mixer = provider->AddMixer();
++
++  constexpr SkColor kBlack = SkColorSetRGB(0x00, 0x00, 0x00);
++  for (ui::ColorId id :
++       {ui::kColorSysSurface, ui::kColorSysBase, ui::kColorSysBaseContainer,
++        ui::kColorSysHeader, ui::kColorSysHeaderInactive,
++        ui::kColorSysSurface1, ui::kColorSysSurface2}) {
++    mixer[id] = {kBlack};
++  }
++  // What sits on the black and has to stand out from it.
++  mixer[ui::kColorSysSurface3] = {SkColorSetRGB(0x11, 0x11, 0x11)};
++  mixer[ui::kColorSysSurface4] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysSurface5] = {SkColorSetRGB(0x22, 0x22, 0x22)};
++  mixer[ui::kColorSysBaseContainerElevated] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysOmniboxContainer] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysHeaderContainer] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  mixer[ui::kColorSysHeaderContainerInactive] = {
++      SkColorSetRGB(0x11, 0x11, 0x11)};
++  mixer[ui::kColorSysOnHeaderDivider] = {SkColorSetRGB(0x33, 0x33, 0x33)};
++  mixer[ui::kColorSysDivider] = {SkColorSetRGB(0x33, 0x33, 0x33)};
++  // The browser's own pages.
++  mixer[kColorWebuiPageBackground] = {kBlack};
++  mixer[kColorSettingsWebuiPageBackground] = {kBlack};
++  mixer[kColorSettingsSectionBackground] = {SkColorSetRGB(0x11, 0x11, 0x11)};
++  mixer[kColorWebuiCardBackground] = {SkColorSetRGB(0x11, 0x11, 0x11)};
++  mixer[kColorWebuiDialogBackground] = {SkColorSetRGB(0x17, 0x17, 0x17)};
++  // The open tab, apart from the black bar it sits in.
++  mixer[kColorTabBackgroundActiveFrameActive] = {
++      SkColorSetRGB(0x22, 0x22, 0x22)};
++  mixer[kColorTabBackgroundActiveFrameInactive] = {
++      SkColorSetRGB(0x17, 0x17, 0x17)};
++}
++
++
+ }  // namespace
+ 
+ void AddChromeColorMixers(ui::ColorProvider* provider,
+@@ -66,6 +115,8 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
+   // Must be the last one in order to override other mixer colors.
+   AddNativeChromeColorMixer(provider, key);
+ 
++  AddPitchBlackColorMixer(provider, key);
++
+   if (key.custom_theme) {
+     key.custom_theme->AddColorMixers(provider, key);
+   }
+diff --git a/ui/webui/resources/cr_elements/cr_shared_vars.css b/ui/webui/resources/cr_elements/cr_shared_vars.css
+index f478cec..2539311 100644
+--- a/ui/webui/resources/cr_elements/cr_shared_vars.css
++++ b/ui/webui/resources/cr_elements/cr_shared_vars.css
+@@ -341,12 +341,12 @@ html[webui-refresh-2026] {
+     --cr-fallback-color-state-ripple-primary-rgb_: 76, 141, 246;
+     --cr-fallback-color-base-container: rgba(40, 40, 40, 1);
+ 
+-    --cr-card-background-color: var(--google-grey-900-white-4-percent);
++    --cr-card-background-color: #111;
+     --cr-focused-item-color: var(--google-grey-800);
+     --cr-form-field-label-color: var(--dark-secondary-color);
+     --cr-hairline-rgb: 255, 255, 255;
+     --cr-iph-anchor-highlight-color: rgba(var(--google-grey-100-rgb), 0.1);
+-    --cr-menu-background-color: var(--google-grey-900);
++    --cr-menu-background-color: #171717;
+     --cr-menu-background-focus-color: var(--google-grey-700);
+     --cr-menu-background-sheen: rgba(255, 255, 255, .06);  /* Only dark mode. */
+     --cr-menu-shadow: rgba(0, 0, 0, .3) 0 1px 2px 0,
+diff --git a/ui/webui/resources/css/md_colors.css b/ui/webui/resources/css/md_colors.css
+index 14de642..ff6da01 100644
+--- a/ui/webui/resources/css/md_colors.css
++++ b/ui/webui/resources/css/md_colors.css
+@@ -13,7 +13,7 @@ html {
+ 
+ @media (prefers-color-scheme: dark) {
+   html {
+-    --md-background-color: rgb(32, 33, 36);  /* --google-grey-900 */
++    --md-background-color: #000;
+     --md-loading-message-color: #9AA0A6;  /* --google-grey-500 */
+     /* --cr-separator-line */
+     --md-toolbar-border: 1px solid rgba(255, 255, 255, .1);
