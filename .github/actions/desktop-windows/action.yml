@@ -25,3 +25,12 @@ runs:
         python desktop/windows/dates.py $env:WORK
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         "$env:WORK\depot_tools" | Out-File $env:GITHUB_PATH -Append
+        # ccache gives up on options written as /clang:..., which Chromium uses on Windows. It is told
+        # to pass them through without looking, and to hash every line of Chromium's build settings
+        # that has one, so that a changed option is still seen.
+        $lines = Get-ChildItem "$env:WORK\src\build" -Recurse -Include *.gn, *.gni |
+          Select-String -SimpleMatch "/clang:" | ForEach-Object { $_.Line.Trim() } | Sort-Object
+        if (-not $lines) { throw "No /clang: options found: the compiler cache settings are out of date." }
+        $lines | Set-Content "$env:WORK\clang-options.txt"
+        'CCACHE_IGNOREOPTIONS=/clang:*' | Out-File $env:GITHUB_ENV -Append
+        "CCACHE_EXTRAFILES=$env:WORK\clang-options.txt" | Out-File $env:GITHUB_ENV -Append

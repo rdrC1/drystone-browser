@@ -48,12 +48,9 @@ jobs:
         env:
           CCACHE_LOGFILE: D:\d\ccache.log
         run: python desktop/build/build.py $env:WORK sample 50
-      - name: What the cache made of the first file
+      - name: Why the cache refused files, if it did
         run: |
-          ccache --version | Select-Object -First 1
-          $log = Get-Content "$env:WORK\ccache.log"
-          $process = ($log[0] -split " ")[1]
-          $log | Where-Object { $_.Contains(" $process ") } | Select-Object -First 80
+          Select-String -Path "$env:WORK\ccache.log" -Pattern "unsupported|Result: compile_failed|too hard" | Group-Object { $_.Line -replace "^\[[^\]]*\] ", "" } | Sort-Object Count -Descending | Select-Object -First 20 Count, Name | Format-Table -Wrap
       - name: Pack
         run: |
           ccache --show-stats
