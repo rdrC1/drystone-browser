@@ -1,0 +1,132 @@
+name: Build Drystone for Linux
+
+# One machine first tries to continue from the last build. If too much changed, sixteen each compile
+# a share of what is left, and then one builds the browser from all of them. A mistake in our code
+# ends the build at once. desktop/build/build.py explains how.
+# Nothing here can touch the phone app: it has a concurrency group of its own, gives way when the
+# phone app needs the machines, and leaves GitHub's cache alone, where the phone app keeps its last
+# build.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-of6si7]
+    paths: [.github/workflows/desktop-linux.yml, .github/actions/desktop-linux*/**, desktop/**]
+
+permissions:
+  contents: read
+  # To find the last build, which machines are behind, and whether the phone app waits.
+  actions: read
+
+concurrency:
+  group: desktop-linux
+  cancel-in-progress: true
+
+env:
+  LANG: C.UTF-8
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  again:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/desktop-linux
+        id: setup
+      - name: Build the browser, unless too much changed
+        id: build
+        if: steps.setup.outputs.found == 'true'
+        run: |
+          . scripts/environment.sh "$WORK"
+          status=0
+          desktop/build/build.py "$WORK" again || status=$?
+          case $status in
+            0) echo "done=true" >> "$GITHUB_OUTPUT" ;;
+            75) echo "::notice::Too much changed for one machine." ;;
+            *) exit "$status" ;;
+          esac
+      - uses: ./.github/actions/desktop-linux-keep
+        if: steps.build.outputs.done
+
+  compile:
+    needs: again
+    if: "!needs.again.outputs.done"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      # The others go on after a mistake, so that one run finds all of them.
+      fail-fast: false
+      matrix:
+        share: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/desktop-linux
+      - name: Share the work
+        run: |
+          . scripts/environment.sh "$WORK"
+          desktop/build/build.py "$WORK" plan ${{ strategy.job-total }} 95
+      # scripts/next_part.py reads the names of these jobs and steps.
+      - name: Compile part 1 of 4
+        run: . scripts/environment.sh "$WORK" && desktop/build/build.py "$WORK" part ${{ matrix.share }} 0
+      - name: Compile part 2 of 4
+        run: . scripts/environment.sh "$WORK" && desktop/build/build.py "$WORK" part ${{ matrix.share }} 1
+      - name: Compile part 3 of 4
+        run: . scripts/environment.sh "$WORK" && desktop/build/build.py "$WORK" part ${{ matrix.share }} 2
+      - name: Compile part 4 of 4
+        run: . scripts/environment.sh "$WORK" && desktop/build/build.py "$WORK" part ${{ matrix.share }} 3
+      - name: Help slower machines
+        run: . scripts/environment.sh "$WORK" && desktop/build/build.py "$WORK" help ${{ matrix.share }}
+      # Also after a mistake: what is compiled need not be compiled again.
+      - name: Pack
+        if: "!cancelled() && env.WORK"
+        run: tar -cf "$WORK/share-${{ matrix.share }}.tar" -C "$WORK" ccache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled() && env.WORK"
+        with:
+          name: linux-share-${{ matrix.share }}
+          path: ${{ env.WORK }}/share-${{ matrix.share }}.tar
+          compression-level: 0
+          overwrite: true
+          retention-days: 5
+
+  finish:
+    needs: compile
+    if: "!cancelled() && needs.compile.result != 'skipped'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/desktop-linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-share-*
+          merge-multiple: true
+          path: ${{ env.WORK }}/shares
+      - name: Unpack
+        run: |
+          for share in "$WORK"/shares/*.tar; do
+            tar -xf "$share" -C "$WORK"
+            rm "$share"
+          done
+      - name: Build the browser
+        run: . scripts/environment.sh "$WORK" && desktop/build/build.py "$WORK" finish
+      - uses: ./.github/actions/desktop-linux-keep
+      # After a mistake, the next build needs only what did not compile.
+      - name: Pack the compiled files
+        if: failure() && env.WORK
+        run: tar -cf "$RUNNER_TEMP/linux-compiled.tar" -C "$WORK" ccache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && env.WORK
+        with:
+          name: linux-compiled
+          path: ${{ runner.temp }}/linux-compiled.tar
+          compression-level: 0
+          retention-days: 14

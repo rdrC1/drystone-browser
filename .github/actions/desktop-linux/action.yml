@@ -1,0 +1,54 @@
+name: Set up the Linux build
+description: >-
+  Makes room on the disk and downloads Chromium with our changes and the last build's output folder
+
+outputs:
+  found:
+    description: true if there is a last build to continue from
+    value: ${{ steps.last.outputs.folder && 'true' || 'false' }}
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/make-room
+    - name: Make a compressed disk
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y btrfs-progs ccache
+        scripts/compressed_disk.sh "$HOME/drystone.img" /mnt/drystone-work 40
+        echo "WORK=/mnt/drystone-work" >> "$GITHUB_ENV"
+    - name: Look for the last build
+      id: last
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: desktop/build/last_build.py desktop-linux.yml linux >> "$GITHUB_OUTPUT"
+    - if: steps.last.outputs.folder
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: linux-folder
+        run-id: ${{ steps.last.outputs.folder }}
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/last
+    - if: steps.last.outputs.compiled
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: linux-compiled
+        run-id: ${{ steps.last.outputs.compiled }}
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/last
+    # The output folder has to be there first: the build compares the source files with its list.
+    - name: Download Chromium
+      shell: bash
+      run: |
+        . scripts/environment.sh "$WORK"
+        last="$RUNNER_TEMP/last"
+        if [ -f "$last/linux-folder.tar.zst" ]; then
+          scripts/out_folder.sh unpack "$WORK" "$last/linux-folder.tar.zst"
+        fi
+        if [ -f "$last/linux-compiled.tar" ]; then
+          tar -xf "$last/linux-compiled.tar" -C "$WORK"
+        fi
+        rm -rf "$last"
+        desktop/scripts/prepare.py "$WORK" --ccache

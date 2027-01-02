@@ -19,9 +19,18 @@ On Linux (x86-64 Ubuntu 24.04, 16 GB of memory, 70 GB of free disk):
 
     desktop/scripts/prepare.py ~/drystone-pc
     export PATH=~/drystone-pc/depot_tools:$PATH DEPOT_TOOLS_UPDATE=0
-    cd ~/drystone-pc/src && build/install-build-deps.sh && autoninja -C out/drystone chrome
+    cd ~/drystone-pc/src && build/install-build-deps.sh && autoninja -C out/release chrome
+
+## Package and install (Linux)
+
+    desktop/linux/package.py <folder of the build> <folder for the archive>
+
+Unpack the archive and run its `install.sh`. It installs into `~/.local/share/drystone` and adds
+the menu entry. On Ubuntu 23.10 and newer it asks for the password once, for the rule that
+Chromium's sandbox needs there.
 
 ## What differs from the phone app
 
-H.264 and AAC video and sound do not play yet. The phone app uses the phone's decoders. A PC
-build has none of its own either, because both formats are covered by patents.
+H.264 and AAC: a PC build has no decoder of its own either, because both formats are covered by
+patents. H.264 plays where the graphics card decodes it (VA-API). AAC does not play yet, so sites
+are told to send other formats.

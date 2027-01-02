@@ -1,0 +1,39 @@
+name: Keep a finished Linux build
+description: Hands over the browser, encrypted, and the output folder for the next build
+
+runs:
+  using: composite
+  steps:
+    # Nobody but us gets a version before the first release, and anyone can download artifacts.
+    - name: Pack the browser
+      shell: bash
+      run: |
+        . scripts/environment.sh "$WORK"
+        cd "$WORK/src"
+        gn desc out/release //chrome:chrome runtime_deps > out/release/files.txt
+        cd out/release
+        ls -l chrome
+        sha256sum chrome
+        tar --zstd -cf "$WORK/browser.tar.zst" -T files.txt args.gn
+        openssl cms -encrypt -binary -stream -aes256 -outform DER -in "$WORK/browser.tar.zst" \
+          -out "$WORK/browser.tar.zst.cms" "$GITHUB_WORKSPACE/desktop/build/preview.pem"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: linux-browser
+        path: ${{ env.WORK }}/browser.tar.zst.cms
+        compression-level: 0
+        retention-days: 5
+    # What the next build needs to do only what changed: scripts/reuse.py. Without the finished
+    # program, for the same reason as above.
+    - name: Pack the output folder
+      shell: bash
+      run: |
+        rm "$WORK/browser.tar.zst" "$WORK/browser.tar.zst.cms" "$WORK/src/out/release/chrome"
+        scripts/reuse.py remember "$WORK"
+        scripts/out_folder.sh pack "$WORK" "$RUNNER_TEMP/linux-folder.tar.zst"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: linux-folder
+        path: ${{ runner.temp }}/linux-folder.tar.zst
+        compression-level: 0
+        retention-days: 14
