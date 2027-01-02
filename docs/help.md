@@ -12,8 +12,8 @@ Google Password Manager does not offer passkeys in Drystone, because Google has 
 first. Other password managers can. Some ask you to trust Drystone first, and some refuse browsers they
 do not know.
 
-KeePassDX asks the first time. Allow it, then sign in once more, because that first attempt can fail. To
-allow it beforehand, open the settings of KeePassDX, then **Form filling > Privileged apps**, and select
+KeePassDX asks the first time. Allow it, and if that sign-in fails, try once more. To allow it
+beforehand, open the settings of KeePassDX, then **Form filling > Privileged apps**, and select
 Drystone.
 
 ## Updates
