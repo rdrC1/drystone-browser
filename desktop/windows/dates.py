@@ -21,8 +21,8 @@ for folder, folders, files in os.walk(source):
                 os.utime(path, (OLD, OLD))
                 count += 1
             except OSError as error:
-                # Links that Windows can't follow. No compiler reads them.
-                if not os.path.islink(path):
+                # npm's links, which Windows can't open (error 123). No compiler reads them.
+                if getattr(error, "winerror", None) != 123:
                     raise
                 print(f"Not dated: {error}")
 print(f"{count} source files dated")
