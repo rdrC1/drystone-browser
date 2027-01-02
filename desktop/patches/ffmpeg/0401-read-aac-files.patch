@@ -1,0 +1,127 @@
+diff --git a/chromium/config/Chromium/linux/x64/config.h b/chromium/config/Chromium/linux/x64/config.h
+index d4320c4..aeb4c1c 100644
+--- a/chromium/config/Chromium/linux/x64/config.h
++++ b/chromium/config/Chromium/linux/x64/config.h
+@@ -704,7 +704,7 @@
+ #define CONFIG_PROTOCOLS 0
+ #define CONFIG_AANDCTTABLES 0
+ #define CONFIG_AC3DSP 0
+-#define CONFIG_ADTS_HEADER 0
++#define CONFIG_ADTS_HEADER 1
+ #define CONFIG_ATSC_A53 0
+ #define CONFIG_AUDIO_FRAME_QUEUE 0
+ #define CONFIG_AUDIODSP 0
+diff --git a/chromium/config/Chromium/linux/x64/config_components.h b/chromium/config/Chromium/linux/x64/config_components.h
+index 892b8df..99a69a6 100644
+--- a/chromium/config/Chromium/linux/x64/config_components.h
++++ b/chromium/config/Chromium/linux/x64/config_components.h
+@@ -1021,7 +1021,7 @@
+ #define CONFIG_WMV3_NVDEC_CUARRAY_HWACCEL 0
+ #define CONFIG_WMV3_VAAPI_HWACCEL 0
+ #define CONFIG_WMV3_VDPAU_HWACCEL 0
+-#define CONFIG_AAC_PARSER 0
++#define CONFIG_AAC_PARSER 1
+ #define CONFIG_AAC_LATM_PARSER 0
+ #define CONFIG_AC3_PARSER 0
+ #define CONFIG_ADX_PARSER 0
+@@ -1716,7 +1716,7 @@
+ #define CONFIG_AMOVIE_FILTER 0
+ #define CONFIG_MOVIE_FILTER 0
+ #define CONFIG_AA_DEMUXER 0
+-#define CONFIG_AAC_DEMUXER 0
++#define CONFIG_AAC_DEMUXER 1
+ #define CONFIG_AAX_DEMUXER 0
+ #define CONFIG_AC3_DEMUXER 0
+ #define CONFIG_AC4_DEMUXER 0
+diff --git a/chromium/config/Chromium/linux/x64/libavcodec/parser_list.c b/chromium/config/Chromium/linux/x64/libavcodec/parser_list.c
+index dddcf25..e5475bf 100644
+--- a/chromium/config/Chromium/linux/x64/libavcodec/parser_list.c
++++ b/chromium/config/Chromium/linux/x64/libavcodec/parser_list.c
+@@ -1,4 +1,5 @@
+ static const FFCodecParser * const parser_list[] = {
++    &ff_aac_parser,
+     &ff_flac_parser,
+     &ff_mpegaudio_parser,
+     &ff_opus_parser,
+diff --git a/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c b/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c
+index 570a644..29f1f59 100644
+--- a/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c
++++ b/chromium/config/Chromium/linux/x64/libavformat/demuxer_list.c
+@@ -1,4 +1,5 @@
+ static const FFInputFormat * const demuxer_list[] = {
++    &ff_aac_demuxer,
+     &ff_flac_demuxer,
+     &ff_matroska_demuxer,
+     &ff_mov_demuxer,
+diff --git a/chromium/config/Chromium/win/x64/config.h b/chromium/config/Chromium/win/x64/config.h
+index f22b44e..a0f68bd 100644
+--- a/chromium/config/Chromium/win/x64/config.h
++++ b/chromium/config/Chromium/win/x64/config.h
+@@ -704,7 +704,7 @@
+ #define CONFIG_PROTOCOLS 0
+ #define CONFIG_AANDCTTABLES 0
+ #define CONFIG_AC3DSP 0
+-#define CONFIG_ADTS_HEADER 0
++#define CONFIG_ADTS_HEADER 1
+ #define CONFIG_ATSC_A53 0
+ #define CONFIG_AUDIO_FRAME_QUEUE 0
+ #define CONFIG_AUDIODSP 0
+diff --git a/chromium/config/Chromium/win/x64/config_components.h b/chromium/config/Chromium/win/x64/config_components.h
+index 892b8df..99a69a6 100644
+--- a/chromium/config/Chromium/win/x64/config_components.h
++++ b/chromium/config/Chromium/win/x64/config_components.h
+@@ -1021,7 +1021,7 @@
+ #define CONFIG_WMV3_NVDEC_CUARRAY_HWACCEL 0
+ #define CONFIG_WMV3_VAAPI_HWACCEL 0
+ #define CONFIG_WMV3_VDPAU_HWACCEL 0
+-#define CONFIG_AAC_PARSER 0
++#define CONFIG_AAC_PARSER 1
+ #define CONFIG_AAC_LATM_PARSER 0
+ #define CONFIG_AC3_PARSER 0
+ #define CONFIG_ADX_PARSER 0
+@@ -1716,7 +1716,7 @@
+ #define CONFIG_AMOVIE_FILTER 0
+ #define CONFIG_MOVIE_FILTER 0
+ #define CONFIG_AA_DEMUXER 0
+-#define CONFIG_AAC_DEMUXER 0
++#define CONFIG_AAC_DEMUXER 1
+ #define CONFIG_AAX_DEMUXER 0
+ #define CONFIG_AC3_DEMUXER 0
+ #define CONFIG_AC4_DEMUXER 0
+diff --git a/chromium/config/Chromium/win/x64/libavcodec/parser_list.c b/chromium/config/Chromium/win/x64/libavcodec/parser_list.c
+index dddcf25..e5475bf 100644
+--- a/chromium/config/Chromium/win/x64/libavcodec/parser_list.c
++++ b/chromium/config/Chromium/win/x64/libavcodec/parser_list.c
+@@ -1,4 +1,5 @@
+ static const FFCodecParser * const parser_list[] = {
++    &ff_aac_parser,
+     &ff_flac_parser,
+     &ff_mpegaudio_parser,
+     &ff_opus_parser,
+diff --git a/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c b/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c
+index 570a644..29f1f59 100644
+--- a/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c
++++ b/chromium/config/Chromium/win/x64/libavformat/demuxer_list.c
+@@ -1,4 +1,5 @@
+ static const FFInputFormat * const demuxer_list[] = {
++    &ff_aac_demuxer,
+     &ff_flac_demuxer,
+     &ff_matroska_demuxer,
+     &ff_mov_demuxer,
+diff --git a/ffmpeg_generated.gni b/ffmpeg_generated.gni
+index 029292e..79ba267 100644
+--- a/ffmpeg_generated.gni
++++ b/ffmpeg_generated.gni
+@@ -613,8 +613,10 @@ if ((is_android && (current_cpu == "arm64" || current_cpu == "arm64e")) ||
+   ffmpeg_c_sources += [ "compat/strtod.c" ]
+ }
+ 
+-# Finds the frames of .aac files for the phone's own decoder. It does not decode.
+-if (is_android && current_cpu == "arm64" && ffmpeg_branding == "Chromium") {
++# Finds the frames of .aac files for the system's own decoder. It does not decode.
++if (((is_android && current_cpu == "arm64") ||
++     ((is_linux || is_win) && current_cpu == "x64")) &&
++    ffmpeg_branding == "Chromium") {
+   ffmpeg_c_sources += [
+     "libavcodec/aac_ac3_parser.c",
+     "libavcodec/aac_parser.c",

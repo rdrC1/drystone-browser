@@ -130,7 +130,9 @@ def apply_changes(source):
     for patch in patches():
         print(f"Applying {patch.relative_to(REPO)}", flush=True)
         run("git", "apply", "--index", patch, cwd=source)
-    for patch in sorted((REPO / "patches/ffmpeg").glob("*.patch")):
+    ffmpeg = [*sorted((REPO / "patches/ffmpeg").glob("*.patch")),
+              *sorted((DESKTOP / "patches/ffmpeg").glob("*.patch"))]
+    for patch in ffmpeg:
         print(f"Applying {patch.relative_to(REPO)}", flush=True)
         run("git", "apply", "--index", patch, cwd=source / "third_party/ffmpeg")
 
