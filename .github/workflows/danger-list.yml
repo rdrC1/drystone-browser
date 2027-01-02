@@ -103,11 +103,16 @@ jobs:
             git -C "$branch" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $login" \
               push -q --force "https://github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$2"
           }
-          publish new dangerous-sites-new new.bin.z new.txt
+          # The branch with the small file carries the licences as well.
+          for licence in LICENSE LICENSE-metamask LICENSE-phishdestroy; do
+            cp -P "$RUNNER_TEMP/lists/sites/$licence" "$RUNNER_TEMP/lists/new/$licence"
+          done
+          publish new dangerous-sites-new new.bin.z new.txt LICENSE LICENSE-metamask \
+            LICENSE-phishdestroy
           if [ "$SITES" = changed ]; then
             publish sites dangerous-sites sites.bin.z times.json LICENSE LICENSE-metamask \
               LICENSE-phishdestroy {hagezi,cert-pl,metamask,phishdestroy}.txt.xz
           fi
-      # GitHub then sends a mail to the owner. The files are out, so nobody waits for that.
+      # A failure notifies the maintainers. The files have been published by then.
       - name: Is the large file still kept up to date?
         run: scripts/pack_danger_list.py age "$RUNNER_TEMP/lists"

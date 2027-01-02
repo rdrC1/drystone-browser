@@ -208,7 +208,7 @@ jobs:
             jq --arg title "$title" '[.[] | select(.title == $title)] | length')" != 0 ]; then
             exit 0
           fi
-          printf '%s\n\nThe release went on. The lock stops requests of the browser itself to Google, but not those of Java code with a connection of its own. Somebody has to find out what these are for and add them to docs/google-addresses.md.\n' "$FOUND" |
+          printf '%s\n\nThe release was not stopped. The block on requests to Google covers the network code of the browser, but not Java code with connections of its own. The purpose of these entries has to be reviewed and added to docs/google-addresses.md.\n' "$FOUND" |
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file -
 
   report:
@@ -233,4 +233,4 @@ jobs:
           fi
           gh issue create --repo "$GITHUB_REPOSITORY" --label release-failed \
             --title "Release ${TAG:-(unknown)} failed" \
-            --body "The log shows how far it got. Commit $GITHUB_SHA, [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Each release is tried twice, then once a day. To try again sooner, close these issues."
+            --body "The release process stopped at commit $GITHUB_SHA. See the [log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Each release is attempted twice, then once a day. Closing this issue allows another attempt sooner."

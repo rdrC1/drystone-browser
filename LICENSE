@@ -1,9 +1,5 @@
-Copyright 2026 The Drystone authors
-
-The files in patches/ contain and change Chromium source code, which is
-Copyright 2012-2026 The Chromium Authors.
-
-Both our own files and the Chromium code in the patches are under this license:
+Copyright 2026 The Drystone Authors
+Copyright 2012-2026 The Chromium Authors
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
