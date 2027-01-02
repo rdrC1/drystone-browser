@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>H.264 and AAC in hard cases</title>
+<video id=v></video><script>
+const sleep = ms => new Promise(r => setTimeout(r, ms)), v = document.getElementById('v');
+const until = async (f, ms, what) => { const t = performance.now(); while (!f()) { if (v.error) throw new Error(v.error.message || 'error ' + v.error.code); if (performance.now() - t > ms) throw new Error(what + ' took too long'); await sleep(20); } };
+const load = async f => { v.src = f; await until(() => v.readyState >= 2, 8000, 'Loading'); };
+const pixel = () => { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; const g = c.getContext('2d'); g.drawImage(v, 0, 0); return [...g.getImageData(c.width >> 1, c.height >> 1, 1, 1).data].slice(0, 3); };
+const playable = async (f, s = 1) => { await load(f); await v.play(); await until(() => v.currentTime > s || v.ended, 12000, 'Playing'); const q = v.getVideoPlaybackQuality(); v.pause(); return `${v.videoWidth}x${v.videoHeight} ${q.totalVideoFrames} pictures, ${q.droppedVideoFrames} dropped, ${v.webkitAudioDecodedByteCount} bytes of sound`; };
+const buffer = f => fetch(f).then(r => r.arrayBuffer());
+const T = {
+  full720: async () => playable('full.mp4', 4),
+  toTheEnd: async () => { await load('full.mp4'); v.currentTime = 7; await v.play(); await until(() => v.ended, 9000, 'End'); return 'ended at ' + v.currentTime.toFixed(3) + ' of ' + v.duration.toFixed(3); },
+  seeks: async () => { await load('full.mp4'); const r = []; for (const t of [5.5, 0.2, 7.9, 3.33, 3.3, 0]) { v.currentTime = t; const a = performance.now(); await until(() => !v.seeking && v.readyState >= 2, 8000, 'Seek ' + t); r.push(Math.round(performance.now() - a) + ' ms'); if (Math.abs(v.currentTime - t) > .01) throw new Error('at ' + v.currentTime); } return r.join(); },
+  fast: async () => { await load('full.mp4'); v.playbackRate = 2; await v.play(); await until(() => v.ended, 9000, 'End'); v.playbackRate = 1; return 'ended'; },
+  color: async () => { await load('color.mp4'); const p = pixel(), w = [0xc0, 0x20, 0x40]; if (p.some((x, i) => Math.abs(x - w[i]) > 4)) throw new Error('wrong colour ' + p); return p.join(); },
+  tenBit: () => playable('ten.mp4'), yuv444: () => playable('f444.mp4'), interlaced: () => playable('inter.mp4'),
+  sixSpeakers: async () => { const c = new AudioContext(), b = await c.decodeAudioData(await buffer('six.m4a')); return `${b.numberOfChannels} speakers ${b.duration.toFixed(4)} s`; },
+  sizeChange: async () => { const m = new MediaSource(); v.src = URL.createObjectURL(m); await new Promise(r => m.onsourceopen = r); const b = m.addSourceBuffer('video/mp4; codecs="avc1.64001F"'); let o = 0; for (const s of ['320x240', '640x480']) { b.timestampOffset = o; o += 2; b.appendBuffer(await buffer(`r${s}.mp4`)); await new Promise((r, n) => { b.onupdateend = r; b.onerror = () => n(new Error('refused')); }); } m.endOfStream(); const sizes = new Set(); v.onresize = () => sizes.add(v.videoWidth); await v.play(); await until(() => v.ended, 9000, 'End'); return [...sizes].join(); },
+  mseSeek: async () => { const m = new MediaSource(); v.src = URL.createObjectURL(m); await new Promise(r => m.onsourceopen = r); const b = m.addSourceBuffer('video/mp4; codecs="avc1.64001F, mp4a.40.2"'); b.appendBuffer(await buffer('frag.mp4')); await new Promise(r => b.onupdateend = r); m.endOfStream(); v.currentTime = 5.1; await until(() => !v.seeking, 5000, 'Seek'); await v.play(); await until(() => v.currentTime > 6.2, 5000, 'Play'); return 'ok'; },
+  twoAtOnce: async () => { const w = document.createElement('video'); w.src = 'full.mp4'; w.muted = true; await w.play(); const r = await playable('full.mp4', 2); if (w.currentTime < 1.5) throw new Error('second at ' + w.currentTime); w.src = ''; return r; },
+  cut: async () => { await load('cut.mp4'); await v.play(); const t = performance.now(); while (!v.error && !v.ended && performance.now() - t < 9000) await sleep(50); return v.error ? 'stops with an error at ' + v.currentTime.toFixed(2) : 'stops at ' + v.currentTime.toFixed(2); },
+};
+for (let n = 0; n < 6; n++) T['broken' + n] = async () => { v.src = `broken${n}.mp4`; await v.play().catch(() => {}); const t = performance.now(); while (!v.error && !v.ended && performance.now() - t < 9000) await sleep(50); return (v.error ? v.error.message : v.ended ? 'played to the end' : 'still playing') + ' ' + v.currentTime.toFixed(2); };
+for (let n = 0; n < 3; n++) T['brokenSound' + n] = async () => { const c = new OfflineAudioContext(2, 48000, 48000); return c.decodeAudioData(await buffer(`broken${n}.aac`)).then(b => 'decoded ' + b.duration.toFixed(2) + ' s', e => e.message); };
+T.afterwards = () => playable('full.mp4');
+(async () => { const r = {}; for (const [k, f] of Object.entries(T)) { try { r[k] = await f(); } catch (e) { r[k] = 'FAILED ' + e.message; } v.pause(); } window.result = r; })();
+</script>

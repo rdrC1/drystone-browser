@@ -146,10 +146,10 @@ index fb8250fdd8..54a7a94ab7 100644
    void CreateDefaultRenderer(
 diff --git a/content/browser/media/system_codecs_host.cc b/content/browser/media/system_codecs_host.cc
 new file mode 100644
-index 0000000000..6637a015ab
+index 0000000000..0b5569964a
 --- /dev/null
 +++ b/content/browser/media/system_codecs_host.cc
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,221 @@
 +// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
 +
 +#include "content/browser/media/system_codecs_host.h"
@@ -160,6 +160,7 @@ index 0000000000..6637a015ab
 +
 +#include "base/containers/unique_ptr_adapters.h"
 +#include "base/functional/bind.h"
++#include "base/logging.h"
 +#include "base/no_destructor.h"
 +#include "base/supports_user_data.h"
 +#include "base/time/time.h"
@@ -178,7 +179,10 @@ index 0000000000..6637a015ab
 +constexpr base::TimeDelta kIdleTime = base::Seconds(30);
 +
 +// A library that hangs must not make pages wait for ever.
-+constexpr base::TimeDelta kAnswerTime = base::Seconds(5);
++constexpr base::TimeDelta kAnswerTime = base::Seconds(10);
++
++// A process that fails is tried again for the next page, but not for ever.
++constexpr int kMaxTries = 3;
 +
 +void Start(mojo::Remote<media::mojom::SystemCodecsService>& service) {
 +  ServiceProcessHost::Launch(
@@ -207,25 +211,37 @@ index 0000000000..6637a015ab
 +    }
 +    Start(service_);
 +    // Unretained: a NoDestructor is never deleted.
-+    service_.set_disconnect_handler(base::BindOnce(&Probe::OnAnswer, base::Unretained(this),
-+                                                   media::mojom::SystemCodecs::New()));
++    service_.set_disconnect_handler(base::BindOnce(&Probe::OnFailure, base::Unretained(this)));
 +    service_->GetSystemCodecs(base::BindOnce(&Probe::OnAnswer, base::Unretained(this)));
 +    timer_.Start(FROM_HERE, kAnswerTime,
-+                 base::BindOnce(&Probe::OnAnswer, base::Unretained(this),
-+                                media::mojom::SystemCodecs::New()));
++                 base::BindOnce(&Probe::OnFailure, base::Unretained(this)));
 +  }
 +
 + private:
 +  void OnAnswer(media::mojom::SystemCodecsPtr codecs) {
++    codecs_ = std::move(codecs);
++    Reply(*codecs_);
++  }
++
++  void OnFailure() {
++    LOG(ERROR) << "The process for H.264 and AAC failed.";
++    auto none = media::mojom::SystemCodecs::New();
++    if (++failures_ == kMaxTries) {
++      codecs_ = none->Clone();
++    }
++    Reply(*none);
++  }
++
++  void Reply(const media::mojom::SystemCodecs& codecs) {
 +    timer_.Stop();
 +    service_.reset();
-+    codecs_ = std::move(codecs);
 +    for (Callback& callback : std::exchange(waiting_, {})) {
-+      std::move(callback).Run(codecs_->Clone());
++      std::move(callback).Run(codecs.Clone());
 +    }
 +  }
 +
 +  media::mojom::SystemCodecsPtr codecs_;
++  int failures_ = 0;
 +  std::vector<Callback> waiting_;
 +  mojo::Remote<media::mojom::SystemCodecsService> service_;
 +  base::OneShotTimer timer_;
@@ -357,7 +373,7 @@ index 0000000000..6637a015ab
 +}  // namespace content
 diff --git a/content/browser/media/system_codecs_host.h b/content/browser/media/system_codecs_host.h
 new file mode 100644
-index 0000000000..c0bbefcaa3
+index 0000000000..3c1b32ddd6
 --- /dev/null
 +++ b/content/browser/media/system_codecs_host.h
 @@ -0,0 +1,27 @@
@@ -375,7 +391,7 @@ index 0000000000..c0bbefcaa3
 +class RenderProcessHost;
 +
 +// Asks once per start of the browser what the system's library can decode. The answer comes at once
-+// afterwards, and with empty lists if the process with the library fails.
++// afterwards. The lists are empty if there is no library, or if the process with it fails.
 +void GetSystemCodecs(base::OnceCallback<void(media::mojom::SystemCodecsPtr)> callback);
 +
 +// Connects to a decoder in the system codecs process of `render_process_host`. The process starts
