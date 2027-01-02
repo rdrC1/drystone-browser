@@ -44,7 +44,8 @@ same key. `apksigner verify --print-certs Drystone.apk` must show this SHA-256 c
 ## Known limitations
 
 - Google Password Manager does not offer passkeys in Drystone, because Google has to approve each
-  browser. Other password managers, such as Bitwarden, do.
+  browser. Other password managers can. Some ask you to trust Drystone first, and some refuse browsers
+  they do not know.
 - Drystone cannot translate pages, because Chromium's translation sends their text to Google.
 - There is no sync between devices.
 

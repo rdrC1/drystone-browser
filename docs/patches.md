@@ -8,6 +8,7 @@ The files in `patches/` are applied in the order of their numbers. Most of them 
 | --- | --- |
 | 0001 | Passwords and passkeys are handled by the password manager chosen in Android. Chromium supports this, but has it off by default and does not use it when the chosen manager is Google's |
 | 0014 | Saved logins are also offered when the address bar is at the bottom |
+| 0047 | Passkey requests go to the phone's password managers also when no autofill service is chosen. Chromium would ask Google Play services, which refuses this browser |
 
 Google Password Manager accepts passkey requests only from browsers that Google has approved.
 
