@@ -38,6 +38,9 @@ LEFT_OUT = [
 
 def run(*command, cwd=None):
     # shutil.which also finds gclient.bat and the like on Windows.
+    if str(command[0]) == "git":
+        # Patches have to stay as they are, and Chromium's paths are long for Windows.
+        command = ("git", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", *command[1:])
     program = shutil.which(str(command[0])) or str(command[0])
     subprocess.run([program, *map(str, command[1:])], cwd=cwd, check=True)
 
@@ -50,12 +53,12 @@ def download(work, version):
         "custom_vars": {"checkout_pgo_profiles": True},
         "custom_deps": {name: None for name in LEFT_OUT},
     }
-    (work / ".gclient").write_text(f"solutions = [{gclient!r}]\n")
+    target = {"linux": "linux", "windows": "win"}[SYSTEM]
+    (work / ".gclient").write_text(f"solutions = [{gclient!r}]\ntarget_os = [{target!r}]\n")
 
     source = work / "src"
     if not (source / ".git").is_dir():
         run("git", "init", "-q", source)
-    run("git", "config", "core.autocrlf", "false", cwd=source)
     run("git", "sparse-checkout", "set", "--no-cone", "/*", "!/third_party/blink/web_tests/*/",
         cwd=source)
     run("git", "fetch", "--depth", "1", CHROMIUM, f"refs/tags/{version}", cwd=source)
@@ -80,6 +83,8 @@ def download(work, version):
 
 def use_tools(work):
     os.environ["DEPOT_TOOLS_UPDATE"] = "0"
+    # Use the compiler that is installed on Windows, not Google's internal package.
+    os.environ["DEPOT_TOOLS_WIN_TOOLCHAIN"] = "0"
     os.environ["PATH"] = f"{work / 'depot_tools'}{os.pathsep}{os.environ['PATH']}"
 
 
@@ -173,7 +178,8 @@ def main():
     set_version(source)
     write_settings(source, options.dev, options.ccache)
     # Fixed file dates, so that compiled files can be reused elsewhere: scripts/reuse.py.
-    run(sys.executable, REPO / "scripts/reuse.py", "date", work)
+    if SYSTEM == "linux":
+        run(sys.executable, REPO / "scripts/reuse.py", "date", work)
 
 
 if __name__ == "__main__":
