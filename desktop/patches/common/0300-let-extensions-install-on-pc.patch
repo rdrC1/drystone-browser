@@ -1,0 +1,18 @@
+Let extensions install from the Chrome Web Store on PC
+
+Without these two the "Add to Chrome" button does nothing.
+
+diff --git a/services/network/own_google_requests.cc b/services/network/own_google_requests.cc
+index 65a6b26..175200d 100644
+--- a/services/network/own_google_requests.cc
++++ b/services/network/own_google_requests.cc
+@@ -146,6 +146,9 @@ constexpr int32_t kAllowed[] = {
+     // password managers work there, and spelling dictionaries (Google learns the language).
+     NAME("extension_crx_fetcher"),
+     NAME("extension_manifest_fetcher"),
++    // The picture and the file of an extension that is being installed.
++    NAME("webstore_install_helper"),
++    NAME("webstore_installer"),
+     NAME("spellcheck_hunspell_dictionary"),
+ #endif
+ 
