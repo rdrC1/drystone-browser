@@ -19,6 +19,7 @@ prepare() {
   echo $(($(date +%s) + minutes * 60)) > "$work/deadline"
   echo "$shares" > "$work/shares-count"
 
+  mkdir -p "$work/ccache"
   "$scripts/configure.sh" "$work"
   cd "$work/src"
   siso query inputs -C out/release chrome_public_apk > out/release/inputs.txt

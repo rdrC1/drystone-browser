@@ -25,11 +25,14 @@ jobs:
     permissions:
       contents: read
       issues: read
+      # To see whether the last release passed its comparison.
+      actions: read
     outputs:
       needed: ${{ steps.decide.outputs.needed }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       code: ${{ steps.plan.outputs.code }}
+      last_build: ${{ steps.plan.outputs.last_build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +65,8 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
       code: ${{ needs.plan.outputs.code }}
       upload: true
+      last_build: ${{ needs.plan.outputs.last_build }}
+      keep: true
 
   # The only job that sees the key. It runs nothing but our own scripts and Android's tools.
   sign:
@@ -71,6 +76,7 @@ jobs:
     environment: release
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
+      app: ${{ steps.app.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,6 +90,10 @@ jobs:
         env:
           CODE: ${{ needs.plan.outputs.code }}
         run: scripts/check_apk.sh unsigned/ChromePublic.apk "$CODE"
+      # For the comparison. The machine that built the app must not vouch for it.
+      - name: Remember which app gets signed
+        id: app
+        run: echo "sum=$(sha256sum < unsigned/ChromePublic.apk | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -132,7 +142,7 @@ jobs:
         run: scripts/test_signed_app.sh signed/Drystone.apk
 
   publish:
-    needs: [plan, sign, test]
+    needs: [plan, build, sign, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -154,7 +164,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: scripts/publish.sh "$VERSION" "$TAG" signed
+          FOLDER: ${{ needs.build.outputs.folder }}
+          # Only a release that continued from another has to pass a comparison.
+          APP: ${{ needs.plan.outputs.last_build && (needs.sign.outputs.app || 'unknown') || '' }}
+        run: scripts/publish.sh "$VERSION" "$TAG" signed "$FOLDER" "$APP"
+
+  # Did continuing from the last release give the same app as a build from nothing? Until that is
+  # known, the next release does not continue from this one.
+  compare:
+    needs: [plan, sign, publish]
+    if: needs.plan.outputs.last_build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          CODE: ${{ needs.plan.outputs.code }}
+          APP: ${{ needs.sign.outputs.app }}
+        run: |
+          gh workflow run compare.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f version="$VERSION" -f code="$CODE" -f ref="$GITHUB_SHA" -f app="$APP"
 
   new-addresses:
     needs: [plan, build]

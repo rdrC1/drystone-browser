@@ -26,10 +26,16 @@ TEST_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone.test"'
 FINAL_ID = 'chrome_public_manifest_package = "io.github.rdrc1.drystone"'
 # Every release there ever was, also deleted ones: their version codes are used up.
 HISTORY = REPO / "releases.txt"
-# A change in one of these changes the app.
+# The output folder that the last release left: its name in GitHub's cache and its checksum. If that
+# release continued from another, the checksum of its app follows, which must have passed compare.yml.
+LAST_BUILD = REPO / "last-build.txt"
+LAST_BUILD_LINE = r"(last-build-[A-Za-z0-9_-]+ [0-9a-f]{64})(?: ([0-9a-f]{64}))?\n?"
+# A change in one of these changes the app, so it starts a release. scripts/prepare.sh and
+# speed-profile.txt are left out: what they change can wait for the next release, and every phone
+# would download a release that is the same as before.
 SOURCES = ["args.gn", "dark/BUILD.gn", "dark/edge", "dark/java", "dark/res", "icons/overlay",
            "patches", "safe_browsing/BUILD.gn", "safe_browsing/java", "safe_browsing/res",
-           "scripts/prepare.sh", "updater/BUILD.gn", "updater/java", "updater/res"]
+           "updater/BUILD.gn", "updater/java", "updater/res"]
 
 
 def version_code(version, revision):
@@ -90,6 +96,36 @@ def attempt_allowed(tag, commit, now=None):
     return len(times) < 2 or now - times[-1] > datetime.timedelta(hours=20)
 
 
+def last_build(tag):
+    """What the next build may continue from, or nothing for a build from nothing."""
+    def issues(label):
+        return json.loads(run("gh", "api", "-X", "GET", "repos/{owner}/{repo}/issues",
+                              "-f", "state=open", "-f", f"labels={label}", "-f", "per_page=100"))
+    line = re.fullmatch(LAST_BUILD_LINE, LAST_BUILD.read_text()) if LAST_BUILD.exists() else None
+    if not line or issues("build-differs"):
+        return ""
+    # A second attempt must not fail for the same reason.
+    if any(issue["title"] == failure_title(tag) for issue in issues("release-failed")):
+        return ""
+    folder, app = line.groups()
+    return folder if app is None or passed_comparison(app) else ""
+
+
+def passed_comparison(app):
+    """Whether a build from nothing gave the same app. No answer yet counts as no."""
+    try:
+        runs = json.loads(run("gh", "api", "-X", "GET",
+                              "repos/{owner}/{repo}/actions/workflows/compare.yml/runs",
+                              "-f", "branch=main", "-f", "event=workflow_dispatch",
+                              "-f", "status=success", "-f", "per_page=100"))["workflow_runs"]
+    except (subprocess.CalledProcessError, ValueError) as error:
+        # A release from nothing takes longer, but it must not wait for GitHub to answer.
+        print(f"Can't look up the comparisons: {error}", file=sys.stderr)
+        return False
+    return any(r["conclusion"] == "success" and r["head_branch"] == "main"
+               and r["display_title"].endswith(f", app {app}") for r in runs)
+
+
 def failure_title(tag):
     return f"Release {tag} failed"
 
@@ -114,7 +150,8 @@ def plan():
         print(f"{tag} failed twice with these changes. The next attempt is a day after the last.")
         return output(needed="false")
     print(f"Next release: {tag}")
-    output(needed="true", version=result[0], tag=tag, code=version_code(*result))
+    output(needed="true", version=result[0], tag=tag, code=version_code(*result),
+           last_build=last_build(tag))
 
 
 def output(**values):

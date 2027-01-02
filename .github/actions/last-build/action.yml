@@ -1,0 +1,58 @@
+name: Get the last build
+description: >
+  Unpacks the output folder of the last release, so that a build only redoes what changed. If it is
+  missing, or not exactly the one that last-build.txt names, the build starts from nothing.
+
+inputs:
+  line:
+    description: >
+      The line of last-build.txt: its name in GitHub's cache and its SHA-256 checksum. Empty for a
+      build from nothing.
+    required: true
+
+outputs:
+  found:
+    description: Whether the folder is in place
+    value: ${{ steps.unpack.outputs.found }}
+
+runs:
+  using: composite
+  steps:
+    - id: line
+      shell: bash
+      env:
+        LINE: ${{ inputs.line }}
+      run: |
+        if [[ "$LINE" =~ ^(last-build-[A-Za-z0-9_-]+)\ ([0-9a-f]{64})$ ]]; then
+          { echo "key=${BASH_REMATCH[1]}"; echo "sum=${BASH_REMATCH[2]}"; } >> "$GITHUB_OUTPUT"
+        elif [ -n "$LINE" ]; then
+          echo "::warning::This is no line of last-build.txt: $LINE"
+        fi
+    # GitHub gives a run only what main or its own branch saved, never what a pull request did.
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.line.outputs.key
+      continue-on-error: true
+      with:
+        key: ${{ steps.line.outputs.key }}
+        path: last-build.tar.zst
+    - id: unpack
+      shell: bash
+      env:
+        KEY: ${{ steps.line.outputs.key }}
+        SUM: ${{ steps.line.outputs.sum }}
+      run: |
+        found=false
+        if [ -z "$KEY" ]; then
+          echo "Building from nothing."
+        elif [ ! -f last-build.tar.zst ]; then
+          echo "::warning::The last build is gone. Building from nothing."
+        elif ! sha256sum --check --status <<< "$SUM  last-build.tar.zst"; then
+          echo "::warning::The last build is not the one in last-build.txt. Building from nothing."
+        elif ! scripts/out_folder.sh unpack "$WORK" last-build.tar.zst; then
+          echo "::warning::The last build can't be unpacked. Building from nothing."
+          rm -rf "$WORK/src/out"
+        else
+          found=true
+        fi
+        rm -f last-build.tar.zst
+        echo "found=$found" >> "$GITHUB_OUTPUT"

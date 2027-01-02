@@ -8,7 +8,10 @@
    with the last release. Versions that Google serves to less than 5% of phones do not count: they
    can lack fixes that the current one has. If the patches do not fit the new version, everything
    stops here.
-2. **Build.** 16 machines compile, one joins the result. `scripts/check_codecs.py` stops the
+2. **Build.** One machine continues from the last release and redoes only what changed. If that is
+   too much, 16 machines share it, and one joins the result. Without a last build, they compile
+   everything. See
+   "Continuing from the last build". `scripts/check_codecs.py` stops the
    release if the app contains FFmpeg's H.264 or AAC decoders or OpenH264.
    `scripts/check_google.py` stops it if the lock against requests to Google is missing. If the app
    only contains new addresses of Google, or new Java code with a connection of its own, the release
@@ -28,6 +31,44 @@ leave such issues lying around.
 
 Tags are the Chromium version, plus `-1`, `-2` and so on for further releases of the same version.
 Version codes are Chromium's, with this number in the last two digits, so they always rise.
+
+## Continuing from the last build
+
+Chromium's build keeps everything it made in one output folder and redoes only what changed. Each
+release therefore keeps its folder, packed to 3 GB, in GitHub's cache. The next one downloads Chromium
+as always, compares the checksum of every source file with those of the last build
+(`scripts/reuse.py`), and marks the changed ones. A small change then takes one machine about 25 minutes
+instead of almost four hours. A new Chromium version of the same series takes 16 machines longer.
+
+A kept folder becomes part of what gets signed, so:
+
+- **Who can write it.** Only runs on `main` can save to the part of the cache that releases read.
+  GitHub keeps what pull requests and other branches save apart.
+- **How a release knows it is the right one.** The job that publishes a release writes the folder's
+  name and SHA-256 checksum to `last-build.txt`, in the commit that gets the tag. So only the folder of
+  a release that was signed, tested and published counts, and changing that file takes the right to
+  change `main`. Any other content is refused, and so is any other form of that line.
+- **What happens if it is missing, damaged or different.** The build starts from nothing. If the folder
+  is the right one but the build fails with it, the release fails, and its second attempt starts from
+  nothing. GitHub deletes a folder that nobody read for seven days.
+- **What still gets checked.** Everything after the build is the same: codecs, addresses, signature,
+  update and start in an emulator.
+- **The comparison.** After each release that continued from another, `compare.yml` builds the same
+  commit from nothing on fresh machines. Both apps must be the same, byte for byte. The checksum of the
+  released one comes from the job that signs it, not from the machine that built it.
+- **No answer counts as no.** The next release continues from this one only if the comparison
+  succeeded. While it still runs, or if it failed or never started, the next release is built from
+  nothing. That one needs no comparison, so the one after it can continue again.
+- **If the two differ,** an issue with the label `build-differs` opens, and all releases are built from
+  nothing until somebody closes it. Follow "A bad release" below first, because phones still get it.
+
+The comparison ends about four hours after the release. If a machine is broken into while it builds a
+release, that release is lost in either way of building. With a kept folder, the next ones would be
+too, and the comparison is what finds it.
+
+Google's speed profile changes with almost every version, and every file for the phone is compiled with
+it. Releases of one series, such as 159.0.8154, keep the profile of the first one
+(`speed-profile.txt`), otherwise more than half of all files would be compiled again.
 
 ## A bad release
 

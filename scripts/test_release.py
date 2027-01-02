@@ -116,6 +116,48 @@ class ReleaseTest(unittest.TestCase):
                 release.plan()
             self.assertEqual((result["tag"], result["code"]), ("160.0.8195.60-1", 819506001))
 
+    def test_continues_only_from_a_sound_build(self):
+        folder, app = "last-build-arm64-1-1-finish " + "a" * 64, "b" * 64
+        good = {"conclusion": "success", "head_branch": "main",
+                "display_title": f"Compare 1.0.1.0 (100000), app {app}"}
+
+        def last_build(line, runs=(), **issues):
+            def run(*command):
+                if any("compare.yml" in part for part in command):
+                    if runs is None:
+                        raise release.subprocess.CalledProcessError(1, command)
+                    return json.dumps({"workflow_runs": list(runs)})
+                label = next(part[7:] for part in command if part.startswith("labels="))
+                return json.dumps([{"title": title} for title in issues.get(label[:5], [])])
+            with tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory, "last-build.txt")
+                if line is not None:
+                    path.write_text(line)
+                with (unittest.mock.patch.object(release, "LAST_BUILD", path),
+                      unittest.mock.patch.object(release, "run", run)):
+                    return release.last_build("1.0.1.1")
+
+        self.assertEqual(last_build(folder + "\n"), folder)
+        self.assertEqual(last_build(None), "")
+        self.assertEqual(last_build(" \n"), "")
+        self.assertEqual(last_build(folder, build=["Release 1 differs"]), "")
+        self.assertEqual(last_build(folder, relea=["Release 1.0.1.1 failed"]), "")
+        self.assertEqual(last_build(folder, relea=["Release 1.0.1.2 failed"]), folder)
+
+        # Anything else in the file could change the outputs of the plan.
+        for line in (folder + "\nversion=1.0.0.0\n", folder + "\n\n", "\n" + folder, folder[:-1],
+                     folder + " x", f"{folder} {app} {app}", "x" + folder):
+            self.assertEqual(last_build(line, [good]), "", line)
+
+        # A release that continued from another has to have passed its comparison.
+        line = f"{folder} {app}\n"
+        self.assertEqual(last_build(line, [good]), folder)
+        self.assertEqual(last_build(line), "")
+        self.assertEqual(last_build(line, None), "")
+        for bad in ({"conclusion": "failure"}, {"conclusion": "cancelled"}, {"conclusion": None},
+                    {"head_branch": "other"}, {"display_title": "Compare 1, app " + "c" * 64}):
+            self.assertEqual(last_build(line, [good | bad]), "", bad)
+
     def test_never_goes_back(self):
         old, new = "159.0.8154.112", "160.0.8195.60"
         self.assertIsNone(release.next_release(old, [new], False))

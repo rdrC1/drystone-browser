@@ -1,7 +1,10 @@
 name: Build test APK on many machines
 
 # For real releases, or by hand. Needs a public repository.
-# Sixteen machines each compile a share of the files, then one builds the APK from them.
+# One machine first tries to continue from the last release: a small change takes it about 25 minutes.
+# If too much changed, sixteen machines each compile a share of what is left, and then one builds the
+# APK from it. The same without a last build, only that everything is left. How continuing from
+# another build stays safe: docs/releasing.md
 # By hand with a version and its code, it rehearses a release: the app gets the final id, is signed
 # with a throwaway key and tested, and nobody can download it.
 on:
@@ -15,6 +18,13 @@ on:
         type: string
       test_browsing:
         description: Build for the emulator's processor instead, and record what the browser contacts
+        type: boolean
+        default: false
+      last_build:
+        description: To continue from an earlier build, its line for last-build.txt
+        type: string
+      keep:
+        description: Keep the output folder, so that later builds can continue from it
         type: boolean
         default: false
   # For release.yml, which signs the APK afterwards.
@@ -32,22 +42,93 @@ on:
         description: Hand over the unsigned app. Everybody can download it then.
         type: boolean
         required: true
+      last_build:
+        description: The line of last-build.txt, or nothing for a build from nothing
+        type: string
+        required: true
+      keep:
+        description: Keep the output folder for the next build
+        type: boolean
+        required: true
+      ref:
+        description: For a comparison, the commit to build. Only the app's checksum is wanted then.
+        type: string
     outputs:
       new_addresses:
         description: Google addresses in the app that docs/google-addresses.md doesn't explain
-        value: ${{ jobs.finish.outputs.new_addresses }}
+        value: ${{ jobs.again.outputs.new_addresses || jobs.finish.outputs.new_addresses }}
+      folder:
+        description: Name and checksum of the kept output folder
+        value: ${{ jobs.again.outputs.folder || jobs.finish.outputs.folder }}
+      app:
+        description: For a comparison, the SHA-256 checksum of the unsigned app
+        value: ${{ jobs.finish.outputs.app }}
 
 permissions:
   contents: read
 
+# A comparison (compare.yml) may run beside a release, which must not wait for it.
 concurrency:
-  group: fast-build
+  group: fast-build${{ inputs.ref && '-compare' || '' }}
 
 env:
   TARGET_CPU: ${{ inputs.test_browsing && 'x64' || 'arm64' }}
 
 jobs:
+  # If anything goes wrong here, sixteen machines take over.
+  again:
+    if: inputs.last_build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    continue-on-error: true
+    outputs:
+      done: ${{ steps.done.outputs.done }}
+      new_addresses: ${{ steps.done.outputs.done && steps.app.outputs.new_addresses || '' }}
+      folder: ${{ steps.done.outputs.done && steps.app.outputs.folder || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - name: Use the settings of the release
+        if: inputs.version
+        env:
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ inputs.code }}
+        run: scripts/release.py apply "$VERSION" "$CODE"
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/last-build
+        id: folder
+        with:
+          line: ${{ inputs.last_build }}
+      - name: Build the APK, unless too much changed
+        id: build
+        if: steps.folder.outputs.found == 'true'
+        run: |
+          status=0
+          scripts/finish.sh "$WORK" small || status=$?
+          case $status in
+            0) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
+            75) echo "::notice::Too much changed for one machine." ;;
+            *) exit "$status" ;;
+          esac
+      - uses: ./.github/actions/app
+        id: app
+        if: steps.build.outputs.ready
+        with:
+          version: ${{ inputs.version }}
+          code: ${{ inputs.code }}
+          upload: ${{ inputs.upload }}
+          test_browsing: ${{ inputs.test_browsing }}
+          keep: ${{ inputs.keep }}
+      - name: Done
+        id: done
+        if: steps.build.outputs.ready
+        run: echo "done=true" >> "$GITHUB_OUTPUT"
+
   compile:
+    needs: again
+    if: "!cancelled() && needs.again.outputs.done != 'true'"
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
@@ -62,6 +143,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - name: Use the settings of the release
         if: inputs.version
         env:
@@ -69,6 +151,9 @@ jobs:
           CODE: ${{ inputs.code }}
         run: scripts/release.py apply "$VERSION" "$CODE"
       - uses: ./.github/actions/setup
+      - uses: ./.github/actions/last-build
+        with:
+          line: ${{ inputs.last_build }}
       - name: Prepare
         run: scripts/compile_share.sh "$WORK" prepare ${{ strategy.job-total }} 95
       # scripts/next_part.py reads the names of these jobs and steps.
@@ -95,14 +180,19 @@ jobs:
 
   finish:
     needs: compile
+    # "again" may have failed, and that must not skip this.
+    if: "!cancelled() && needs.compile.result == 'success'"
     outputs:
-      new_addresses: ${{ steps.google.outputs.new }}
+      new_addresses: ${{ steps.app.outputs.new_addresses }}
+      folder: ${{ steps.app.outputs.folder }}
+      app: ${{ steps.sum.outputs.sum }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - name: Use the settings of the release
         if: inputs.version
         env:
@@ -110,6 +200,9 @@ jobs:
           CODE: ${{ inputs.code }}
         run: scripts/release.py apply "$VERSION" "$CODE"
       - uses: ./.github/actions/setup
+      - uses: ./.github/actions/last-build
+        with:
+          line: ${{ inputs.last_build }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: share-*
@@ -123,96 +216,19 @@ jobs:
           done
       - name: Build the APK
         run: scripts/finish.sh "$WORK"
-      - name: Show the APK
+      # The release itself went through all the checks. A failure there must not stop a comparison.
+      - name: Checksum for the comparison
+        if: inputs.ref
+        id: sum
         run: |
-          df -h / "$WORK"
-          cd "$WORK/src/out/release/apks"
-          { echo '```'; ls -l ChromePublic.apk; sha256sum ChromePublic.apk; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Check that the APK may be published
-        if: inputs.version
-        run: scripts/check_codecs.py "$WORK"
-      - name: Look for new Google addresses
-        if: "!inputs.test_browsing"
-        id: google
-        env:
-          RELEASE: ${{ inputs.upload }}
-        run: |
-          status=0
-          scripts/check_google.py "$WORK" > addresses.txt || status=$?
-          cat addresses.txt
-          # A release goes on, and release.yml opens an issue about them.
-          if [ "$status" = 3 ] && [ "$RELEASE" = true ]; then
-            { echo "new<<END"; cat addresses.txt; echo END; } >> "$GITHUB_OUTPUT"
-            status=0
-          fi
-          exit "$status"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.upload
+          sum=$(sha256sum < "$WORK/src/out/release/apks/ChromePublic.apk" | cut -d ' ' -f 1)
+          echo "sum=$sum" | tee -a "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/app
+        if: "!inputs.ref"
+        id: app
         with:
-          name: unsigned
-          path: ${{ env.WORK }}/src/out/release/apks/ChromePublic.apk
-          compression-level: 0
-          retention-days: 3
-      - name: Make room for an emulator
-        if: (inputs.version || inputs.test_browsing) && !inputs.upload
-        run: |
-          cp "$WORK/src/tools/traffic_annotation/summary/annotations.xml" "$RUNNER_TEMP"
-          mv "$WORK/src/out/release/apks/ChromePublic.apk" "$RUNNER_TEMP/unsigned.apk"
-          # Helpers of the build may still run there.
-          sudo fuser -km "$WORK" || true
-          sleep 2
-          sudo umount "$WORK"
-          rm "$HOME/drystone.img"
-          df -h /
-      - uses: ./.github/actions/emulator
-        if: inputs.test_browsing
-        with:
-          image: system-images;android-34;default;x86_64
-      - name: Browse and record
-        if: inputs.test_browsing
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/37.0.0:$PATH"
-          # Older versions of Node.js need the switch.
-          node --experimental-websocket scripts/test_browsing.mjs \
-            "$RUNNER_TEMP/unsigned.apk" \
-            "$RUNNER_TEMP/annotations.xml" browsing
-      - name: Show what the browser contacted
-        if: "!cancelled() && inputs.test_browsing && hashFiles('browsing/report.md')"
-        run: cat browsing/report.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && inputs.test_browsing
-        with:
-          name: browsing
-          path: browsing
-          retention-days: 3
-      - if: inputs.version && !inputs.upload
-        uses: ./.github/actions/emulator
-        with:
-          image: system-images;android-31;google_apis;x86_64
-      - name: "Rehearsal: sign with a throwaway key"
-        if: inputs.version && !inputs.upload
-        env:
-          VERSION: ${{ inputs.version }}
-          CODE: ${{ inputs.code }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          last=
-          if gh release download --repo "$GITHUB_REPOSITORY" --pattern Drystone.apk --dir "$RUNNER_TEMP/last"; then
-            last=$RUNNER_TEMP/last/Drystone.apk
-          fi
-          PATH="$JAVA_HOME_21_X64/bin:$PATH" scripts/rehearse_signing.sh \
-            "$RUNNER_TEMP/unsigned.apk" "$VERSION" "$CODE" "$RUNNER_TEMP/signed" ${last:+"$last"}
-      - name: "Rehearsal: start the app and let it look for updates"
-        if: inputs.version && !inputs.upload
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          before=$(find "$RUNNER_TEMP/signed" -name before.apk)
-          scripts/test_signed_app.sh "$RUNNER_TEMP/signed/Drystone.apk" "$before"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && inputs.version && !inputs.upload
-        with:
-          name: rehearsal-picture
-          path: ${{ runner.temp }}/signed/Drystone.apk.start.png
-          if-no-files-found: ignore
-          retention-days: 3
+          version: ${{ inputs.version }}
+          code: ${{ inputs.code }}
+          upload: ${{ inputs.upload }}
+          test_browsing: ${{ inputs.test_browsing }}
+          keep: ${{ inputs.keep }}

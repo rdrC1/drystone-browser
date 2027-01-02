@@ -1,0 +1,72 @@
+name: Compare a release with a build from nothing
+
+# release.yml starts this after each release that continued from the one before. The next release only
+# continues from it if this run succeeded: last_build() in scripts/release.py finds it by its name,
+# which has to end with the checksum. If the two apps differ in a single byte, an issue opens.
+run-name: Compare ${{ inputs.version }} (${{ inputs.code }}), app ${{ inputs.app }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The Chromium version of the release
+        type: string
+        required: true
+      code:
+        description: Its version code
+        type: string
+        required: true
+      ref:
+        description: The commit it was built from
+        type: string
+        required: true
+      app:
+        description: SHA-256 checksum of its app before it was signed
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/fast-build.yml
+    with:
+      version: ${{ inputs.version }}
+      code: ${{ inputs.code }}
+      ref: ${{ inputs.ref }}
+      upload: false
+      last_build: ''
+      keep: false
+
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Compare the checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ inputs.code }}
+          RELEASED: ${{ inputs.app }}
+          FROM_NOTHING: ${{ needs.build.outputs.app }}
+        run: |
+          echo "Released:     $RELEASED"
+          echo "From nothing: $FROM_NOTHING"
+          [[ "$FROM_NOTHING" =~ ^[0-9a-f]{64}$ ]]
+          if [ "$RELEASED" = "$FROM_NOTHING" ]; then exit 0; fi
+          gh label create build-differs --repo "$GITHUB_REPOSITORY" --force \
+            --description "A release is not the same as its build from nothing" --color B60205
+          gh issue create --repo "$GITHUB_REPOSITORY" --label build-differs \
+            --title "Release $VERSION ($CODE) differs from its build from nothing" \
+            --body "Released: $RELEASED, from nothing: $FROM_NOTHING. Phones are still getting this release. To stop that, mark the last good one as latest: \`gh release edit <tag> --latest\`. Then find out why they differ. While this is open, every release is built from nothing, and nothing ever continues from this one. [Log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          exit 1
