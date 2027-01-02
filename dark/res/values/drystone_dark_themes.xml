@@ -17,7 +17,7 @@
         <item name="elevationOverlayEnabled">false</item>
     </style>
 
-    <!-- "With thin edges": raised parts are almost black too, and outlined. -->
+    <!-- "Thin outlines": raised parts are almost black too, and outlined. -->
     <style name="ThemeOverlay.Drystone.Black.Lines" parent="">
         <item name="colorSurfaceContainer">#000000</item>
         <item name="colorSurfaceContainerHigh">#0A0A0A</item>

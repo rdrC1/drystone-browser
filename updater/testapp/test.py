@@ -599,17 +599,17 @@ def offered():
     shell(f"am force-stop {APP}")
     shell(f"am start -W -a android.intent.action.VIEW -n {APP}/{APP}.BrowserActivity")
     time.sleep(2)
-    assert "is downloaded" not in screen(), "covers a link"
+    assert "has been downloaded" not in screen(), "covers a link"
     launch()
-    assert "Version 1.0.0.2 is downloaded" in screen(), words(screen())
+    assert "Version 1.0.0.2 has been downloaded" in screen(), words(screen())
     press("Not now")
     launch()
-    assert "is downloaded" not in screen(), "asks every time"
+    assert "has been downloaded" not in screen(), "asks every time"
 
     later(1)
     count = descriptions()
     launch()
-    assert "Version 1.0.0.2 is downloaded" in screen(), words(screen())
+    assert "Version 1.0.0.2 has been downloaded" in screen(), words(screen())
     if sdk < 37:
         shell("screencap -p /sdcard/page.png")
         adb("pull", "/sdcard/page.png",
@@ -632,7 +632,7 @@ def offered():
     wait("update", lambda: installed() == 2)
     time.sleep(10)
     front = in_front()
-    told = "Tap to go back to your tabs" in shell("dumpsys notification --noredact")
+    told = "Tap to return to your tabs" in shell("dumpsys notification --noredact")
     print(f"After the update: {front} in front, notification: {told}", flush=True)
     assert "BrowserActivity" in front or told
     shell("input keyevent HOME")
@@ -697,7 +697,7 @@ def on_close():
     assert not told() and APP not in in_front()
     print("ok: says nothing", flush=True)
     launch()
-    assert "is downloaded" not in screen() and "CURRENT" in screen(), words(screen())
+    assert "has been downloaded" not in screen() and "CURRENT" in screen(), words(screen())
 
 
 def on_close_later():
@@ -710,7 +710,7 @@ def on_close_later():
     shell(f"am start -W -n {APP}/{APP}.BrowserActivity")
     find_and_download()
     launch()
-    assert "is downloaded" not in screen(), "asks although it should not"
+    assert "has been downloaded" not in screen(), "asks although it should not"
     shell("input keyevent HOME")
     shell(f"am make-uid-idle {APP}")
     wait("end of the service", lambda: "CloseService" not in shell(
