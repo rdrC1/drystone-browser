@@ -70,7 +70,7 @@ func sign(platform, version, tag, path string) error {
 	}
 	unpacked := size
 	if strings.HasSuffix(path, ".tar.xz") {
-		if unpacked, err = content(file); err != nil {
+		if unpacked, err = content(file, "drystone-"+version+"-"+platform); err != nil {
 			return err
 		}
 	}
@@ -88,7 +88,9 @@ func sign(platform, version, tag, path string) error {
 	return nil
 }
 
-func content(file io.ReadSeeker) (total int64, err error) {
+// content adds up the sizes in a package. A wrong version in a signed description could stop all later
+// updates, so the package has to have the same one in the name of its only top folder.
+func content(file io.ReadSeeker, folder string) (total int64, err error) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
@@ -99,10 +101,16 @@ func content(file io.ReadSeeker) (total int64, err error) {
 	for reader := tar.NewReader(unpacked); ; {
 		entry, err := reader.Next()
 		if err == io.EOF {
+			if total == 0 {
+				return 0, errors.New("the package is empty")
+			}
 			return total, nil
 		}
 		if err != nil {
 			return 0, err
+		}
+		if top, _, _ := strings.Cut(entry.Name, "/"); top != folder {
+			return 0, fmt.Errorf("the package contains %q, not %s", top, folder)
 		}
 		total += entry.Size
 	}

@@ -12,8 +12,9 @@ import (
 
 // Updates is what the updater remembers. Only the updater writes it. The browser may read it.
 type Updates struct {
-	// Newest is the highest version that a valid signature ever announced.
-	Newest string `json:"newest,omitempty"`
+	// Newest is the highest version that each key ever announced. Whoever steals one key can announce
+	// an enormous version and so stop all updates with that key, but not those with the other.
+	Newest map[string]string `json:"newest,omitempty"`
 	// Issued is the date of that announcement. An old one means that updates stopped.
 	Issued    time.Time `json:"issued,omitzero"`
 	LastCheck time.Time `json:"lastCheck,omitzero"`

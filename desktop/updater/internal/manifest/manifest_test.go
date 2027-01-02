@@ -3,6 +3,7 @@ package manifest
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func TestEveryChangedCharacterIsRefused(t *testing.T) {
 			bad := append([]byte{}, data...)
 			bad[i] ^= mask
 			// JSON reads some changes as the same, such as another case in a name.
-			if update, err := Open(bad, []string{public}, "linux-x64"); err == nil && *update != *good {
+			if update, err := Open(bad, []string{public}, "linux-x64"); err == nil && !reflect.DeepEqual(update, good) {
 				t.Fatalf("accepted a change of character %d", i)
 			}
 		}

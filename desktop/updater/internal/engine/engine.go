@@ -104,10 +104,23 @@ func (e Engine) update(ctx context.Context, known *state.Updates) error {
 		return err
 	}
 	// Old descriptions are really signed, but somebody could send them again to hide a newer one.
-	if manifest.Compare(update.Version, known.Newest) < 0 {
-		return fmt.Errorf("refused %s, because %s was already announced", update.Version, known.Newest)
+	newest, fresh := "", false
+	for _, key := range update.Signers {
+		newest = known.Newest[key]
+		fresh = fresh || manifest.Compare(update.Version, newest) >= 0
 	}
-	known.Newest, known.Issued = update.Version, update.Issued
+	if !fresh {
+		return fmt.Errorf("refused %s, because %s was already announced", update.Version, newest)
+	}
+	if known.Newest == nil {
+		known.Newest = map[string]string{}
+	}
+	for _, key := range update.Signers {
+		if manifest.Compare(update.Version, known.Newest[key]) > 0 {
+			known.Newest[key] = update.Version
+		}
+	}
+	known.Issued = update.Issued
 	// Remember it even if the computer is switched off during the download.
 	if err := state.Save(e.stateFile(), known); err != nil {
 		return err

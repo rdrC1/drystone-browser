@@ -100,7 +100,7 @@ def make(step, edit=None, name=None):
     target = SERVER / f"downloads/v{name or step}/drystone-{version(step)}-linux-x64.tar.xz"
     if target.exists():
         return target
-    folder = WORK / f"make/{name or step}/drystone"
+    folder = WORK / f"make/{name or step}/drystone-{version(step)}-linux-x64"
     shutil.rmtree(folder.parent, ignore_errors=True)
     shutil.copytree(WORK / "plain", folder)
     program = folder / "drystone"
@@ -114,7 +114,7 @@ def make(step, edit=None, name=None):
         edit(folder)
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
-    must("tar", "-C", folder.parent, "-I", "xz -0 -T0", "-cf", part, "drystone")
+    must("tar", "-C", folder.parent, "-I", "xz -0 -T0", "-cf", part, folder.name)
     part.rename(target)
     shutil.rmtree(folder.parent)
     return target
@@ -294,12 +294,10 @@ def main():
     good.write_bytes(original[:-1])
     refused("file too short", "not the one that was signed", now)
     good.write_bytes(original)
-    announce(sign(7, good))
-    refused("version differs from the package", "the package contains", now)
-    # That announcement was validly signed, so this computer now waits for version 7. Start afresh.
-    (ROOT / "state/updates.json").unlink()
-    for file in ROOT.glob("state/download-*"):
-        file.unlink()
+    wrong = subprocess.run([WORK / "bin/drystone-sign", "sign", "linux-x64", version(7), "v7", good],
+                           env=ENV | {"PC_SIGNING_KEY": KEY[0]}, capture_output=True, text=True)
+    check("does not sign a package as another version", wrong.returncode and not wrong.stdout
+          and "the package contains" in wrong.stderr, wrong)
 
     # ---- A good update with interruptions
     announce(text)
@@ -390,7 +388,11 @@ def main():
     launch(address)
     back = wait(lambda: browser_version() == version(3), 90)
     starts = (WORK / "starts").read_text().count("start")
-    check("goes back after two crashes", back and current() == version(3) and starts == 2, (current(), starts))
+    check("goes back after two crashes without the page", back and current() == version(3) and starts == 3,
+          (current(), starts))
+    check("does not open that page in the old version", wait(pages) and not any("page.html" in p["url"] for p in pages()),
+          pages() if back else "")
+    launch(address)
     title = wait(lambda: [p["title"] for p in pages() if re.match(r"visit \d+ c=kept", p["title"])], 20)
     check("old version opens the data of the newer one", title, pages() if back else "")
     print("     ", title)

@@ -8,7 +8,9 @@ refuses every update and does not ask for any.
 
 1. A description for each system lies on the branch `pc-updates`: version, file, size, SHA-256. It is
    signed with Ed25519. Without a signature by one of the keys in `internal/config`, nothing happens.
-2. It must be newer than the installed version, and not older than any version announced before.
+2. It must be newer than the installed version, and not older than any version announced before with
+   the same key. Per key, because whoever steals one could announce an enormous version to stop all
+   updates. The other key can still repair that.
 3. The file comes from the releases of this repository. Size and checksum must match.
 4. It is unpacked beside the running version. Links, and names outside the folder, are refused.
 5. The new version has to start, report the right number, and show a page with an empty profile. Its
@@ -17,7 +19,8 @@ refuses every update and does not ask for any.
 6. The link `current` changes to the new version in one step. It is used from the next start.
 
 If a new version crashes twice within a minute of its first starts, the one before it starts again, and the
-broken version is not installed a second time. Databases that the older browser would delete come
+broken version is not installed a second time. Only starts without a page count, and the older version
+starts without one: a bad page must not be able to bring it back or reach it. Databases that the older browser would delete come
 back from a copy made before the first start. Crashes after a minute, and a window that stays empty,
 do not lead back.
 

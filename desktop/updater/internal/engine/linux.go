@@ -363,12 +363,7 @@ func hasTimer() bool {
 // it ends. So another short process is in between.
 func (e Engine) inBackground(arguments ...string) {
 	command := exec.Command(e.path("updater", updater), append([]string{"background"}, arguments...)...)
-	err := command.Run()
-	if command.Process != nil {
-		// Helpers can outlive the browser. They must not keep its files in use.
-		syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-	}
-	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+	if err := command.Run(); err != nil {
 		log.Print("Can't look for updates: ", err)
 	}
 }

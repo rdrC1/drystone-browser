@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log"
 	"os"
@@ -29,6 +31,7 @@ func (e Engine) Launch(arguments []string) (int, error) {
 	}
 	os.Setenv("CHROME_WRAPPER", e.path(program))
 	os.Setenv("CHROME_DESKTOP", "drystone.desktop")
+	data := dataFolder(arguments)
 	for {
 		version, err := e.Current()
 		if err != nil {
@@ -43,14 +46,13 @@ func (e Engine) Launch(arguments []string) (int, error) {
 			err := syscall.Exec(binary, append([]string{binary}, arguments...), os.Environ())
 			return 1, err
 		}
-		data := dataFolder(arguments)
 		// A browser that restarts itself is still ending.
-		for i := 0; i < 50 && slices.Contains(arguments, "--restart") && inUse(data); i++ {
+		for i := 0; i < 50 && slices.Contains(arguments, "--restart") && e.inUse(data); i++ {
 			time.Sleep(200 * time.Millisecond)
 		}
 		// If Drystone runs already, this start only hands over an address, and the data is changing.
-		if !inUse(data) {
-			if err := profile.Save(data, e.copies(version)); err != nil {
+		if data != "" && !e.inUse(data) {
+			if err := profile.Save(data, e.copies(version, data)); err != nil {
 				log.Print("Can't copy the browser's databases: ", err)
 			}
 		}
@@ -58,34 +60,125 @@ func (e Engine) Launch(arguments []string) (int, error) {
 		if !crashed {
 			return code, nil
 		}
-		again, err := e.crashed(version, data)
+		// One bad page must not lead back to an older version, and must never be opened there. So only
+		// starts without a page count, and everything after the first crash starts without one.
+		plain := withoutPages(arguments)
+		if len(plain) < len(arguments) {
+			arguments = plain
+			continue
+		}
+		again, err := e.crashed(version)
 		if err != nil || !again {
 			return code, err
 		}
 	}
 }
 
-// copies is where the databases from before the first start of a version are.
-func (e Engine) copies(version string) string { return e.path("state", "data-before-"+version) }
-
-// dataFolder is where the browser keeps its profiles.
-func dataFolder(arguments []string) string {
+// withoutPages leaves out everything that makes the browser open a page.
+func withoutPages(arguments []string) (rest []string) {
 	for _, argument := range arguments {
-		if folder, ok := strings.CutPrefix(argument, "--user-data-dir="); ok {
-			return folder
+		argument = strings.TrimSpace(argument)
+		if argument == "--" {
+			break
+		}
+		name, _, _ := strings.Cut(strings.TrimLeft(argument, "-"), "=")
+		if !strings.HasPrefix(argument, "-") || argument == "-" || slices.Contains(opensPages, name) {
+			continue
+		}
+		rest = append(rest, argument)
+	}
+	return rest
+}
+
+var opensPages = []string{"app", "app-id", "app-launch-url-for-shortcuts-menu-item", "restart", "restore-last-session"}
+
+// copies is where the databases from before the first start of a version are, for one data folder.
+func (e Engine) copies(version, data string) string {
+	sum := sha256.Sum256([]byte(data))
+	return e.path("state", "data-before-"+version+"-"+hex.EncodeToString(sum[:8]))
+}
+
+// allCopies returns the copies of all data folders.
+func (e Engine) allCopies(version string) []string {
+	folders, _ := filepath.Glob(e.path("state", "data-before-"+version+"-*"))
+	return slices.DeleteFunc(folders, func(folder string) bool { return strings.HasSuffix(folder, ".part") })
+}
+
+// putBack makes the data of all folders usable for the older version again.
+func (e Engine) putBack(version string) {
+	for _, copies := range e.allCopies(version) {
+		data, err := profile.Folder(copies)
+		if err == nil && e.inUse(data) {
+			err = errors.New("another browser uses them")
+		}
+		if err == nil {
+			var restored []string
+			restored, err = profile.Restore(data, copies)
+			if len(restored) > 0 {
+				log.Printf("Put back from before the update: %q", restored)
+			}
+		}
+		if err != nil {
+			log.Print("Can't put back all of the browser's databases: ", err)
 		}
 	}
-	folder, err := os.UserConfigDir()
+}
+
+// dataFolder is where the browser keeps its profiles. It looks in the same places in the same order as
+// Chromium: ChromeMainDelegate and GetDefaultUserDataDirectory.
+func dataFolder(arguments []string) string {
+	folder := ""
+	for _, argument := range arguments {
+		argument = strings.TrimSpace(argument)
+		if argument == "--" {
+			break
+		}
+		for _, prefix := range []string{"--user-data-dir", "-user-data-dir"} {
+			if argument == prefix {
+				folder = ""
+			} else if value, ok := strings.CutPrefix(argument, prefix+"="); ok {
+				folder = value
+			}
+		}
+	}
+	if folder == "" {
+		folder = os.Getenv("CHROME_USER_DATA_DIR")
+	}
+	if folder == "" {
+		config, set := os.LookupEnv("CHROME_CONFIG_HOME")
+		if !set {
+			var err error
+			if config, err = os.UserConfigDir(); err != nil {
+				return ""
+			}
+		}
+		folder = filepath.Join(config, "drystone")
+	}
+	folder, err := filepath.Abs(folder)
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(folder, "drystone")
+	// The same folder by another name must not get a second copy, made after the new version ran.
+	if real, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = real
+	}
+	return folder
 }
 
-// inUse tells whether a browser has the folder open. Its link there ends with the process number.
-func inUse(data string) bool {
+// inUse tells whether a browser of this installation has the folder open. Its link there ends with the
+// process number, and stays after a crash, when another program can have got that number.
+func (e Engine) inUse(data string) bool {
 	owner, err := os.Readlink(filepath.Join(data, "SingletonLock"))
-	return err == nil && exists("/proc/"+owner[strings.LastIndex(owner, "-")+1:])
+	if err != nil {
+		return false
+	}
+	process := "/proc/" + owner[strings.LastIndex(owner, "-")+1:]
+	binary, err := os.Readlink(process + "/exe")
+	if err != nil {
+		return exists(process)
+	}
+	versions, err := filepath.EvalSymlinks(e.path("versions"))
+	return err != nil || strings.HasPrefix(binary, versions+"/")
 }
 
 // watch runs a version that has not proven itself yet.
@@ -111,7 +204,9 @@ func (e Engine) watch(version, binary string, arguments []string) (code int, cra
 			e.mutate(func(versions *state.Versions) error {
 				if versions.Unproven == version {
 					versions.Unproven, versions.Crashes = "", 0
-					return os.RemoveAll(e.copies(version))
+					for _, copies := range e.allCopies(version) {
+						os.RemoveAll(copies)
+					}
 				}
 				return nil
 			})
@@ -133,7 +228,7 @@ func isCrash(signal syscall.Signal) bool {
 }
 
 // crashed counts, goes back if it was too often, and tells whether to start again.
-func (e Engine) crashed(version, data string) (again bool, err error) {
+func (e Engine) crashed(version string) (again bool, err error) {
 	err = e.mutate(func(versions *state.Versions) error {
 		if versions.Unproven != version {
 			// Another launcher went back already.
@@ -149,13 +244,7 @@ func (e Engine) crashed(version, data string) (again bool, err error) {
 		if previous == "" || !exists(filepath.Join(e.path("versions", previous), program)) {
 			return errors.New("there is no version to go back to")
 		}
-		restored, err := profile.Restore(data, e.copies(version))
-		if len(restored) > 0 {
-			log.Printf("Put back from before the update: %q", restored)
-		}
-		if err != nil {
-			log.Print("Can't put back all of the browser's databases: ", err)
-		}
+		e.putBack(version)
 		if err := e.switchTo(previous); err != nil {
 			return err
 		}

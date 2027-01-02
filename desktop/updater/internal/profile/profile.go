@@ -17,6 +17,15 @@ import (
 var databases = []string{"Web Data", "Login Data", "Login Data For Account", "History", "Cookies",
 	"Network/Cookies"}
 
+// origin is the file in a copy that names the folder it came from.
+const origin = "folder"
+
+// Folder returns the folder that a copy was made of.
+func Folder(copies string) (string, error) {
+	name, err := os.ReadFile(filepath.Join(copies, origin))
+	return string(name), err
+}
+
 // Save copies the databases of all profiles in the folder, unless there is a copy already: the new
 // version may have changed them since.
 func Save(data, copies string) error {
@@ -28,6 +37,9 @@ func Save(data, copies string) error {
 		return err
 	}
 	if err := os.MkdirAll(part, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(part, origin), []byte(data), 0o600); err != nil {
 		return err
 	}
 	found, err := find(data)

@@ -11,11 +11,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,7 @@ import (
 
 	"drystone/updater/internal/config"
 	"drystone/updater/internal/manifest"
+	"drystone/updater/internal/profile"
 	"drystone/updater/internal/state"
 )
 
@@ -192,10 +195,11 @@ func TestNotEnoughSpace(t *testing.T) {
 }
 
 // launch runs Launch in a process of its own, because it replaces the process in the end.
-func launch(t *testing.T, c *computer) (int, string) {
+func launch(t *testing.T, c *computer, arguments ...string) (int, string) {
 	t.Helper()
 	command := exec.Command(os.Args[0], "-test.run=TestLaunchHelper")
-	command.Env = append(os.Environ(), "HELPER_ROOT="+c.Root)
+	command.Env = append(os.Environ(), "HELPER_ROOT="+c.Root, "HELPER_ARGUMENTS="+strings.Join(arguments, "\n"),
+		"XDG_CONFIG_HOME="+c.Root)
 	text, _ := command.CombinedOutput()
 	return command.ProcessState.ExitCode(), string(text)
 }
@@ -206,7 +210,7 @@ func TestLaunchHelper(t *testing.T) {
 		t.Skip("only for the other tests")
 	}
 	config.Proven = time.Second
-	code, err := Engine{root}.Launch([]string{"address"})
+	code, err := Engine{root}.Launch(strings.Fields(os.Getenv("HELPER_ARGUMENTS")))
 	if err != nil {
 		os.Stderr.WriteString(err.Error())
 	}
@@ -214,41 +218,46 @@ func TestLaunchHelper(t *testing.T) {
 }
 
 func TestLaunch(t *testing.T) {
-	// How often it was started is in the file "starts".
-	count := "cd \"$(dirname \"$0\")\"; echo $* >> ../../starts; n=$(wc -l < ../../starts)\n"
+	// The file "starts" has the arguments of each start of the new version.
+	count := "cd \"$(dirname \"$0\")\"; echo \"$*\" >> ../../starts; n=$(wc -l < ../../starts)\n"
+	page := []string{"--incognito", "--proxy-server=p", "address"}
+	const plain, full = "--incognito --proxy-server=p\n", "--incognito --proxy-server=p address\n"
 	for name, test := range map[string]struct {
-		program  string
-		previous string
-		version  string
-		starts   int
-		unproven bool
+		program   string
+		arguments []string
+		previous  string
+		version   string
+		starts    string
+		unproven  bool
 	}{
-		"works":                 {"sleep 1.5", older, newer, 1, false},
-		"ends at once":          {"exit 0", older, newer, 1, true},
-		"fails politely":        {"exit 3", older, newer, 1, true},
-		"ended by the user":     {"kill -TERM $$", older, newer, 1, true},
-		"killed":                {"kill -KILL $$", older, newer, 1, true},
-		"crashes once":          {"[ $n -gt 1 ] && sleep 1.5 && exit; kill -SEGV $$", older, newer, 2, false},
-		"always crashes":        {"kill -ABRT $$", older, older, 2, false},
-		"library missing":       {"exit 127", older, older, 2, false},
-		"crashes later":         {"sleep 1.5; kill -SEGV $$", older, newer, 1, false},
-		"nothing to go back to": {"kill -SEGV $$", "", newer, 2, true},
-		"previous version gone": {"kill -SEGV $$", "159.0.8154.11299", newer, 2, true},
+		"works":                 {"sleep 1.5", page, older, newer, full, false},
+		"ends at once":          {"exit 0", page, older, newer, full, true},
+		"fails politely":        {"exit 3", page, older, newer, full, true},
+		"ended by the user":     {"kill -TERM $$", page, older, newer, full, true},
+		"killed":                {"kill -KILL $$", page, older, newer, full, true},
+		"crashes once":          {"[ $n -gt 1 ] && sleep 1.5 && exit; kill -SEGV $$", page, older, newer, full + plain, false},
+		"crashes with one page": {"case $* in *address*) kill -SEGV $$;; esac; exit 0", page, older, newer, full + plain, true},
+		"always crashes":        {"kill -ABRT $$", page, older, older, full + plain + plain, false},
+		"crashes without page":  {"kill -ABRT $$", page[:2], older, older, plain + plain, false},
+		"library missing":       {"exit 127", page, older, older, full + plain + plain, false},
+		"crashes later":         {"sleep 1.5; kill -SEGV $$", page, older, newer, full, false},
+		"nothing to go back to": {"kill -SEGV $$", page, "", newer, full + plain + plain, true},
+		"previous version gone": {"kill -SEGV $$", page, "159.0.8154.11299", newer, full + plain + plain, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			c := &computer{Engine: Engine{t.TempDir()}}
 			os.MkdirAll(c.path("state"), 0o700)
-			c.put(t, older, browser(older, shows, "echo old version runs"))
+			c.put(t, older, browser(older, shows, "echo \"old version: $*\""))
 			c.put(t, newer, browser(newer, shows, count+test.program))
 			os.MkdirAll(c.path("updater"), 0o755)
 			os.WriteFile(c.path("updater", updater), []byte("#!/bin/sh\n"), 0o755)
 			c.switchTo(newer)
 			state.Save(c.versionsFile(), state.Versions{Previous: test.previous, Unproven: newer})
-			_, text := launch(t, c)
+			_, text := launch(t, c, test.arguments...)
 			c.expect(t, test.version)
 			starts, _ := os.ReadFile(c.path("starts"))
-			if string(starts) != strings.Repeat("address\n", test.starts) {
+			if string(starts) != test.starts {
 				t.Errorf("starts: %q", starts)
 			}
 			var versions state.Versions
@@ -256,14 +265,140 @@ func TestLaunch(t *testing.T) {
 			if (versions.Unproven != "") != test.unproven {
 				t.Errorf("%+v", versions)
 			}
-			if (test.version == older) != strings.Contains(text, "old version runs") {
+			// The page that crashed the new version must not reach the old one.
+			if (test.version == older) != strings.Contains(text, "old version: "+plain) {
 				t.Errorf("output: %q", text)
 			}
-			if copies, _ := filepath.Glob(c.path("state", "data-before-*")); (len(copies) > 0) != (test.unproven || test.version == older) {
+			if copies := c.allCopies(newer); (len(copies) > 0) != (test.unproven || test.version == older) {
 				t.Errorf("copies: %q", copies)
 			}
 		})
 	}
+}
+
+func TestWithoutPages(t *testing.T) {
+	got := withoutPages([]string{"a", "--proxy-server=http://p", "--app=https://a", " -app-id=x", "--restore-last-session",
+		"-", "--user-data-dir=/x", "--", "--incognito", "b"})
+	if want := []string{"--proxy-server=http://p", "--user-data-dir=/x"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestDataFolder(t *testing.T) {
+	home := t.TempDir()
+	os.Mkdir(filepath.Join(home, "real"), 0o700)
+	os.Symlink("real", filepath.Join(home, "link"))
+	at := func(name string) string { return filepath.Join(home, name) }
+	for _, test := range []struct {
+		folder, config, want string
+		arguments            []string
+	}{
+		{"", "", "xdg/drystone", nil},
+		{"", at("c"), "c/drystone", nil},
+		{at("d"), at("c"), "d", nil},
+		{at("d"), at("c"), "b", []string{"--user-data-dir=" + at("a"), "-user-data-dir=" + at("b"), "x"}},
+		{at("d"), "", "a", []string{"--user-data-dir=" + at("a"), "--", "--user-data-dir=" + at("b")}},
+		{at("d"), "", "d", []string{"--user-data-dir=" + at("a"), "--user-data-dir="}},
+		{"", "", "real", []string{"--user-data-dir=" + at("x/../link/")}},
+	} {
+		t.Setenv("XDG_CONFIG_HOME", at("xdg"))
+		t.Setenv("CHROME_USER_DATA_DIR", test.folder)
+		t.Setenv("CHROME_CONFIG_HOME", test.config)
+		if test.config == "" {
+			os.Unsetenv("CHROME_CONFIG_HOME")
+		}
+		if got := dataFolder(test.arguments); got != at(test.want) {
+			t.Errorf("%+v: %s", test, got)
+		}
+	}
+}
+
+// database writes one with a mark of its owner.
+func database(t *testing.T, folder, owner, version string) {
+	t.Helper()
+	os.MkdirAll(filepath.Join(folder, "Default"), 0o700)
+	path := filepath.Join(folder, "Default/Web Data")
+	os.Remove(path)
+	text, err := exec.Command("python3", "-c", `import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("create table meta (key, value)")
+c.executemany("insert into meta values (?, ?)", [("version", sys.argv[3]), ("last_compatible_version", sys.argv[3]), ("owner", sys.argv[2])])
+c.commit()`, path, owner, version).CombinedOutput()
+	if err != nil {
+		t.Fatal(string(text))
+	}
+}
+
+func TestFoldersStayApart(t *testing.T) {
+	c := Engine{t.TempDir()}
+	os.MkdirAll(c.path("state"), 0o700)
+	folders := map[string]string{"Anna": t.TempDir(), "Bela": t.TempDir(), "in use": t.TempDir()}
+	for owner, folder := range folders {
+		database(t, folder, owner, "100")
+		if err := profile.Save(folder, c.copies(newer, folder)); err != nil {
+			t.Fatal(err)
+		}
+		database(t, folder, owner+" later", "200")
+	}
+	// A browser of this installation: a copy of a program that waits.
+	os.MkdirAll(c.path("versions", newer), 0o755)
+	sleep, _ := exec.LookPath("sleep")
+	data, _ := os.ReadFile(sleep)
+	os.WriteFile(c.path("versions", newer, "sleep"), data, 0o755)
+	waits := exec.Command(c.path("versions", newer, "sleep"), "60")
+	if err := waits.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer waits.Process.Kill()
+	os.Symlink(fmt.Sprintf("host-%d", waits.Process.Pid), filepath.Join(folders["in use"], "SingletonLock"))
+	// Left over from a crash: its number belongs to another program now.
+	os.Symlink(fmt.Sprintf("host-%d", os.Getpid()), filepath.Join(folders["Anna"], "SingletonLock"))
+
+	c.putBack(newer)
+	for owner, want := range map[string]string{"Anna": "Anna", "Bela": "Bela", "in use": "in use later"} {
+		data, _ := os.ReadFile(filepath.Join(folders[owner], "Default/Web Data"))
+		if !bytes.Contains(data, []byte("owner"+want)) || bytes.Contains(data, []byte("later")) != strings.Contains(want, "later") {
+			t.Errorf("%s has the wrong data", owner)
+		}
+	}
+}
+
+func TestNewestPerKey(t *testing.T) {
+	c := setUp(t)
+	public, spare, _ := ed25519.GenerateKey(rand.Reader)
+	config.Keys = append(config.Keys, base64.StdEncoding.EncodeToString(public))
+	first := c.key
+	announce := func(version string, keys ...ed25519.PrivateKey) error {
+		text, err := manifest.Seal(manifest.Update{Platform: Platform, Version: version, Tag: "t", File: "none",
+			Size: 1, SHA256: strings.Repeat("0", 64), Unpacked: 1, Issued: time.Now()}, keys...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.files["/"+Platform+".json"] = text
+		return c.Run(context.Background(), true)
+	}
+	refused := func(err error) bool { return err != nil && strings.Contains(err.Error(), "already announced") }
+	announce("9999.0.0.0", first)
+	if !refused(announce(newer, first)) {
+		t.Error("an older version with the same key was not refused")
+	}
+	// The spare key repairs it, alone or together with the first.
+	if err := announce("159.0.8154.11390", first, spare); refused(err) {
+		t.Error(err)
+	}
+	if !refused(announce(newer, spare)) || !refused(announce(newer, first, spare)) {
+		t.Error("the spare key does not remember its newest version")
+	}
+	if err := announce(older, spare); !refused(err) {
+		t.Error(err)
+	}
+	c.key = spare
+	state.Save(c.stateFile(), state.Updates{Newest: map[string]string{config.Keys[0]: "9999.0.0.0"}})
+	c.announce(t, browser(newer, shows, ""), finds)
+	if err := c.Run(context.Background(), true); err != nil {
+		t.Error("the repair was refused: ", err)
+	}
+	c.expect(t, newer)
 }
 
 func TestRegister(t *testing.T) {

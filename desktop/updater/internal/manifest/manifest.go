@@ -29,6 +29,9 @@ const (
 
 // Update describes one release for one system.
 type Update struct {
+	// Signers are the keys that signed it, as far as they are known here.
+	Signers []string `json:"-"`
+
 	Platform string    `json:"platform"`
 	Version  string    `json:"version"`
 	Tag      string    `json:"tag"`
@@ -63,10 +66,11 @@ func Open(data []byte, keys []string, platform string) (*Update, error) {
 	if err := strict(data, &signed); err != nil {
 		return nil, fmt.Errorf("the description of the update is damaged: %w", err)
 	}
-	if !trusted(signed, keys) {
+	signers := trusted(signed, keys)
+	if len(signers) == 0 {
 		return nil, ErrSignature
 	}
-	var update Update
+	update := Update{Signers: signers}
 	if err := strict(signed.Update, &update); err != nil {
 		return nil, fmt.Errorf("the description of the update is damaged: %w", err)
 	}
@@ -76,7 +80,7 @@ func Open(data []byte, keys []string, platform string) (*Update, error) {
 	return &update, update.check()
 }
 
-func trusted(signed envelope, keys []string) bool {
+func trusted(signed envelope, keys []string) (signers []string) {
 	message := append([]byte(Context), signed.Update...)
 	for _, text := range keys {
 		key, err := base64.StdEncoding.DecodeString(text)
@@ -85,11 +89,12 @@ func trusted(signed envelope, keys []string) bool {
 		}
 		for _, signature := range signed.Signatures {
 			if ed25519.Verify(key, message, signature) {
-				return true
+				signers = append(signers, text)
+				break
 			}
 		}
 	}
-	return false
+	return signers
 }
 
 // Seal signs a description with all keys.
