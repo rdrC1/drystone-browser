@@ -1,0 +1,571 @@
+diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
+index 3ccdf51..63a4a4f 100644
+--- a/media/base/supported_types.cc
++++ b/media/base/supported_types.cc
+@@ -475,7 +475,14 @@ bool IsDefaultDecoderSupportedVideoType(const VideoType& type) {
+     case VideoCodec::kTheora:
+       return IsDecoderBuiltInVideoCodec(type.codec);
+     case VideoCodec::kH264:
++#if BUILDFLAG(IS_WIN)
++      // There is no built-in H.264 decoder: the graphics card or Windows plays
++      // it, and the GPU process says which profiles they take.
++      return GetSupplementalDecoderVideoProfileCache()->IsProfileSupported(
++          type.profile);
++#else
+       return true;
++#endif
+     case VideoCodec::kVP8:
+       return IsDecoderBuiltInVideoCodec(type.codec)
+                  ? true
+diff --git a/media/filters/BUILD.gn b/media/filters/BUILD.gn
+index a879792..691a6a7 100644
+--- a/media/filters/BUILD.gn
++++ b/media/filters/BUILD.gn
+@@ -285,8 +285,11 @@ source_set("filters") {
+     sources += [
+       "win/media_foundation_audio_decoder.cc",
+       "win/media_foundation_audio_decoder.h",
++      "win/media_foundation_h264_decoder.cc",
++      "win/media_foundation_h264_decoder.h",
+     ]
+     deps += [ "//media/base/win:media_foundation_util" ]
++    libs += [ "wmcodecdspuuid.lib" ]
+     if (enable_platform_dts_audio) {
+       ldflags = [
+         "/DELAYLOAD:packages/Microsoft.VCRTForwarders.140.1.0.6/runtimes/win10-x64/native/release/concrt140_app.dll",
+diff --git a/media/filters/win/media_foundation_h264_decoder.cc b/media/filters/win/media_foundation_h264_decoder.cc
+new file mode 100644
+index 0000000..d2410dc
+--- /dev/null
++++ b/media/filters/win/media_foundation_h264_decoder.cc
+@@ -0,0 +1,358 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#include "media/filters/win/media_foundation_h264_decoder.h"
++
++#include <mfapi.h>
++#include <mferror.h>
++#include <mfidl.h>
++#include <wmcodecdsp.h>
++
++#include <utility>
++#include <vector>
++
++#include "base/compiler_specific.h"
++#include "base/containers/span.h"
++#include "base/functional/bind.h"
++#include "base/task/bind_post_task.h"
++#include "media/base/decoder_buffer.h"
++#include "media/base/timestamp_constants.h"
++#include "media/base/video_frame.h"
++#include "media/base/win/mf_helpers.h"
++#include "media/base/win/mf_initializer.h"
++#include "third_party/libyuv/include/libyuv.h"
++
++namespace media {
++
++namespace {
++
++// What Windows' decoder takes.
++constexpr int kMaxWidth = 4096;
++constexpr int kMaxHeight = 2304;
++
++bool IsSupportedProfile(VideoCodecProfile profile) {
++  return profile == H264PROFILE_BASELINE || profile == H264PROFILE_MAIN ||
++         profile == H264PROFILE_HIGH;
++}
++
++Microsoft::WRL::ComPtr<IMFTransform> CreateH264Transform() {
++  Microsoft::WRL::ComPtr<IMFTransform> transform;
++  if (!InitializeMediaFoundation() ||
++      FAILED(::CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr,
++                                CLSCTX_INPROC_SERVER,
++                                IID_PPV_ARGS(&transform)))) {
++    return nullptr;
++  }
++  return transform;
++}
++
++}  // namespace
++
++// static
++std::unique_ptr<VideoDecoder> MediaFoundationH264Decoder::Create() {
++  return std::make_unique<OffloadingVideoDecoder>(
++      0, std::vector<VideoCodec>{VideoCodec::kH264},
++      std::make_unique<MediaFoundationH264Decoder>());
++}
++
++// static
++bool MediaFoundationH264Decoder::IsAvailable() {
++  static const bool available = !!CreateH264Transform();
++  return available;
++}
++
++// static
++SupportedVideoDecoderConfigs MediaFoundationH264Decoder::GetSupportedConfigs() {
++  if (!IsAvailable()) {
++    return {};
++  }
++  const gfx::Size min_size(16, 16);
++  const gfx::Size max_size(kMaxWidth, kMaxHeight);
++  return {
++      SupportedVideoDecoderConfig(H264PROFILE_BASELINE, H264PROFILE_MAIN,
++                                  min_size, max_size,
++                                  /*allow_encrypted=*/false,
++                                  /*require_encrypted=*/false),
++      SupportedVideoDecoderConfig(H264PROFILE_HIGH, H264PROFILE_HIGH, min_size,
++                                  max_size, /*allow_encrypted=*/false,
++                                  /*require_encrypted=*/false),
++  };
++}
++
++MediaFoundationH264Decoder::MediaFoundationH264Decoder() = default;
++MediaFoundationH264Decoder::~MediaFoundationH264Decoder() = default;
++
++VideoDecoderType MediaFoundationH264Decoder::GetDecoderType() const {
++  return VideoDecoderType::kUnknown;
++}
++
++bool MediaFoundationH264Decoder::NeedsBitstreamConversion() const {
++  return true;  // The decoder reads Annex B.
++}
++
++void MediaFoundationH264Decoder::Initialize(const VideoDecoderConfig& config,
++                                            bool low_delay,
++                                            CdmContext* cdm_context,
++                                            InitCB init_cb,
++                                            const OutputCB& output_cb,
++                                            const WaitingCB& waiting_cb) {
++  // Anything but H.264 comes here without the thread of its own, so the answer
++  // has to be posted. For H.264 the wrapper takes care of that.
++  if (config.codec() != VideoCodec::kH264) {
++    base::BindPostTaskToCurrentDefault(std::move(init_cb))
++        .Run(DecoderStatus::Codes::kUnsupportedCodec);
++    return;
++  }
++
++  transform_.Reset();
++  config_ = config;
++  output_cb_ = output_cb;
++
++  if (config.is_encrypted()) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedEncryptionMode);
++    return;
++  }
++  if (!IsSupportedProfile(config.profile()) ||
++      config.coded_size().width() > kMaxWidth ||
++      config.coded_size().height() > kMaxHeight) {
++    std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedConfig);
++    return;
++  }
++  if (!CreateTransform()) {
++    transform_.Reset();
++    std::move(init_cb).Run(DecoderStatus::Codes::kFailedToCreateDecoder);
++    return;
++  }
++  std::move(init_cb).Run(DecoderStatus::Codes::kOk);
++}
++
++bool MediaFoundationH264Decoder::CreateTransform() {
++  transform_ = CreateH264Transform();
++  if (!transform_) {
++    return false;
++  }
++
++  Microsoft::WRL::ComPtr<IMFMediaType> input;
++  RETURN_ON_HR_FAILURE(::MFCreateMediaType(&input), "MFCreateMediaType", false);
++  RETURN_ON_HR_FAILURE(input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video),
++                       "Major type", false);
++  RETURN_ON_HR_FAILURE(input->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264),
++                       "Subtype", false);
++  RETURN_ON_HR_FAILURE(transform_->SetInputType(0, input.Get(), 0),
++                       "SetInputType", false);
++  if (!SelectOutputType()) {
++    return false;
++  }
++  RETURN_ON_HR_FAILURE(
++      transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0),
++      "Begin streaming", false);
++  return true;
++}
++
++// Picks NV12, and reads how the pictures are laid out. The decoder asks again
++// when the stream tells it the real size.
++bool MediaFoundationH264Decoder::SelectOutputType() {
++  for (DWORD i = 0;; ++i) {
++    Microsoft::WRL::ComPtr<IMFMediaType> type;
++    RETURN_ON_HR_FAILURE(transform_->GetOutputAvailableType(0, i, &type),
++                         "No NV12 output", false);
++    GUID subtype;
++    if (FAILED(type->GetGUID(MF_MT_SUBTYPE, &subtype)) ||
++        subtype != MFVideoFormat_NV12) {
++      continue;
++    }
++    RETURN_ON_HR_FAILURE(transform_->SetOutputType(0, type.Get(), 0),
++                         "SetOutputType", false);
++
++    UINT32 width = 0;
++    UINT32 height = 0;
++    RETURN_ON_HR_FAILURE(
++        ::MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &width, &height),
++        "Frame size", false);
++    // A little larger than the limit, for the padding to whole blocks.
++    RETURN_ON_FAILURE(width >= 2 && width <= kMaxWidth + 64 && height >= 2 &&
++                          height <= kMaxHeight + 64 && width % 2 == 0 &&
++                          height % 2 == 0,
++                      "Unsupported picture size", false);
++    coded_size_ = gfx::Size(width, height);
++    stride_ = static_cast<int>(
++        ::MFGetAttributeUINT32(type.Get(), MF_MT_DEFAULT_STRIDE, width));
++    RETURN_ON_FAILURE(stride_ >= static_cast<int>(width),
++                      "Unsupported stride", false);
++
++    visible_rect_ = gfx::Rect(coded_size_);
++    MFVideoArea area = {};
++    if (SUCCEEDED(type->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE,
++                                reinterpret_cast<UINT8*>(&area), sizeof(area),
++                                nullptr))) {
++      visible_rect_.Intersect(gfx::Rect(area.OffsetX.value, area.OffsetY.value,
++                                        area.Area.cx, area.Area.cy));
++    }
++    RETURN_ON_FAILURE(!visible_rect_.IsEmpty(), "Empty picture", false);
++
++    MFT_OUTPUT_STREAM_INFO info = {};
++    RETURN_ON_HR_FAILURE(transform_->GetOutputStreamInfo(0, &info),
++                         "Output stream info", false);
++    output_size_ = info.cbSize;
++    output_alignment_ = info.cbAlignment;
++    return true;
++  }
++}
++
++void MediaFoundationH264Decoder::Decode(scoped_refptr<DecoderBuffer> buffer,
++                                        DecodeCB decode_cb) {
++  if (!transform_ || !DecodeInternal(*buffer)) {
++    std::move(decode_cb).Run(DecoderStatus::Codes::kFailed);
++    return;
++  }
++  std::move(decode_cb).Run(DecoderStatus::Codes::kOk);
++}
++
++bool MediaFoundationH264Decoder::DecodeInternal(const DecoderBuffer& buffer) {
++  if (buffer.end_of_stream()) {
++    // Gives out the pictures that are held back for reordering.
++    RETURN_ON_HR_FAILURE(
++        transform_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0), "Drain",
++        false);
++    return Pump();
++  }
++  if (buffer.empty()) {
++    return true;
++  }
++  if (buffer.is_encrypted() || buffer.timestamp() == kNoTimestamp) {
++    return false;
++  }
++
++  auto sample =
++      CreateEmptySampleWithBuffer(static_cast<uint32_t>(buffer.size()), 0);
++  if (!sample) {
++    return false;
++  }
++  Microsoft::WRL::ComPtr<IMFMediaBuffer> media_buffer;
++  RETURN_ON_HR_FAILURE(sample->GetBufferByIndex(0, &media_buffer), "Buffer",
++                       false);
++  BYTE* data = nullptr;
++  DWORD capacity = 0;
++  RETURN_ON_HR_FAILURE(media_buffer->Lock(&data, &capacity, nullptr), "Lock",
++                       false);
++  // SAFETY: Lock() returns a pointer to `capacity` bytes.
++  auto destination = UNSAFE_BUFFERS(base::span(data, capacity));
++  const bool fits = buffer.size() <= destination.size();
++  if (fits) {
++    destination.copy_prefix_from(base::span(buffer));
++  }
++  media_buffer->Unlock();
++  RETURN_ON_FAILURE(fits, "Input too long", false);
++  RETURN_ON_HR_FAILURE(
++      media_buffer->SetCurrentLength(static_cast<DWORD>(buffer.size())),
++      "Length", false);
++  // Windows counts in units of 100 ns and keeps the time with the picture.
++  RETURN_ON_HR_FAILURE(
++      sample->SetSampleTime(buffer.timestamp().InMicroseconds() * 10), "Time",
++      false);
++
++  HRESULT hr = transform_->ProcessInput(0, sample.Get(), 0);
++  if (hr == MF_E_NOTACCEPTING) {
++    if (!Pump()) {
++      return false;
++    }
++    hr = transform_->ProcessInput(0, sample.Get(), 0);
++  }
++  RETURN_ON_HR_FAILURE(hr, "ProcessInput", false);
++  return Pump();
++}
++
++bool MediaFoundationH264Decoder::Pump() {
++  // Bounds the changes of the output type without any picture in between.
++  int changes = 0;
++  while (true) {
++    auto sample =
++        CreateEmptySampleWithBuffer(output_size_,
++                                    static_cast<int>(output_alignment_));
++    if (!sample) {
++      return false;
++    }
++    MFT_OUTPUT_DATA_BUFFER output = {};
++    output.pSample = sample.Get();
++    DWORD status = 0;
++    const HRESULT hr = transform_->ProcessOutput(0, 1, &output, &status);
++    if (output.pEvents) {
++      output.pEvents->Release();
++    }
++    if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
++      return true;
++    }
++    if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
++      if (++changes > 4 || !SelectOutputType()) {
++        return false;
++      }
++      continue;
++    }
++    RETURN_ON_HR_FAILURE(hr, "ProcessOutput", false);
++    changes = 0;
++    if (!DeliverPicture(sample.Get())) {
++      return false;
++    }
++  }
++}
++
++bool MediaFoundationH264Decoder::DeliverPicture(IMFSample* sample) {
++  LONGLONG time = 0;
++  RETURN_ON_HR_FAILURE(sample->GetSampleTime(&time), "Sample time", false);
++  const base::TimeDelta timestamp = base::Microseconds(time / 10);
++
++  Microsoft::WRL::ComPtr<IMFMediaBuffer> media_buffer;
++  RETURN_ON_HR_FAILURE(sample->ConvertToContiguousBuffer(&media_buffer),
++                       "Contiguous buffer", false);
++
++  auto frame = frame_pool_.CreateFrame(
++      PIXEL_FORMAT_NV12, coded_size_, visible_rect_,
++      config_.aspect_ratio().GetNaturalSize(visible_rect_), timestamp);
++  RETURN_ON_FAILURE(!!frame, "No memory for a picture", false);
++
++  BYTE* data = nullptr;
++  DWORD length = 0;
++  RETURN_ON_HR_FAILURE(media_buffer->Lock(&data, nullptr, &length), "Lock",
++                       false);
++  // The plane of brightness, then the plane of colour with half as many rows.
++  const size_t luma_size =
++      static_cast<size_t>(stride_) * coded_size_.height();
++  const bool complete = length >= luma_size + luma_size / 2;
++  if (complete) {
++    // SAFETY: Lock() returns a pointer to at least `length` bytes, and both
++    // planes are inside them.
++    const uint8_t* luma = data;
++    const uint8_t* chroma = UNSAFE_BUFFERS(data + luma_size);
++    libyuv::NV12Copy(
++        luma, stride_, chroma, stride_,
++        frame->writable_data(VideoFrame::Plane::kY),
++        static_cast<int>(frame->stride(VideoFrame::Plane::kY)),
++        frame->writable_data(VideoFrame::Plane::kUV),
++        static_cast<int>(frame->stride(VideoFrame::Plane::kUV)),
++        coded_size_.width(),
++        coded_size_.height());
++  }
++  media_buffer->Unlock();
++  RETURN_ON_FAILURE(complete, "Picture too short", false);
++
++  gfx::ColorSpace color_space = config_.color_space_info().ToGfxColorSpace();
++  if (!color_space.IsValid()) {
++    color_space = visible_rect_.height() >= 720
++                      ? gfx::ColorSpace::CreateREC709()
++                      : gfx::ColorSpace::CreateREC601();
++  }
++  frame->set_color_space(color_space);
++  frame->metadata().power_efficient = false;
++  output_cb_.Run(std::move(frame));
++  return true;
++}
++
++void MediaFoundationH264Decoder::Reset(base::OnceClosure closure) {
++  if (transform_) {
++    transform_->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
++  }
++  std::move(closure).Run();
++}
++
++void MediaFoundationH264Decoder::Detach() {}
++
++}  // namespace media
+diff --git a/media/filters/win/media_foundation_h264_decoder.h b/media/filters/win/media_foundation_h264_decoder.h
+new file mode 100644
+index 0000000..219e555
+--- /dev/null
++++ b/media/filters/win/media_foundation_h264_decoder.h
+@@ -0,0 +1,80 @@
++// Part of Drystone, under the same BSD-style licence as Chromium (see LICENSE).
++
++#ifndef MEDIA_FILTERS_WIN_MEDIA_FOUNDATION_H264_DECODER_H_
++#define MEDIA_FILTERS_WIN_MEDIA_FOUNDATION_H264_DECODER_H_
++
++#include <mfobjects.h>
++#include <mftransform.h>
++#include <stdint.h>
++#include <wrl/client.h>
++
++#include <memory>
++
++#include "media/base/media_export.h"
++#include "media/base/video_decoder_config.h"
++#include "media/base/video_frame_pool.h"
++#include "media/filters/offloading_video_decoder.h"
++
++namespace media {
++
++// H.264 with Windows' own software decoder, for PCs whose graphics card can't
++// decode it and for virtual machines. There is no built-in decoder. It runs in
++// the GPU process, as the graphics card's decoder does, and returns pictures in
++// ordinary memory. Wrapped in an OffloadingVideoDecoder: Decode() and Reset()
++// finish before they return.
++class MEDIA_EXPORT MediaFoundationH264Decoder : public OffloadableVideoDecoder {
++ public:
++  // The decoder, on its own thread.
++  static std::unique_ptr<VideoDecoder> Create();
++
++  // False without Media Foundation, as on the "N" editions of Windows before
++  // Microsoft's Media Feature Pack is installed.
++  static bool IsAvailable();
++
++  static SupportedVideoDecoderConfigs GetSupportedConfigs();
++
++  MediaFoundationH264Decoder();
++  MediaFoundationH264Decoder(const MediaFoundationH264Decoder&) = delete;
++  MediaFoundationH264Decoder& operator=(const MediaFoundationH264Decoder&) =
++      delete;
++  ~MediaFoundationH264Decoder() override;
++
++  // VideoDecoder:
++  VideoDecoderType GetDecoderType() const override;
++  void Initialize(const VideoDecoderConfig& config,
++                  bool low_delay,
++                  CdmContext* cdm_context,
++                  InitCB init_cb,
++                  const OutputCB& output_cb,
++                  const WaitingCB& waiting_cb) override;
++  void Decode(scoped_refptr<DecoderBuffer> buffer, DecodeCB decode_cb) override;
++  void Reset(base::OnceClosure closure) override;
++  bool NeedsBitstreamConversion() const override;
++
++  // OffloadableVideoDecoder:
++  void Detach() override;
++
++ private:
++  bool CreateTransform();
++  bool SelectOutputType();
++  bool DecodeInternal(const DecoderBuffer& buffer);
++  // Delivers every picture that is ready.
++  bool Pump();
++  bool DeliverPicture(IMFSample* sample);
++
++  VideoDecoderConfig config_;
++  OutputCB output_cb_;
++  Microsoft::WRL::ComPtr<IMFTransform> transform_;
++  VideoFramePool frame_pool_;
++
++  // The layout of the decoder's pictures.
++  gfx::Size coded_size_;
++  gfx::Rect visible_rect_;
++  int stride_ = 0;
++  uint32_t output_size_ = 0;
++  uint32_t output_alignment_ = 0;
++};
++
++}  // namespace media
++
++#endif  // MEDIA_FILTERS_WIN_MEDIA_FOUNDATION_H264_DECODER_H_
+diff --git a/media/mojo/services/gpu_mojo_media_client.cc b/media/mojo/services/gpu_mojo_media_client.cc
+index 614a5d7..8a0551b 100644
+--- a/media/mojo/services/gpu_mojo_media_client.cc
++++ b/media/mojo/services/gpu_mojo_media_client.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "media/mojo/services/gpu_mojo_media_client.h"
+ 
++#include <algorithm>
++#include <iterator>
+ #include <optional>
+ #include <utility>
+ 
+@@ -29,6 +31,10 @@
+ #include "media/mojo/mojom/video_decoder.mojom.h"
+ #include "media/video/video_decode_accelerator.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "media/filters/win/media_foundation_h264_decoder.h"
++#endif
++
+ namespace media {
+ 
+ namespace {
+@@ -198,7 +204,15 @@ GpuMojoMediaClient::GetSupportedVideoDecoderConfigs() {
+     base::UmaHistogramBoolean("Media.HasAcceleratedVideoDecode.AV1",
+                               has_accelerated_av1);
+   }
+-  return supported_config_cache_.value_or(SupportedVideoDecoderConfigs{});
++  auto configs =
++      supported_config_cache_.value_or(SupportedVideoDecoderConfigs{});
++#if BUILDFLAG(IS_WIN)
++  // What Windows' software decoder adds, so that sites are told the truth: "yes"
++  // for H.264 without a graphics card, and "no" where nothing can play it.
++  std::ranges::copy(MediaFoundationH264Decoder::GetSupportedConfigs(),
++                    std::back_inserter(configs));
++#endif
++  return configs;
+ }
+ 
+ #if BUILDFLAG(ENABLE_OOP_VIDEO_DECODER)
+@@ -216,6 +230,13 @@ std::unique_ptr<VideoDecoder> GpuMojoMediaClient::CreateVideoDecoder(
+     RequestOverlayInfoCB request_overlay_info_cb,
+     const gfx::ColorSpace& target_color_space,
+     mojo::PendingRemote<mojom::VideoDecoder> oop_video_decoder) {
++#if BUILDFLAG(IS_WIN)
++  // A decoder without a command buffer can't use the graphics card: it is the
++  // software decoder for H.264, which works with and without one.
++  if (!command_buffer_id) {
++    return MediaFoundationH264Decoder::Create();
++  }
++#endif
+   if (IsAcceleratedDecodingDisabled(gpu_preferences_, gpu_feature_info_)) {
+     return nullptr;
+   }
+diff --git a/media/renderers/default_decoder_factory.cc b/media/renderers/default_decoder_factory.cc
+index 0fdadbd..6d9e581 100644
+--- a/media/renderers/default_decoder_factory.cc
++++ b/media/renderers/default_decoder_factory.cc
+@@ -146,7 +146,7 @@ void DefaultDecoderFactory::CreateVideoDecoders(
+ 
+     external_decoder_factory_->CreateVideoDecoders(
+         task_runner, gpu_factories, media_log,
+-        std::move(request_overlay_info_cb), target_color_space, video_decoders);
++        request_overlay_info_cb, target_color_space, video_decoders);
+   }
+ 
+ #if BUILDFLAG(ENABLE_LIBVPX)
+@@ -169,6 +169,17 @@ void DefaultDecoderFactory::CreateVideoDecoders(
+   video_decoders->push_back(
+       std::make_unique<FFmpegVideoDecoder>(media_log->Clone()));
+ #endif
++
++#if BUILDFLAG(IS_WIN)
++  // Last: Windows' software decoder for H.264, for which there is no built-in
++  // one. Without GPU factories it decodes into ordinary memory.
++  if (external_decoder_factory_) {
++    external_decoder_factory_->CreateVideoDecoders(
++        task_runner, /*gpu_factories=*/nullptr, media_log,
++        /*request_overlay_info_cb=*/base::NullCallback(), target_color_space,
++        video_decoders);
++  }
++#endif
+ }
+ 
+ base::WeakPtr<DecoderFactory> DefaultDecoderFactory::GetWeakPtr() {
