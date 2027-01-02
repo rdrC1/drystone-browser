@@ -88,6 +88,9 @@ func (e Engine) install(ctx context.Context, update *manifest.Update, file, curr
 	})
 }
 
+// keep has nothing to do here: every version stays in a folder of its own.
+func (e Engine) keep(context.Context, *manifest.Update, string) error { return nil }
+
 func (e Engine) switchTo(version string) error {
 	link := e.path(".current-new")
 	os.Remove(link)
@@ -128,33 +131,13 @@ func (e Engine) try(ctx context.Context, folder, current, version string) error 
 	if manifest.Compare(strings.TrimSpace(reported), version) < 0 {
 		return errors.New("the new updater does not find the newest version")
 	}
-	if err := e.showPage(ctx, folder); err != nil {
+	if err := e.showPage(ctx, filepath.Join(folder, program)); err != nil {
 		// If the installed version fails as well, it is this test that does not work here. That must
 		// not keep security updates away.
-		if e.showPage(ctx, e.path("versions", current)) == nil {
+		if e.showPage(ctx, e.path("versions", current, program)) == nil {
 			return fmt.Errorf("the new version can't show a page: %w", err)
 		}
 		log.Printf("No version passes the test on this computer, going on: %v", err)
-	}
-	return nil
-}
-
-// showPage lets a version run a small page with an empty profile, without a window or a network.
-func (e Engine) showPage(ctx context.Context, folder string) error {
-	profile, err := os.MkdirTemp(e.path("state"), "test-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(profile)
-	page := "data:text/html,<p></p><script>document.querySelector('p').textContent='works-'+6*7</script>"
-	text, err := output(ctx, filepath.Join(folder, program), "--headless", "--no-first-run",
-		"--user-data-dir="+profile, "--password-store=basic", "--disable-breakpad",
-		"--host-resolver-rules=MAP * ~NOTFOUND", "--dump-dom", page)
-	if err != nil {
-		return err
-	}
-	if !strings.Contains(text, "<p>works-42</p>") {
-		return errors.New("the test page is wrong")
 	}
 	return nil
 }

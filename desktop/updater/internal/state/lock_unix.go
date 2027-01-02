@@ -11,6 +11,8 @@ import (
 // ErrLocked means that another process of ours is at it.
 var ErrLocked = errors.New("another process is already at it")
 
+var rename = os.Rename
+
 // Lock takes a lock that ends with the process at the latest.
 func Lock(path string, wait bool) (unlock func(), err error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)

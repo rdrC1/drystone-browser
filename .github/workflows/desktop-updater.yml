@@ -25,9 +25,8 @@ jobs:
         include:
           - system: ubuntu-24.04
             packages: ./...
-          # The engine for Windows is not written yet.
           - system: windows-2025
-            packages: ./internal/archive ./internal/fetch ./internal/manifest ./internal/profile ./internal/state
+            packages: ./...
     runs-on: ${{ matrix.system }}
     timeout-minutes: 10
     defaults:
@@ -39,6 +38,6 @@ jobs:
         with:
           persist-credentials: false
       - run: go version && go vet ${{ matrix.packages }}
-      - run: go test ${{ matrix.packages }}
+      - run: go test -v ${{ matrix.packages }}
       - if: runner.os == 'Linux'
         run: ../release/test_pc_release.py
