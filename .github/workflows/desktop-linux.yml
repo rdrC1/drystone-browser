@@ -8,6 +8,17 @@ name: Build Drystone for Linux
 # build.
 on:
   workflow_dispatch:
+  # A release, see desktop-release.yml. It is built from nothing: the last output folder can come
+  # from any branch, and whoever can push to a branch must not get a say in a release. The result is
+  # the finished package instead of the encrypted browser.
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
   push:
     branches: [claude/project-thread-of6si7]
     paths: [.github/workflows/desktop-linux.yml, .github/actions/desktop-linux*/**, desktop/**]
@@ -18,8 +29,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: desktop-linux-${{ github.ref_name }}
-  cancel-in-progress: true
+  group: desktop-linux-${{ inputs.version && 'release' || github.ref_name }}
+  cancel-in-progress: ${{ !inputs.version }}
 
 env:
   LANG: C.UTF-8
@@ -27,6 +38,7 @@ env:
 
 jobs:
   again:
+    if: "!inputs.version"
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     outputs:
@@ -54,7 +66,7 @@ jobs:
 
   compile:
     needs: again
-    if: "!needs.again.outputs.done"
+    if: "!cancelled() && (inputs.version || needs.again.result == 'success' && !needs.again.outputs.done)"
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -67,6 +79,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/desktop-linux
+        with:
+          version: ${{ inputs.version }}
+          revision: ${{ inputs.revision }}
       - name: Share the work
         run: |
           . scripts/environment.sh "$WORK"
@@ -105,6 +120,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/desktop-linux
+        with:
+          version: ${{ inputs.version }}
+          revision: ${{ inputs.revision }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: linux-share-*
@@ -119,6 +137,18 @@ jobs:
       - name: Build the browser
         run: . scripts/environment.sh "$WORK" && desktop/build/build.py "$WORK" finish
       - uses: ./.github/actions/desktop-linux-keep
+        if: "!inputs.version"
+      - name: Pack for a release
+        if: inputs.version
+        run: desktop/linux/package.py "$WORK/src/out/release" "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.version
+        with:
+          name: linux-unsigned
+          path: ${{ runner.temp }}/package/drystone-*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
       # After a mistake, the next build needs only what did not compile.
       - name: Pack the compiled files
         if: failure() && env.WORK

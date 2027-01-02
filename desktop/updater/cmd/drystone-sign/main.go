@@ -2,6 +2,8 @@
 //
 //	drystone-sign key                                    prints a new private and public key
 //	drystone-sign sign <platform> <version> <tag> <file> prints the signed description
+//	drystone-sign check <platform> <version> <tag> <file> <description>
+//	                                                     would installed copies take this file?
 //
 // The private key comes from PC_SIGNING_KEY. Its public half must be one of the updater's keys.
 package main
@@ -36,8 +38,11 @@ func main() {
 		err = newKey()
 	case len(os.Args) == 6 && os.Args[1] == "sign":
 		err = sign(os.Args[2], os.Args[3], os.Args[4], os.Args[5])
+	case len(os.Args) == 7 && os.Args[1] == "check":
+		err = check(os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6])
 	default:
-		err = errors.New("usage: drystone-sign key | sign <platform> <version> <tag> <file>")
+		err = errors.New("usage: drystone-sign key | sign <platform> <version> <tag> <file>" +
+			" | check <platform> <version> <tag> <file> <description>")
 	}
 	if err != nil {
 		log.Fatal(err)
@@ -85,6 +90,33 @@ func sign(platform, version, tag, path string) error {
 		return fmt.Errorf("installed copies would refuse this: %w", err)
 	}
 	fmt.Println(string(data))
+	return nil
+}
+
+// check needs no private key. It compares a file with its signed description.
+func check(platform, version, tag, path, description string) error {
+	data, err := os.ReadFile(description)
+	if err != nil {
+		return err
+	}
+	update, err := manifest.Open(data, config.Keys, platform)
+	if err != nil {
+		return err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, file)
+	if err != nil {
+		return err
+	}
+	if update.Version != version || update.Tag != tag || update.File != filepath.Base(path) ||
+		update.Size != size || update.SHA256 != hex.EncodeToString(hash.Sum(nil)) {
+		return errors.New("the description belongs to another file or release")
+	}
 	return nil
 }
 

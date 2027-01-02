@@ -5,7 +5,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - desktop/release/**
       - desktop/updater/**
+      - .github/workflows/desktop-release.yml
       - .github/workflows/desktop-updater.yml
 
 permissions:
@@ -38,3 +40,5 @@ jobs:
           persist-credentials: false
       - run: go version && go vet ${{ matrix.packages }}
       - run: go test ${{ matrix.packages }}
+      - if: runner.os == 'Linux'
+        run: ../release/test_pc_release.py
