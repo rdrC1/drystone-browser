@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -271,7 +272,12 @@ func (e Engine) Register(source string) error {
 	if err := e.mutate(func(versions *state.Versions) error { *versions = state.Versions{}; return nil }); err != nil {
 		return err
 	}
-	return e.startTimer()
+	if err := e.startTimer(); err != nil {
+		// Without the timer's files, the launcher looks for updates itself.
+		log.Print("Can't set up a timer, so Drystone looks for updates while it runs: ", err)
+		return e.Unregister()
+	}
+	return nil
 }
 
 func unitFolder() (string, error) {
@@ -316,11 +322,16 @@ func (e Engine) startTimer() error {
 // Unregister ends the regular checks.
 func (e Engine) Unregister() error {
 	folder, err := unitFolder()
-	if err != nil || !exists(filepath.Join(folder, timer)) {
+	if err != nil || !exists(filepath.Join(folder, timer)) && !exists(filepath.Join(folder, service)) {
 		return err
 	}
 	exec.Command("systemctl", "--user", "disable", "--now", timer).Run()
-	err = errors.Join(os.Remove(filepath.Join(folder, timer)), os.Remove(filepath.Join(folder, service)))
+	err = nil
+	for _, name := range []string{timer, service} {
+		if problem := os.Remove(filepath.Join(folder, name)); !errors.Is(problem, fs.ErrNotExist) {
+			err = errors.Join(err, problem)
+		}
+	}
 	exec.Command("systemctl", "--user", "daemon-reload").Run()
 	return err
 }

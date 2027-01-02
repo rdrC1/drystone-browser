@@ -265,3 +265,34 @@ func TestLaunch(t *testing.T) {
 		})
 	}
 }
+
+func TestRegister(t *testing.T) {
+	for name, test := range map[string]struct {
+		refuses string
+		timer   bool
+	}{
+		"systemd works":      {"nothing", true},
+		"no systemd":         {"show-environment", false},
+		"systemd refuses it": {"enable", false},
+	} {
+		c := setUp(t)
+		tools := t.TempDir()
+		t.Setenv("PATH", tools+":"+os.Getenv("PATH"))
+		script := "#!/bin/sh\n[ \"$2\" != " + test.refuses + " ]\n"
+		os.WriteFile(filepath.Join(tools, "systemctl"), []byte(script), 0o755)
+		source := c.path("versions", older, updater)
+		os.WriteFile(source, []byte("new"), 0o755)
+		if err := c.Register(source); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if hasTimer() != test.timer {
+			t.Errorf("%s: timer %v", name, hasTimer())
+		}
+		if text, err := os.ReadFile(c.path("drystone")); string(text) != "new" {
+			t.Errorf("%s: launcher %q, %v", name, text, err)
+		}
+		if err := c.Unregister(); err != nil || hasTimer() {
+			t.Errorf("%s: still there, %v", name, err)
+		}
+	}
+}
