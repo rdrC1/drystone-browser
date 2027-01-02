@@ -128,7 +128,7 @@ jobs:
 
   compile:
     needs: again
-    if: "!cancelled() && needs.again.outputs.done != 'true'"
+    if: false  # test run only: never take the sixteen machines
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
