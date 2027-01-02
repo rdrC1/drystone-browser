@@ -106,3 +106,16 @@ index f478cec..2539311 100644
      --cr-menu-background-focus-color: var(--google-grey-700);
      --cr-menu-background-sheen: rgba(255, 255, 255, .06);  /* Only dark mode. */
      --cr-menu-shadow: rgba(0, 0, 0, .3) 0 1px 2px 0,
+diff --git a/ui/webui/resources/css/md_colors.css b/ui/webui/resources/css/md_colors.css
+index 14de642..ff6da01 100644
+--- a/ui/webui/resources/css/md_colors.css
++++ b/ui/webui/resources/css/md_colors.css
+@@ -13,7 +13,7 @@ html {
+ 
+ @media (prefers-color-scheme: dark) {
+   html {
+-    --md-background-color: rgb(32, 33, 36);  /* --google-grey-900 */
++    --md-background-color: #000;
+     --md-loading-message-color: #9AA0A6;  /* --google-grey-500 */
+     /* --cr-separator-line */
+     --md-toolbar-border: 1px solid rgba(255, 255, 255, .1);
