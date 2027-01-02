@@ -284,7 +284,7 @@ class Apps:
     folder = None
 
     @classmethod
-    def build(cls, name, code, key="own", package=APP, megabytes=1):
+    def build(cls, name, code, key="own", package=APP, megabytes=1, version=None):
         store = cls.folder / f"{key}.jks"
         if not store.exists():
             subprocess.run(["keytool", "-genkeypair", "-keystore", store, "-storepass",
@@ -295,7 +295,8 @@ class Apps:
         if not apk.exists():
             subprocess.run([HERE / "build.sh", apk, str(code), store, package], check=True,
                            capture_output=True,
-                           env={**os.environ, "EXTRA_MB": str(megabytes)})
+                           env={**os.environ, "EXTRA_MB": str(megabytes),
+                                **({"VERSION_NAME": version} if version else {})})
         return apk
 
     @classmethod
@@ -490,6 +491,15 @@ def outdated():
     press("Show updates")
     wait("page", lambda: "1.0.0.1" in screen())
     print("ok: warns in the browser when updates do not arrive", flush=True)
+
+
+def full_version():
+    """The page tells two releases of the same Chromium apart."""
+    for code, shown in [(815411200, "159.0.8154.112"), (815411201, "159.0.8154.112-1")]:
+        fresh(Apps.build(f"release-{code}", code, version="159.0.8154.112"))
+        text = page()
+        assert re.search(rf"Installed: {re.escape(shown)}(?![-\d])", text), words(text)
+    print("ok: shows which release of a Chromium version is installed", flush=True)
 
 
 def bad_descriptions():
@@ -743,7 +753,7 @@ def question_waits():
 SILENT = [question_waits, on_close, on_close_later, silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
           interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
-          bad_descriptions, asks, offered]
+          bad_descriptions, asks, offered, full_version]
 
 
 def main():
