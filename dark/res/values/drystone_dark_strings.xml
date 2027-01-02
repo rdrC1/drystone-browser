@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Drystone Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
 <resources>
     <string name="drystone_pitch_black">Pitch black</string>
-    <string name="drystone_pitch_black_summary">Use true black when the browser is dark</string>
+    <string name="drystone_pitch_black_summary">Use pure black when the browser is dark</string>
     <string name="drystone_darken_websites">Darken light websites</string>
-    <string name="drystone_black_lines">With thin edges</string>
-    <string name="drystone_black_lines_summary">Menus and fields stay black and get a thin line</string>
+    <string name="drystone_black_lines">Thin outlines</string>
+    <string name="drystone_black_lines_summary">Menus and fields stay black and have a thin outline</string>
 </resources>

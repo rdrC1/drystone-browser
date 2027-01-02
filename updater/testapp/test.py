@@ -632,7 +632,7 @@ def offered():
     wait("update", lambda: installed() == 2)
     time.sleep(10)
     front = in_front()
-    told = "Tap to go back to your tabs" in shell("dumpsys notification --noredact")
+    told = "Tap to return to your tabs" in shell("dumpsys notification --noredact")
     print(f"After the update: {front} in front, notification: {told}", flush=True)
     assert "BrowserActivity" in front or told
     shell("input keyevent HOME")
