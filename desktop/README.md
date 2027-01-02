@@ -26,7 +26,7 @@ On Linux (x86-64 Ubuntu 24.04, 16 GB of memory, 70 GB of free disk):
     desktop/linux/package.py <folder of the build> <folder for the archive>
 
 Unpack the archive and run its `install.sh`. It installs into `~/.local/share/drystone` and adds
-the menu entry. On Ubuntu 23.10 and newer it asks for the password once, for the rule that
+the menu entry. From then on it updates itself, see `updater/README.md`. On Ubuntu 23.10 and newer it asks for the password once, for the rule that
 Chromium's sandbox needs there.
 
 ## What differs from the phone app

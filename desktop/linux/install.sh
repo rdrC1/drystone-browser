@@ -11,6 +11,7 @@ menu=$data/applications/drystone.desktop
 profile=/etc/apparmor.d/drystone-$(id -un)
 
 if [ "${1:-}" = --remove ]; then
+  if [ -x "$home/updater/drystone-updater" ]; then "$home/updater/drystone-updater" --unregister; fi
   rm -rf "$home" "$menu"
   if [ -f "$profile" ]; then
     echo "To remove the sandbox rule as well: sudo apparmor_parser -R $profile && sudo rm $profile"
@@ -35,6 +36,8 @@ cp -r "$here" "$target.new"
 rm -rf "$target"
 mv "$target.new" "$target"
 ln -sfn "versions/$version" "$home/current"
+# Installs the launcher $home/drystone, and looks for updates from now on.
+"$target/drystone-updater" --register
 # Keep this version and the one before it, which is the way back if this one fails.
 for old in "$home"/versions/*; do
   if [ "$old" != "$target" ] && [ "$old" != "$home/$previous" ]; then rm -rf "$old"; fi
@@ -60,7 +63,7 @@ cat > "$menu" << ENTRY
 Type=Application
 Name=Drystone
 GenericName=Web Browser
-Exec=env CHROME_DESKTOP=drystone.desktop "$home/current/drystone" %U
+Exec="$home/drystone" %U
 Icon=$home/current/icon.png
 Terminal=false
 StartupNotify=true
@@ -71,10 +74,10 @@ Actions=new-window;private-window;
 
 [Desktop Action new-window]
 Name=New window
-Exec=env CHROME_DESKTOP=drystone.desktop "$home/current/drystone" --new-window
+Exec="$home/drystone" --new-window
 
 [Desktop Action private-window]
 Name=New private window
-Exec=env CHROME_DESKTOP=drystone.desktop "$home/current/drystone" --incognito
+Exec="$home/drystone" --incognito
 ENTRY
 echo "Drystone $version is installed. It is in your app menu."

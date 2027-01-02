@@ -1,2 +1,5 @@
 target_os = "linux"
 target_cpu = "x64"
+
+# The browser says when the updater has installed a new version.
+enable_update_notifications = true
