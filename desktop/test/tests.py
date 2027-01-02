@@ -1,5 +1,6 @@
 """The tests. Each has a way to break the browser (sabotage) that it must notice."""
 
+import os
 import pathlib
 import subprocess
 import time
@@ -324,9 +325,18 @@ def no_warning_bar(env):
     check(height < 115, f"a bar under the address bar takes room ({height} px above the page)")
 
 
+def other_desktop_name(env):
+    env.desktop = "chromium-browser.desktop"
+
+
 # The window must carry the name that the menu entry names, or the taskbar shows it as another program.
-@test(quick=True)
+@test(quick=True, sabotage=other_desktop_name)
 def window_name(env):
-    window = env.start(plain=True).focus()
+    # The menu entry of install.sh starts the browser with this variable.
+    os.environ["CHROME_DESKTOP"] = getattr(env, "desktop", "drystone.desktop")
+    try:
+        window = env.start(plain=True).focus()
+    finally:
+        del os.environ["CHROME_DESKTOP"]
     names = subprocess.run(["xprop", "-id", window, "WM_CLASS"], capture_output=True, text=True).stdout
     check('"drystone"' in names.lower(), "window class is " + names.split("=")[-1].strip())
