@@ -4,8 +4,10 @@
 package windows
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -41,12 +43,22 @@ const (
 	onlyText = 0x2 | 0x4 | 0x10000000
 )
 
-func text(value string) uintptr {
+// text returns a pointer, because Go only keeps memory until the end of a call if the pointer becomes a
+// number within the call itself: uintptr(unsafe.Pointer(text(x))).
+func text(value string) *uint16 {
 	pointer, err := syscall.UTF16PtrFromString(value)
 	if err != nil {
 		pointer = new(uint16)
 	}
-	return uintptr(unsafe.Pointer(pointer))
+	return pointer
+}
+
+// checkKey refuses what Windows would take for all settings of the user.
+func checkKey(key string) error {
+	if strings.Trim(key, `\`) == "" || strings.ContainsRune(key, 0) {
+		return fmt.Errorf("not a key of the registry: %q", key)
+	}
+	return nil
 }
 
 func result(code uintptr) error {
@@ -58,9 +70,12 @@ func result(code uintptr) error {
 
 // Value reads a text from the registry. It is empty if there is none.
 func Value(root syscall.Handle, key, name string) (string, error) {
+	if err := checkKey(key); err != nil {
+		return "", err
+	}
 	buffer := make([]uint16, 32<<10)
 	size := uint32(len(buffer) * 2)
-	code, _, _ := regGetValue.Call(uintptr(root), text(key), text(name), onlyText, 0,
+	code, _, _ := regGetValue.Call(uintptr(root), uintptr(unsafe.Pointer(text(key))), uintptr(unsafe.Pointer(text(name))), onlyText, 0,
 		uintptr(unsafe.Pointer(&buffer[0])), uintptr(unsafe.Pointer(&size)))
 	if syscall.Errno(code) == notFound {
 		return "", nil
@@ -73,18 +88,24 @@ func Value(root syscall.Handle, key, name string) (string, error) {
 
 // SetValue writes a text for the current user.
 func SetValue(key, name, value string) error {
+	if err := checkKey(key); err != nil {
+		return err
+	}
 	data, err := syscall.UTF16FromString(value)
 	if err != nil {
 		return err
 	}
-	code, _, _ := regSetKeyValue.Call(uintptr(syscall.HKEY_CURRENT_USER), text(key), text(name),
+	code, _, _ := regSetKeyValue.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(text(key))), uintptr(unsafe.Pointer(text(name))),
 		syscall.REG_SZ, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)*2))
 	return result(code)
 }
 
 // DeleteValue removes a value of the current user.
 func DeleteValue(key, name string) error {
-	code, _, _ := regDeleteKeyValue.Call(uintptr(syscall.HKEY_CURRENT_USER), text(key), text(name))
+	if err := checkKey(key); err != nil {
+		return err
+	}
+	code, _, _ := regDeleteKeyValue.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(text(key))), uintptr(unsafe.Pointer(text(name))))
 	if syscall.Errno(code) == notFound {
 		return nil
 	}
@@ -93,7 +114,10 @@ func DeleteValue(key, name string) error {
 
 // DeleteKey removes a key of the current user with everything in it.
 func DeleteKey(key string) error {
-	code, _, _ := regDeleteTree.Call(uintptr(syscall.HKEY_CURRENT_USER), text(key))
+	if err := checkKey(key); err != nil {
+		return err
+	}
+	code, _, _ := regDeleteTree.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(text(key))))
 	if syscall.Errno(code) == notFound {
 		return nil
 	}

@@ -80,6 +80,10 @@ func (r role) play(self string, program []byte) int {
 		if slices.Equal(arguments, []string{"run"}) {
 			os.WriteFile(filepath.Join(filepath.Dir(self), "ran"), nil, 0o600)
 		}
+		if r.Updater == "wait" {
+			time.Sleep(4 * time.Second)
+			r.Updater = ""
+		}
 		fmt.Println(r.Updater)
 		if r.Updater == "" {
 			return 1
@@ -276,6 +280,9 @@ func TestUpdate(t *testing.T) {
 				}
 				// The way back is still there for the next update.
 				c.clean()
+				if again, _ := filepath.Glob(c.path("state", "download-*")); (len(again) == 1) == test.broken {
+					t.Errorf("downloads: %q", again)
+				}
 				if !exists(c.installer(older)) || exists(c.installer(newer)) || exists(c.marker(newer)) {
 					t.Error("clean leaves the wrong files")
 				}
@@ -334,6 +341,96 @@ func TestUpdateWhileRunning(t *testing.T) {
 		t.Error(err)
 	}
 	c.expect(t, older)
+}
+
+// openAs opens a data folder as the browser does.
+func openAs(t *testing.T, folder string) (end func()) {
+	t.Helper()
+	name, _ := syscall.UTF16PtrFromString(filepath.Join(folder, "lockfile"))
+	file, err := syscall.CreateFile(name, syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ, nil, syscall.CREATE_ALWAYS,
+		syscall.FILE_ATTRIBUTE_NORMAL|0x04000000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() { syscall.CloseHandle(file) }
+}
+
+// The new version is there before it is tested, so somebody can use it while the test fails.
+func TestUsedBeforeTheTestFails(t *testing.T) {
+	for _, name := range []string{"open", "closed again", "proven"} {
+		t.Run(name, func(t *testing.T) {
+			c := setUp(t)
+			c.announce(t, role{Version: newer, Page: shows, Updater: "wait"})
+			result := make(chan error)
+			go func() { result <- c.Run(context.Background(), true) }()
+			for now := ""; now != newer; now, _ = c.Current() {
+				time.Sleep(20 * time.Millisecond)
+			}
+			database, _ := os.ReadFile("testdata/web-data.db")
+			folder := t.TempDir()
+			file := filepath.Join(folder, "Default", "Web Data")
+			os.MkdirAll(filepath.Dir(file), 0o700)
+			os.WriteFile(file, database, 0o600)
+			if err := profile.Save(folder, c.copies(newer, folder)); err != nil {
+				t.Fatal(err)
+			}
+			os.WriteFile(file, []byte("newer"), 0o600)
+			end := openAs(t, folder)
+			switch name {
+			case "closed again":
+				end()
+			case "proven":
+				c.proven(newer)
+			}
+			if err := <-result; err == nil || !strings.Contains(err.Error(), "new updater does not work") {
+				t.Error(err)
+			}
+			c.clean()
+			data, _ := os.ReadFile(file)
+			switch name {
+			case "open":
+				c.expect(t, newer)
+				if versions := c.versions(); versions.Unproven != newer || len(c.allCopies(newer)) != 1 ||
+					!exists(c.marker(newer)) || !exists(c.installer(older)) {
+					t.Errorf("not protected any more: %+v", versions)
+				}
+				end()
+			case "closed again":
+				c.expect(t, older)
+				if !bytes.Equal(data, database) {
+					t.Error("the database was not put back")
+				}
+			case "proven":
+				c.expect(t, newer)
+				end()
+			}
+			if kept, _ := os.ReadFile(c.path(updater)); string(kept) != "old updater" {
+				t.Error("the updater was replaced")
+			}
+		})
+	}
+}
+
+// Nothing starts while another process goes back.
+func TestLaunchWaits(t *testing.T) {
+	c := setUp(t)
+	c.put(role{Version: newer, Page: shows, Updater: newer})
+	state.Save(c.versionsFile(), state.Versions{Previous: older, Unproven: newer})
+	unlock, err := state.Lock(c.path("state", "versions.lock"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool)
+	go func() { launch(c, "--incognito"); close(done) }()
+	time.Sleep(2 * time.Second)
+	if exists(c.application("starts")) {
+		t.Error("started in between")
+	}
+	unlock()
+	<-done
+	if !exists(c.application("starts")) {
+		t.Error("never started")
+	}
 }
 
 func launch(c *computer, raw string) {
@@ -452,13 +549,7 @@ func TestFoldersStayApart(t *testing.T) {
 		}
 		os.WriteFile(filepath.Join(folder, "Default", "Web Data"), []byte("newer"), 0o600)
 	}
-	// As the browser opens it.
-	name, _ := syscall.UTF16PtrFromString(filepath.Join(folders["in use"], "lockfile"))
-	file, err := syscall.CreateFile(name, syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ, nil, syscall.CREATE_ALWAYS,
-		syscall.FILE_ATTRIBUTE_NORMAL|0x04000000, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	end := openAs(t, folders["in use"])
 	// Left over after a power cut.
 	os.WriteFile(filepath.Join(folders["free"], "lockfile"), nil, 0o600)
 	c.putBack(newer)
@@ -468,7 +559,7 @@ func TestFoldersStayApart(t *testing.T) {
 			t.Errorf("%s: %d bytes", owner, len(data))
 		}
 	}
-	syscall.CloseHandle(file)
+	end()
 	if inUse(folders["in use"]) {
 		t.Error("still in use after the end of the browser")
 	}

@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -53,7 +54,7 @@ func Proxy(address string) (proxies, exceptions string) {
 		return proxies, exceptions
 	}
 	// Direct connections for the session itself, so that only the user's settings count.
-	session, _, _ := winHTTPOpen.Call(text("Drystone"), 1, 0, 0, 0)
+	session, _, _ := winHTTPOpen.Call(uintptr(unsafe.Pointer(text("Drystone"))), 1, 0, 0, 0)
 	if session == 0 {
 		return proxies, exceptions
 	}
@@ -75,7 +76,7 @@ func Proxy(address string) (proxies, exceptions string) {
 func proxyFromScript(session uintptr, address, script string) (proxies, exceptions string, ok bool) {
 	var options struct {
 		flags, detect  uint32
-		script         uintptr
+		script         *uint16
 		reserved       uintptr
 		reserved2      uint32
 		logonIfRefused int32
@@ -89,7 +90,8 @@ func proxyFromScript(session uintptr, address, script string) (proxies, exceptio
 		access              uint32
 		proxies, exceptions uintptr
 	}
-	worked, _, _ := getProxyForURL.Call(session, text(address), uintptr(unsafe.Pointer(&options)), uintptr(unsafe.Pointer(&found)))
+	worked, _, _ := getProxyForURL.Call(session, uintptr(unsafe.Pointer(text(address))), uintptr(unsafe.Pointer(&options)), uintptr(unsafe.Pointer(&found)))
+	runtime.KeepAlive(&options) // And with it the address of the script.
 	if worked == 0 {
 		return "", "", false
 	}

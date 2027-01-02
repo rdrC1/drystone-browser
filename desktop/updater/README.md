@@ -58,6 +58,8 @@ installer have to do, which is not in the browser yet:
    changes the current folder. If the file is there and `DRYSTONE_STARTED` is not set, it runs
    `Updater\drystone-updater.exe start <its arguments, exactly as written>` and ends. If that program
    can't be started, it goes on.
+   If `Updater\drystone-updater.exe` is missing, it runs
+   `Application\<version>\drystone-updater.exe --register`, which puts it back.
 3. It removes `DRYSTONE_STARTED` from its environment, so that a restarted browser comes back here.
 
 The updater then copies the databases, starts the browser, and watches it for a minute, as on Linux.

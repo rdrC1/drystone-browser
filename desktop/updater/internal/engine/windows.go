@@ -49,6 +49,8 @@ const (
 	unpacked = 1500 << 20
 )
 
+var errSlow = errors.New("the installer does not come to an end")
+
 // errOffline says nothing about the new version. It is tried again later.
 var errOffline = errors.New("lost the connection while testing the new version")
 
@@ -114,7 +116,11 @@ func (e Engine) install(ctx context.Context, update *manifest.Update, file, curr
 		return err
 	}
 	if err := e.runInstaller(update.Version); err != nil {
+		if errors.Is(err, errSlow) {
+			return err // It can still come to an end, so the new version stays under trial.
+		}
 		if now, _ := e.Current(); now != update.Version {
+			os.Rename(e.installer(update.Version), file) // Not to download it again.
 			os.Remove(e.marker(update.Version))
 			return errors.Join(err, e.mutate(func(versions *state.Versions) error { *versions = before; return nil }))
 		}
@@ -123,10 +129,16 @@ func (e Engine) install(ctx context.Context, update *manifest.Update, file, curr
 	}
 	if err := e.try(ctx, update.Version, testWorks); err != nil {
 		return errors.Join(err, e.mutate(func(versions *state.Versions) error {
+			if versions.Unproven != update.Version {
+				// Somebody has used it for a while already, and the databases from before are gone. The
+				// updater from before stays as well, and can replace this version.
+				return nil
+			}
 			broken := versions.Broken
 			problem := e.giveUp(versions, update.Version)
 			if problem == nil && errors.Is(err, errOffline) {
 				versions.Broken = broken
+				os.Rename(e.installer(update.Version), file)
 			}
 			return problem
 		}))
@@ -148,7 +160,7 @@ func (e Engine) runInstaller(version string, arguments ...string) error {
 	case err = <-done:
 	case <-time.After(installerTime):
 		// Ending it halfway would do more harm.
-		return errors.New("the installer does not come to an end")
+		return errSlow
 	}
 	if err != nil {
 		return fmt.Errorf("the installer failed: %w", err)
@@ -401,6 +413,9 @@ func hasTask() bool {
 
 // Unregister is called when Drystone is removed. Nothing of the updater stays.
 func (e Engine) Unregister() error {
+	if !exists(e.application()) {
+		return errors.New("this is not the folder of an installation")
+	}
 	err := windows.DeleteValue(runKey, "Drystone Update")
 	if hasTask() {
 		name, _, _ := taskName()

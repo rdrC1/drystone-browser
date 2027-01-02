@@ -93,11 +93,19 @@ func (e Engine) crashed(version string) (again bool, err error) {
 	return again, err
 }
 
+var errInUse = errors.New("not going back to the version before while a browser is open")
+
 // giveUp goes back to the version before. This one is never installed again.
 func (e Engine) giveUp(versions *state.Versions, version string) error {
 	previous := versions.Previous
 	if previous == "" || !e.canGoBack(previous) {
 		return errors.New("there is no version to go back to")
+	}
+	// The version before would delete databases that it can't use, so all of them must be put back first.
+	for _, copies := range e.allCopies(version) {
+		if data, err := profile.Folder(copies); err == nil && e.inUse(data) {
+			return errInUse
+		}
 	}
 	e.putBack(version)
 	if err := e.switchTo(previous); err != nil {

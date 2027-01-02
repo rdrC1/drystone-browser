@@ -64,7 +64,7 @@ func (j Job) Close() error { return syscall.CloseHandle(syscall.Handle(j)) }
 // FreeSpace is what the user may still write to the disk of a folder.
 func FreeSpace(folder string) (int64, error) {
 	var free int64
-	if ok, _, err := getDiskFreeSpace.Call(text(folder), uintptr(unsafe.Pointer(&free)), 0, 0); ok == 0 {
+	if ok, _, err := getDiskFreeSpace.Call(uintptr(unsafe.Pointer(text(folder))), uintptr(unsafe.Pointer(&free)), 0, 0); ok == 0 {
 		return 0, err
 	}
 	return free, nil

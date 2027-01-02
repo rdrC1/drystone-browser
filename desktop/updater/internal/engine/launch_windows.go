@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,15 +24,23 @@ import (
 func (e Engine) Launch(arguments []string, raw string) (int, error) {
 	data := dataFolder(arguments)
 	for {
+		// Nobody goes back to another version between this look and the start.
+		unlock, err := state.Lock(e.path("state", "versions.lock"), true)
+		if err != nil {
+			return 0, errors.Join(err, e.browser(arguments, raw).Start())
+		}
 		version, err := e.Current()
 		if err != nil {
+			unlock()
 			return 0, errors.Join(err, e.browser(arguments, raw).Start())
 		}
 		var versions state.Versions
 		if err := state.Load(e.versionsFile(), &versions); err != nil {
+			unlock()
 			return 0, errors.Join(err, e.browser(arguments, raw).Start())
 		}
 		if versions.Unproven != version {
+			defer unlock()
 			// Otherwise every start would take the long way.
 			os.Remove(e.marker(version))
 			return 0, e.browser(arguments, raw).Start()
@@ -46,7 +55,7 @@ func (e Engine) Launch(arguments []string, raw string) (int, error) {
 				log.Print("Can't copy the browser's databases: ", err)
 			}
 		}
-		code, crashed := e.watch(version, e.browser(arguments, raw))
+		code, crashed := e.watch(version, e.browser(arguments, raw), data, sync.OnceFunc(unlock))
 		if !crashed {
 			return code, nil
 		}
@@ -73,21 +82,35 @@ func (e Engine) browser(arguments []string, raw string) *exec.Cmd {
 	return command
 }
 
-// watch waits until the version crashes, ends or has proven itself.
-func (e Engine) watch(version string, command *exec.Cmd) (code int, crashed bool) {
+// watch waits until the version crashes, ends or has proven itself. It unlocks the versions as soon as
+// everybody can see that the browser uses its data.
+func (e Engine) watch(version string, command *exec.Cmd, data string, unlock func()) (code int, crashed bool) {
 	if err := command.Start(); err != nil {
+		unlock()
 		return 1, true
 	}
 	done := make(chan error, 1)
 	go func() { done <- command.Wait() }()
-	select {
-	case <-time.After(config.Proven):
-		e.proven(version)
-		os.Remove(e.marker(version))
-		return 0, false
-	case <-done:
-		code = command.ProcessState.ExitCode()
-		return code, isCrash(uint32(code))
+	works := time.After(config.Proven)
+	look := time.NewTicker(100 * time.Millisecond)
+	defer look.Stop()
+	for begin := time.Now(); ; {
+		select {
+		case <-look.C:
+			if data == "" || inUse(data) || time.Since(begin) > 10*time.Second {
+				unlock()
+				look.Stop()
+			}
+		case <-works:
+			unlock()
+			e.proven(version)
+			os.Remove(e.marker(version))
+			return 0, false
+		case <-done:
+			unlock()
+			code = command.ProcessState.ExitCode()
+			return code, isCrash(uint32(code))
+		}
 	}
 }
 
