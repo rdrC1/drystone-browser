@@ -229,7 +229,7 @@ void DatabaseManager::OnUnpacked(size_t index,
                                  std::unique_ptr<DangerList> list) {
   File& file = files_[index];
   const int64_t now =
-      static_cast<int64_t>(base::Time::Now().InSecondsSinceUnixEpoch());
+      static_cast<int64_t>(base::Time::Now().InSecondsFSinceUnixEpoch());
   if (!list || !list->MayReplace(file.list.get(), now)) {
     return;
   }

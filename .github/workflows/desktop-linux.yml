@@ -43,7 +43,10 @@ jobs:
         run: |
           . scripts/environment.sh "$WORK"
           status=0
-          desktop/build/build.py "$WORK" again || status=$?
+          # The features branch may have one machine only, however long that one takes.
+          how=again
+          if [ "$GITHUB_REF_NAME" = claude/project-thread-ev5e44 ]; then how=finish; fi
+          desktop/build/build.py "$WORK" "$how" || status=$?
           case $status in
             0) echo "done=true" >> "$GITHUB_OUTPUT" ;;
             75) echo "::notice::Too much changed for one machine." ;;
@@ -51,6 +54,17 @@ jobs:
           esac
       - uses: ./.github/actions/desktop-linux-keep
         if: steps.build.outputs.done
+      # After a mistake, the next build needs only what did not compile.
+      - name: Pack the compiled files
+        if: failure() && env.WORK
+        run: tar -cf "$RUNNER_TEMP/linux-compiled.tar" -C "$WORK" ccache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && env.WORK
+        with:
+          name: linux-compiled
+          path: ${{ runner.temp }}/linux-compiled.tar
+          compression-level: 0
+          retention-days: 14
 
   compile:
     needs: again
