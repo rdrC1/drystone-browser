@@ -92,7 +92,7 @@ func (e Engine) store(file, version string) error {
 	if err := os.MkdirAll(e.path("state", "installers"), 0o700); err != nil {
 		return err
 	}
-	return os.Rename(file, e.installer(version))
+	return state.Rename(file, e.installer(version))
 }
 
 func (e Engine) install(ctx context.Context, update *manifest.Update, file, current string) error {
@@ -120,7 +120,7 @@ func (e Engine) install(ctx context.Context, update *manifest.Update, file, curr
 			return err // It can still come to an end, so the new version stays under trial.
 		}
 		if now, _ := e.Current(); now != update.Version {
-			os.Rename(e.installer(update.Version), file) // Not to download it again.
+			state.Rename(e.installer(update.Version), file) // Not to download it again.
 			os.Remove(e.marker(update.Version))
 			return errors.Join(err, e.mutate(func(versions *state.Versions) error { *versions = before; return nil }))
 		}
@@ -138,7 +138,7 @@ func (e Engine) install(ctx context.Context, update *manifest.Update, file, curr
 			problem := e.giveUp(versions, update.Version)
 			if problem == nil && errors.Is(err, errOffline) {
 				versions.Broken = broken
-				os.Rename(e.installer(update.Version), file)
+				state.Rename(e.installer(update.Version), file)
 			}
 			return problem
 		}))
@@ -221,11 +221,11 @@ func (e Engine) replaceUpdater(source string) error {
 		return err
 	}
 	old := e.path("state", fmt.Sprintf("updater-old-%d", time.Now().UnixNano()))
-	if err := os.Rename(target, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := state.Rename(target, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(fresh, target); err != nil {
-		return errors.Join(err, os.Rename(old, target))
+	if err := state.Rename(fresh, target); err != nil {
+		return errors.Join(err, state.Rename(old, target))
 	}
 	return nil
 }

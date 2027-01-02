@@ -319,20 +319,48 @@ func (e Engine) Unregister() error {
 	return err
 }
 
+// look is how often Stay looks whether the browser still runs.
+var look = 5 * time.Second
+
 // Stay checks again and again as long as the browser runs, for systems without systemd.
 func (e Engine) Stay(ctx context.Context) error {
-	unlock, err := state.Lock(e.path("state", "stay.lock"), false)
-	if err != nil {
-		return nil
+	for {
+		unlock, err := state.Lock(e.path("state", "stay.lock"), false)
+		if err != nil {
+			return nil
+		}
+		e.untilClosed(ctx)
+		unlock()
+		// A browser that started just now found the lock taken, and counts on this process.
+		time.Sleep(look)
+		if !running(e.path("versions")) {
+			return nil
+		}
 	}
-	defer unlock()
+}
+
+// untilClosed ends a download when the browser is closed, but not an installation.
+func (e Engine) untilClosed(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		defer cancel()
+		// This starts a little before the browser, and a browser can restart itself.
+		for missing := 0; missing < 3 && ctx.Err() == nil; missing++ {
+			time.Sleep(look)
+			if running(e.path("versions")) {
+				missing = -1
+			}
+		}
+	}()
 	for {
 		if err := e.Run(ctx, false); err != nil {
 			log.Print(err)
 		}
-		time.Sleep(10 * time.Minute)
-		if !running(e.path("versions")) {
-			return nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Minute):
 		}
 	}
 }

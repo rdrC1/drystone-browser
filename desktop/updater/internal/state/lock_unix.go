@@ -11,7 +11,10 @@ import (
 // ErrLocked means that another process of ours is at it.
 var ErrLocked = errors.New("another process is already at it")
 
-var rename = os.Rename
+// Rename and Remove only differ on Windows.
+func Rename(from, to string) error { return os.Rename(from, to) }
+
+func Remove(path string) error { return os.Remove(path) }
 
 // Lock takes a lock that ends with the process at the latest.
 func Lock(path string, wait bool) (unlock func(), err error) {

@@ -620,6 +620,13 @@ func TestReplaceTheRunningUpdater(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "new")
 	os.WriteFile(source, []byte("new"), 0o700)
+	// As a virus scanner that looks at it.
+	name, _ := syscall.UTF16PtrFromString(c.path(updater))
+	file, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(time.Second, func() { syscall.CloseHandle(file) })
 	if err := c.replaceUpdater(source); err != nil {
 		t.Error(err)
 	}
