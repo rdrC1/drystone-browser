@@ -76,7 +76,7 @@ index 62ecdd2..606eb73 100644
  
  <if expr="not is_chromeos">
 diff --git a/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts b/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
-index cf9a23f..045d21c 100644
+index cf9a23f..0ae4f40 100644
 --- a/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
 +++ b/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
 @@ -19,7 +19,7 @@ export function getHtml(this: SettingsSecurityPageElement) {
@@ -118,7 +118,7 @@ index cf9a23f..045d21c 100644
      </cr-link-row>
    ` : ''}
  
-+  <settings-toggle-button id="drystoneWebgpu" class="hr"
++  <settings-toggle-button id="drystoneWebgpu" class="cr-row"
 +      pref-key="drystone.webgpu_allowed"
 +      label="$i18n{drystoneWebgpu}"
 +      sub-label="$i18n{drystoneWebgpuSub}">

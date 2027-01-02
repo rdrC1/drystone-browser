@@ -60,8 +60,11 @@ function glyph() {
   fs.writeFileSync(path.join(out, 'product_logo_animation.svg'), badge(192) + '\n');
   await browser.close();
   const mark = glyph();
+  // The last two are the chip in the address bar of the browser's own pages.
   for (const [file, text] of [['components/vector_icons/chromium/product.icon', mark.icon],
-    ['ui/webui/resources/images/chrome_logo_dark.svg', mark.svg]]) {
+    ['ui/webui/resources/images/chrome_logo_dark.svg', mark.svg],
+    ['components/omnibox/browser/vector_icons/chrome_product.icon', mark.icon],
+    ['components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon', mark.icon]]) {
     const target = path.join(__dirname, 'overlay', file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, text);
