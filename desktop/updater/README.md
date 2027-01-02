@@ -1,7 +1,7 @@
 # Updater for PC
 
 One small program in Go, apart from the browser. It looks for updates, checks them, and starts the
-browser. Linux works, Windows is not written yet. There is no key and no release, so a normal build
+browser. On Windows it has never met a real build of Drystone, only stand-ins. There is no key and no release, so a normal build
 refuses every update and does not ask for any.
 
 ## How an update gets in
@@ -27,7 +27,7 @@ do not lead back.
 On Linux, a user timer of systemd runs it every hour, and it asks every 6 to 8 hours. Without
 systemd, it runs while the browser does. Requests say nothing about the computer.
 
-## Folder of an installation
+## Folder of an installation (Linux)
 
 | Path | What it is |
 | --- | --- |
@@ -36,6 +36,31 @@ systemd, it runs while the browser does. Requests say nothing about the computer
 | `versions/<version>/` | The browser. The previous version stays |
 | `current` | Link to the version that starts |
 | `state/` | What the updater remembers |
+
+## What differs on Windows
+
+Chromium's own installer puts a version into place, beside a running one if necessary, so a version can
+only be tested after that. If it fails, the installer of the version before runs with `--allow-downgrade`.
+That is why `Updater\state\installers` keeps the installer of the current version. For somebody who
+installed Drystone by hand, the first check downloads it once more.
+
+`%LOCALAPPDATA%\Drystone\Updater\` holds `drystone-updater.exe` and `state\`. A task of Windows runs it
+every hour, without an administrator. If Windows refuses the task, it runs at each sign-in. It uses the
+proxy settings of Windows, also automatic ones, but can't sign in to a proxy.
+
+Shortcuts and links start `chrome.exe` directly, so there is no launcher. What the browser and its
+installer have to do, which is not in the browser yet:
+
+1. The installer writes its version to `pv` in `HKCU\Software\Drystone`. It puts `drystone-updater.exe`
+   into `Application\<version>\`, and runs it from there with `--register` after an installation, and with
+   `--unregister` before it removes Drystone.
+2. `chrome.exe` looks for `Updater\state\unproven-<its version>` when it starts as the browser, before it
+   changes the current folder. If the file is there and `DRYSTONE_STARTED` is not set, it runs
+   `Updater\drystone-updater.exe start <its arguments, exactly as written>` and ends. If that program
+   can't be started, it goes on.
+3. It removes `DRYSTONE_STARTED` from its environment, so that a restarted browser comes back here.
+
+The updater then copies the databases, starts the browser, and watches it for a minute, as on Linux.
 
 ## Signing
 
@@ -48,6 +73,9 @@ do with the key of the phone app.
 `go test ./...` takes seconds. `test/real.py <package.tar.xz> <folder>` updates a real package with
 throwaway keys, under `xvfb-run` and as an ordinary user. With the folder of a newer Chrome as the
 third argument, it also goes back from that version.
+
+On Windows, the tests use a copy of themselves as installer, browser and updater, with a real registry, a
+real task and real processes. The test of the proxy settings changes them, so it only runs on GitHub.
 
 `vendor/` holds [ulikunitz/xz](https://github.com/ulikunitz/xz) 0.5.18 (BSD licence), which unpacks
 the Linux package.

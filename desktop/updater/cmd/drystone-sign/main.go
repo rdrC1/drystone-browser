@@ -10,6 +10,7 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -79,6 +80,11 @@ func sign(platform, version, tag, path string) error {
 			return err
 		}
 	}
+	if strings.HasSuffix(path, ".exe") {
+		if err := names(path, version); err != nil {
+			return err
+		}
+	}
 	data, err := manifest.Seal(manifest.Update{
 		Platform: platform, Version: version, Tag: tag, File: filepath.Base(path), Size: size,
 		SHA256: hex.EncodeToString(hash.Sum(nil)), Unpacked: unpacked, Issued: time.Now().UTC().Truncate(time.Second),
@@ -116,6 +122,22 @@ func check(platform, version, tag, path, description string) error {
 	if update.Version != version || update.Tag != tag || update.File != filepath.Base(path) ||
 		update.Size != size || update.SHA256 != hex.EncodeToString(hash.Sum(nil)) {
 		return errors.New("the description belongs to another file or release")
+	}
+	return nil
+}
+
+// names looks for the version in an installer for Windows, which has it in its description as UTF-16.
+func names(path, version string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	text := []byte{0, 0}
+	for _, letter := range version {
+		text = append(text, byte(letter), 0)
+	}
+	if !bytes.Contains(data, append(text, 0, 0)) {
+		return fmt.Errorf("the installer is not for %s", version)
 	}
 	return nil
 }

@@ -130,7 +130,7 @@ func (e Engine) update(ctx context.Context, known *state.Updates) error {
 		return err
 	}
 	if manifest.Compare(update.Version, current) <= 0 {
-		return nil
+		return e.keep(ctx, update, current)
 	}
 	var versions state.Versions
 	if err := state.Load(e.versionsFile(), &versions); err != nil {
@@ -141,20 +141,31 @@ func (e Engine) update(ctx context.Context, known *state.Updates) error {
 	}
 
 	log.Printf("Updating from %s to %s", current, update.Version)
-	part := e.path("state", "download-"+update.SHA256[:16])
-	e.removeOtherDownloads(part)
-	if err := enoughSpace(e.Root, update.Size+update.Unpacked); err != nil {
+	part, err := e.download(ctx, update)
+	if err != nil {
 		return err
-	}
-	address := config.Downloads + update.Tag + "/" + update.File
-	if err := fetch.File(ctx, address, part, update.Size, update.SHA256); err != nil {
-		return fmt.Errorf("can't download %s: %w", update.Version, err)
 	}
 	if err := e.install(ctx, update, part, current); err != nil {
 		return fmt.Errorf("%w %s: %w", errInstall, update.Version, err)
 	}
 	log.Printf("%s is installed", update.Version)
-	return os.Remove(part)
+	if err := os.Remove(part); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (e Engine) download(ctx context.Context, update *manifest.Update) (string, error) {
+	part := e.path("state", "download-"+update.SHA256[:16])
+	e.removeOtherDownloads(part)
+	if err := enoughSpace(e.Root, update.Size+update.Unpacked); err != nil {
+		return "", err
+	}
+	address := config.Downloads + update.Tag + "/" + update.File
+	if err := fetch.File(ctx, address, part, update.Size, update.SHA256); err != nil {
+		return "", fmt.Errorf("can't download %s: %w", update.Version, err)
+	}
+	return part, nil
 }
 
 func (e Engine) removeOtherDownloads(keep string) {

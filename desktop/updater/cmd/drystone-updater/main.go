@@ -13,7 +13,7 @@ import (
 
 const usage = `usage: drystone-updater <command>
 
-  run [--stay]   look for an update if it is time to
+  run            look for an update if it is time to
   check          look for an update now
   --register     set up regular checks for the version that was just installed
   --unregister   end them
@@ -21,13 +21,7 @@ const usage = `usage: drystone-updater <command>
 
 func main() {
 	log.SetFlags(0)
-	if filepath.Base(os.Args[0]) == "drystone" {
-		code, err := install().Launch(os.Args[1:])
-		if err != nil {
-			log.Print("Drystone can't start: ", err)
-		}
-		os.Exit(code)
-	}
+	prepare()
 	if err := command(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
@@ -41,20 +35,13 @@ func command(arguments []string) error {
 	}
 	switch name {
 	case "run":
-		if len(arguments) > 1 && arguments[1] == "--stay" {
-			return install().Stay(ctx)
-		}
 		return install().Run(ctx, false)
-	case "background":
-		return engine.Background(arguments[1:])
 	case "check":
 		return install().Run(ctx, true)
 	case "--register":
-		// Runs from the folder of a version: <installation>/versions/<version>/drystone-updater.
-		self := executable()
-		return engine.Engine{Root: filepath.Dir(filepath.Dir(filepath.Dir(self)))}.Register(self)
+		return installed().Register(executable())
 	case "--unregister":
-		return install().Unregister()
+		return unregister()
 	case "selftest":
 		update, err := engine.Announced(ctx)
 		if err == nil {
@@ -63,11 +50,6 @@ func command(arguments []string) error {
 		return err
 	}
 	return fmt.Errorf("%s", usage)
-}
-
-// install is the installation this program belongs to: <installation>/updater/drystone-updater.
-func install() engine.Engine {
-	return engine.Engine{Root: filepath.Dir(filepath.Dir(executable()))}
 }
 
 func executable() string {

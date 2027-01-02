@@ -3,6 +3,8 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -31,6 +33,19 @@ func TestContent(t *testing.T) {
 		total, err := content(bytes.NewReader(data.Bytes()), right)
 		if (err == nil) != good || good && total != 6 {
 			t.Errorf("%q: %d, %v", names, total, err)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.exe")
+	os.WriteFile(path, []byte("MZ\x00\x001\x005\x009\x00.\x000\x00.\x001\x00.\x001\x000\x000\x00\x00\x00"), 0o600)
+	if err := names(path, "159.0.1.100"); err != nil {
+		t.Error(err)
+	}
+	for _, wrong := range []string{"159.0.1.10", "59.0.1.100", "159.0.1.101"} {
+		if names(path, wrong) == nil {
+			t.Errorf("%s was accepted", wrong)
 		}
 	}
 }
