@@ -308,7 +308,7 @@ public final class UpdateActivity extends Activity {
                 new StringBuilder(
                         getString(
                                 R.string.drystone_update_installed_version,
-                                mUpdater.installed().versionName));
+                                Updater.installedVersion(this)));
         if (release != null && !mUpdater.isDownloaded(release)) {
             details.append('\n')
                     .append(
