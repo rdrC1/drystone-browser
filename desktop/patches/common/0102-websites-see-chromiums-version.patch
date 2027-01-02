@@ -1,0 +1,58 @@
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index 833293873f..8d605a5d1c 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -54,6 +54,26 @@ namespace embedder_support {
+ 
+ namespace {
+ 
++// Drystone counts its own releases in the last part of the version number (PATCH x 100 +
++// revision). Websites get Chromium's number, as they would from other browsers.
++std::string PublicVersionNumber() {
++  std::string version(version_info::GetVersionNumber());
++#if !BUILDFLAG(IS_ANDROID)
++  const size_t dot = version.rfind('.');
++  int patch = 0;
++  if (dot != std::string::npos &&
++      base::StringToInt(std::string_view(version).substr(dot + 1), &patch)) {
++    version.replace(dot + 1, std::string::npos,
++                    base::NumberToString(patch / 100));
++  }
++#endif
++  return version;
++}
++
++}  // namespace
++
++namespace {
++
+ #if BUILDFLAG(IS_WIN)
+ 
+ // The registry key where the UniversalApiContract version value can be read
+@@ -180,7 +200,7 @@ const blink::UserAgentBrandList GetUserAgentBrandList(
+ const blink::UserAgentBrandList GetUserAgentBrandMajorVersionListInternal(
+     std::optional<blink::UserAgentBrandVersion> additional_brand_version) {
+   return GetUserAgentBrandList(version_info::GetMajorVersionNumber(),
+-                               std::string(version_info::GetVersionNumber()),
++                               PublicVersionNumber(),
+                                blink::UserAgentBrandVersionType::kMajorVersion,
+                                additional_brand_version);
+ }
+@@ -202,7 +222,7 @@ bool ShouldSendUserAgentUnifiedPlatform() {
+ const blink::UserAgentBrandList GetUserAgentBrandFullVersionListInternal(
+     std::optional<blink::UserAgentBrandVersion> additional_brand_version) {
+   return GetUserAgentBrandList(version_info::GetMajorVersionNumber(),
+-                               std::string(version_info::GetVersionNumber()),
++                               PublicVersionNumber(),
+                                blink::UserAgentBrandVersionType::kFullVersion,
+                                additional_brand_version);
+ }
+@@ -661,7 +681,7 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+   // High entropy client hints.
+   metadata.brand_full_version_list =
+       GetUserAgentBrandFullVersionListInternal(std::nullopt);
+-  metadata.full_version = std::string(version_info::GetVersionNumber());
++  metadata.full_version = PublicVersionNumber();
+   metadata.architecture = GetCpuArchitecture();
+   metadata.model = BuildModelInfo();
+   metadata.form_factors = GetFormFactorsClientHint(metadata, metadata.mobile);
