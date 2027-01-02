@@ -1,0 +1,19 @@
+name: Set up the Linux build
+description: Makes room on the disk and downloads Chromium with our changes
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/make-room
+    - name: Make a compressed disk
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y btrfs-progs ccache
+        scripts/compressed_disk.sh "$HOME/drystone.img" /mnt/drystone-work 40
+        echo "WORK=/mnt/drystone-work" >> "$GITHUB_ENV"
+    - name: Download Chromium
+      shell: bash
+      run: |
+        . scripts/environment.sh "$WORK"
+        desktop/scripts/prepare.py "$WORK" --ccache
