@@ -50,7 +50,7 @@ every hour, without an administrator. If Windows refuses the task, it runs at ea
 proxy settings of Windows, also automatic ones, but can't sign in to a proxy.
 
 Shortcuts and links start `chrome.exe` directly, so there is no launcher. What the browser and its
-installer have to do, which is not in the browser yet:
+installer have to do:
 
 1. The installer writes its version to `pv` in `HKCU\Software\Drystone`. It puts `drystone-updater.exe`
    into `Application\<version>\`, and runs it from there with `--register` after an installation, and with
@@ -62,6 +62,9 @@ installer have to do, which is not in the browser yet:
    If `Updater\drystone-updater.exe` is missing, it runs
    `Application\<version>\drystone-updater.exe --register`, which puts it back.
 3. It removes `DRYSTONE_STARTED` from its environment, so that a restarted browser comes back here.
+
+The patch `desktop/patches/windows/0203-start-new-versions-with-the-updater.patch` does 2 and 3. The
+installer's part is not done yet.
 
 The updater then copies the databases, starts the browser, and watches it for a minute, as on Linux.
 
