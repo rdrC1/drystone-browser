@@ -77,6 +77,9 @@ func (r role) play(self string, program []byte) int {
 	case "installer":
 		return r.install(self, program, arguments)
 	case "updater":
+		if slices.Equal(arguments, []string{"run"}) {
+			os.WriteFile(filepath.Join(filepath.Dir(self), "ran"), nil, 0o600)
+		}
 		fmt.Println(r.Updater)
 		if r.Updater == "" {
 			return 1
@@ -490,7 +493,20 @@ func TestRegister(t *testing.T) {
 	if before != "" || hasTask() == (run != "") {
 		t.Errorf("task: %v, at sign-in: %q", hasTask(), run)
 	}
-	t.Logf("task: %v", hasTask())
+	if os.Getenv("CI") != "" {
+		// Windows really starts the updater, with the right argument.
+		name, _, _ := taskName()
+		if err := schtasks("/Run", "/TN", name); err != nil {
+			t.Error(err)
+		}
+		for i := 0; i < 300 && !exists(c.path("ran")); i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if !exists(c.path("ran")) {
+			t.Error("the task did not start the updater")
+		}
+		time.Sleep(time.Second) // Until it has ended, its file can't be deleted.
+	}
 	if versions := c.versions(); versions.Unproven != "" || versions.Broken != nil || !exists(c.path(updater)) {
 		t.Errorf("%+v", versions)
 	}
