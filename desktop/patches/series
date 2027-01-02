@@ -1,0 +1,9 @@
+# The changes of a PC build, applied in this order. Paths are relative to the repository.
+# A line may end with the only system it is for: linux or windows.
+#
+# The phone app's patches come first. The parts of them that only touch Android code do nothing
+# on a PC, and the rest (the lock against requests to Google above all) is the same everywhere.
+patches/*.patch
+desktop/patches/common/*.patch
+desktop/patches/linux/*.patch linux
+desktop/patches/windows/*.patch windows

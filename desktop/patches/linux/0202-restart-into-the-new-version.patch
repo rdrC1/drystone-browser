@@ -1,0 +1,123 @@
+diff --git a/chrome/browser/first_run/upgrade_util_linux.cc b/chrome/browser/first_run/upgrade_util_linux.cc
+index 659a2a3..85bd82c 100644
+--- a/chrome/browser/first_run/upgrade_util_linux.cc
++++ b/chrome/browser/first_run/upgrade_util_linux.cc
+@@ -21,11 +21,29 @@ double saved_last_modified_time_of_exe = 0;
+ 
+ namespace upgrade_util {
+ 
++base::FilePath GetUpdatedFolder() {
++  base::FilePath versions;
++  if (!base::PathService::Get(base::DIR_EXE, &versions)) {
++    return base::FilePath();
++  }
++  versions = versions.DirName();
++  const base::FilePath folder = versions.DirName();
++  return versions.BaseName().value() == "versions" &&
++                 base::PathExists(folder.Append("drystone"))
++             ? folder
++             : base::FilePath();
++}
++
+ bool RelaunchChromeBrowserImpl(const base::CommandLine& command_line) {
+   base::LaunchOptions options;
+   // Don't set NO_NEW_PRIVS on the relaunched browser process.
+   options.allow_new_privs = true;
+-  return base::LaunchProcess(command_line, options).IsValid();
++  base::CommandLine new_command_line(command_line);
++  // This program stays the old version. The launcher starts the newest one.
++  if (const base::FilePath folder = GetUpdatedFolder(); !folder.empty()) {
++    new_command_line.SetProgram(folder.Append("drystone"));
++  }
++  return base::LaunchProcess(new_command_line, options).IsValid();
+ }
+ 
+ bool IsUpdatePendingRestart() {
+diff --git a/chrome/browser/first_run/upgrade_util_linux.h b/chrome/browser/first_run/upgrade_util_linux.h
+index c02fed1..f439374 100644
+--- a/chrome/browser/first_run/upgrade_util_linux.h
++++ b/chrome/browser/first_run/upgrade_util_linux.h
+@@ -5,8 +5,18 @@
+ #ifndef CHROME_BROWSER_FIRST_RUN_UPGRADE_UTIL_LINUX_H_
+ #define CHROME_BROWSER_FIRST_RUN_UPGRADE_UTIL_LINUX_H_
+ 
++namespace base {
++class FilePath;
++}
++
+ namespace upgrade_util {
+ 
++// Returns the folder that Drystone's updater takes care of, or nothing if this
++// is another kind of installation. The program is in versions/<version>/ there,
++// the link "current" leads to the newest version, and the file "drystone"
++// starts it.
++base::FilePath GetUpdatedFolder();
++
+ // Saves the last modified time of the chrome executable file.
+ void SaveLastModifiedTimeOfExe();
+ 
+diff --git a/chrome/browser/upgrade_detector/directory_monitor.cc b/chrome/browser/upgrade_detector/directory_monitor.cc
+index 6e9517a..7c76713 100644
+--- a/chrome/browser/upgrade_detector/directory_monitor.cc
++++ b/chrome/browser/upgrade_detector/directory_monitor.cc
+@@ -21,6 +21,10 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/upgrade_detector/installed_version_monitor.h"
+ 
++#if BUILDFLAG(IS_LINUX)
++#include "chrome/browser/first_run/upgrade_util_linux.h"
++#endif
++
+ #if BUILDFLAG(IS_MAC)
+ #include "base/apple/bundle_locations.h"
+ #endif
+@@ -31,6 +35,12 @@ base::FilePath GetDefaultMonitorLocation() {
+ #if BUILDFLAG(IS_MAC)
+   return base::apple::OuterBundlePath();
+ #else
++#if BUILDFLAG(IS_LINUX)
++  if (const base::FilePath folder = upgrade_util::GetUpdatedFolder();
++      !folder.empty()) {
++    return folder;
++  }
++#endif
+   return base::PathService::CheckedGet(base::DIR_EXE);
+ #endif
+ }
+diff --git a/chrome/browser/upgrade_detector/get_installed_version_linux.cc b/chrome/browser/upgrade_detector/get_installed_version_linux.cc
+index 90216e4..d67fe50 100644
+--- a/chrome/browser/upgrade_detector/get_installed_version_linux.cc
++++ b/chrome/browser/upgrade_detector/get_installed_version_linux.cc
+@@ -8,6 +8,8 @@
+ #include <utility>
+ 
+ #include "base/command_line.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/location.h"
+@@ -16,6 +18,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
++#include "chrome/browser/first_run/upgrade_util_linux.h"
+ #include "chrome/common/chrome_switches.h"
+ 
+ namespace {
+@@ -23,6 +26,15 @@ namespace {
+ // On Linux, the Chrome binary may have been replaced by an update. Ask it to
+ // report its version.
+ InstalledAndCriticalVersion GetInstalledVersionSynchronous() {
++  // Drystone's updater puts new versions beside this one.
++  if (const base::FilePath folder = upgrade_util::GetUpdatedFolder();
++      !folder.empty()) {
++    base::FilePath current;
++    base::ReadSymbolicLink(folder.Append("current"), &current);
++    return InstalledAndCriticalVersion(
++        base::Version(current.BaseName().value()));
++  }
++
+   base::CommandLine command_line(*base::CommandLine::ForCurrentProcess());
+   command_line.AppendSwitch(switches::kProductVersion);
+   base::Version installed_version;

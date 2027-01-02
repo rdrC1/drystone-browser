@@ -1,0 +1,26 @@
+# Build settings that Linux and Windows share. desktop/scripts/prepare.py joins this file with
+# the one of the system (linux.gn or windows.gn). The phone app has its own: ../../args.gn.
+
+is_official_build = true
+is_debug = false
+symbol_level = 0
+blink_symbol_level = 0
+
+# "Unbranded" leaves out Google's crash and usage reporting. No key of Google is built in.
+is_chrome_branded = false
+use_official_google_api_keys = false
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
+disable_fieldtrial_testing_config = true
+
+# H.264 and AAC, as in the phone app: both formats are covered by patents, so no decoder or
+# encoder of our own is built in. Decoding them through the system is not finished yet.
+proprietary_codecs = true
+ffmpeg_branding = "Chromium"
+enable_ffmpeg_video_decoders = false
+media_use_openh264 = false
+
+# No support for virtual reality headsets.
+enable_vr = false
+enable_openxr = false
