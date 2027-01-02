@@ -753,7 +753,9 @@ def question_waits():
 SILENT = [question_waits, on_close, on_close_later, silent_update, stopped, wrong_signature, older_version, another_app, wrong_size,
           interruptions]
 ALWAYS = [broken_updater, damaged_download, wrong_length, warnings, outdated, honest_status,
-          bad_descriptions, asks, offered, full_version]
+          bad_descriptions, asks, full_version,
+          # Last, because Android 17 crashes in the emulator after it.
+          offered]
 
 
 def main():
