@@ -3,7 +3,7 @@ name: Build Drystone for Linux
 # One machine first tries to continue from the last build. If too much changed, sixteen each compile
 # a share of what is left, and then one builds the browser from all of them. A mistake in our code
 # ends the build at once. desktop/build/build.py explains how.
-# Nothing here can touch the phone app: it has a concurrency group of its own, gives way when the
+# Nothing here can touch the phone app: it has concurrency groups of its own, gives way when the
 # phone app needs the machines, and leaves GitHub's cache alone, where the phone app keeps its last
 # build.
 on:
@@ -18,7 +18,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: desktop-linux
+  group: desktop-linux-${{ github.ref_name }}
   cancel-in-progress: true
 
 env:
