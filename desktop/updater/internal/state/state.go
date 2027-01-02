@@ -68,5 +68,5 @@ func WriteFile(path string, data []byte, mode fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return rename(file.Name(), path)
+	return Rename(file.Name(), path)
 }

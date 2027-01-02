@@ -12,6 +12,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"drystone/updater/internal/state"
 )
 
 var databases = []string{"Web Data", "Login Data", "Login Data For Account", "History", "Cookies",
@@ -61,7 +63,7 @@ func Save(data, copies string) error {
 			return err
 		}
 	}
-	return os.Rename(part, copies)
+	return state.Rename(part, copies)
 }
 
 // Restore puts back what an older browser would delete, and returns the names.
@@ -115,7 +117,7 @@ func find(folder string) (names []string, err error) {
 }
 
 func remove(path string) error {
-	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+	if err := state.Remove(path); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -127,7 +129,7 @@ func replace(source, target string) error {
 		os.Remove(part)
 		return err
 	}
-	return os.Rename(part, target)
+	return state.Rename(part, target)
 }
 
 func copyFile(source, target string) error {

@@ -12,16 +12,23 @@ var ErrLocked = errors.New("another process is already at it")
 
 const sharingViolation = syscall.Errno(32)
 
-// rename waits for readers, because Windows does not replace a file that somebody has open.
-func rename(from, to string) error {
+// patiently tries again while somebody has the file open, such as a virus scanner that looks at every
+// new program.
+func patiently(change func() error) error {
 	for i := 0; ; i++ {
-		err := os.Rename(from, to)
-		if err == nil || i == 20 {
+		err := change()
+		inUse := errors.Is(err, sharingViolation) || errors.Is(err, syscall.ERROR_ACCESS_DENIED)
+		if !inUse || i == 100 {
 			return err
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// Rename and Remove wait for up to 5 seconds, because Windows leaves files alone that are in use.
+func Rename(from, to string) error { return patiently(func() error { return os.Rename(from, to) }) }
+
+func Remove(path string) error { return patiently(func() error { return os.Remove(path) }) }
 
 // Lock takes a lock that ends with the process at the latest: a file that nobody else can open.
 func Lock(path string, wait bool) (unlock func(), err error) {
