@@ -9,7 +9,12 @@ Bitwarden or KeePassDX. To choose or change it, open **Settings > Autofill and p
 passkeys**.
 
 Google Password Manager does not offer passkeys in Drystone, because Google has to approve each browser
-first.
+first. Other password managers can. Some ask you to trust Drystone first, and some refuse browsers they
+do not know.
+
+KeePassDX asks the first time. Allow it, then sign in once more, because that first attempt can fail. To
+allow it beforehand, open the settings of KeePassDX, then **Form filling > Privileged apps**, and select
+Drystone.
 
 ## Updates
 

@@ -1,0 +1,45 @@
+Ask the phone's passkey managers also without an autofill service
+
+Without one, Chromium asks Google Play services for passkeys, which refuses this browser.
+
+diff --git a/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java b/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java
+index a53892e..c8bfee6 100644
+--- a/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java
++++ b/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java
+@@ -4,33 +4,18 @@
+ package org.chromium.chrome.browser.webauthn;
+ 
+ import org.chromium.build.annotations.NullMarked;
+-import org.chromium.chrome.browser.autofill.AndroidAutofillAvailabilityStatus;
+-import org.chromium.chrome.browser.autofill.AutofillClientProviderUtils;
+-import org.chromium.chrome.browser.profiles.Profile;
+-import org.chromium.components.user_prefs.UserPrefs;
+ import org.chromium.components.webauthn.AuthenticatorFactory;
+ import org.chromium.components.webauthn.WebauthnMode;
+ import org.chromium.components.webauthn.WebauthnModeProvider;
+ import org.chromium.content_public.browser.RenderFrameHost;
+-import org.chromium.content_public.browser.WebContentsStatics;
+-
+-import java.util.Optional;
+ 
+ @NullMarked
+ public class ChromeAuthenticatorFactory extends AuthenticatorFactory {
+     public ChromeAuthenticatorFactory(RenderFrameHost renderFrameHost) {
+         super(renderFrameHost, new ChromeAuthenticatorConfirmationFactory());
+-        @AndroidAutofillAvailabilityStatus
+-        int autofillStatus =
+-                Optional.ofNullable(WebContentsStatics.fromRenderFrameHost(renderFrameHost))
+-                        .map(Profile::fromWebContents)
+-                        .map(UserPrefs::get)
+-                        .map(AutofillClientProviderUtils::getAndroidAutofillFrameworkAvailability)
+-                        .orElse(AndroidAutofillAvailabilityStatus.SETTING_TURNED_OFF);
++        // The phone's passkey managers answer, also without an autofill service. The other mode asks
++        // Google Play services directly, which refuses browsers that Google has not approved.
+         WebauthnModeProvider.getInstance()
+-                .setGlobalWebauthnMode(
+-                        autofillStatus == AndroidAutofillAvailabilityStatus.AVAILABLE
+-                                ? WebauthnMode.CHROME_3PP_ENABLED
+-                                : WebauthnMode.CHROME);
++                .setGlobalWebauthnMode(WebauthnMode.CHROME_3PP_ENABLED);
+     }
+ }
