@@ -6,6 +6,7 @@
     desktop/build/build.py <work folder> help <share>
     desktop/build/build.py <work folder> finish
     desktop/build/build.py <work folder> sample <number of files>
+    desktop/build/build.py <work folder> changed
     desktop/build/build.py <work folder> again
 
 Run desktop/scripts/prepare.py --ccache before. Each machine compiles its share into the compiler
@@ -197,6 +198,11 @@ def sample(work, number):
     return ninja(work, files)
 
 
+def changed(work):
+    """Compiles only the files that our patches change, after "plan", so that a mistake shows at once."""
+    return ninja(work, json.loads((work / "parts.json").read_text())["first"])
+
+
 def help_others(work, own):
     shares = len(json.loads((work / "parts.json").read_text())["parts"])
     helped = []
@@ -239,6 +245,8 @@ def main():
         help_others(work, *numbers)
     elif command == "finish":
         return finish(work)
+    elif command == "changed":
+        return changed(work)
     elif command == "sample":
         return sample(work, *numbers)
     elif command == "again":

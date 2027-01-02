@@ -34,3 +34,18 @@ runs:
         $lines | Set-Content "$env:WORK\clang-options.txt"
         'CCACHE_IGNOREOPTIONS=/clang:*' | Out-File $env:GITHUB_ENV -Append
         "CCACHE_EXTRAFILES=$env:WORK\clang-options.txt" | Out-File $env:GITHUB_ENV -Append
+    - name: Start from what the last Windows build compiled
+      shell: pwsh
+      run: |
+        $found = python desktop/build/last_build.py desktop-windows.yml windows
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        if ("$found" -match "compiled=(\d+)") {
+          gh run download $Matches[1] -n windows-compiled -D "$env:WORK\seed"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -xf "$env:WORK\seed\windows-compiled.tar" -C $env:WORK
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item -Recurse "$env:WORK\seed"
+        }
+        # So that a machine hands on only what it compiled itself.
+        New-Item -ItemType Directory -Force "$env:WORK\ccache" | Out-Null
+        Get-ChildItem "$env:WORK\ccache" -Recurse -File | ForEach-Object FullName | Set-Content "$env:WORK\seeded.txt"

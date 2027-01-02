@@ -6,9 +6,13 @@ New-Item -ItemType Directory -Force $Results | Out-Null
 
 $install = Start-Process "$Out\mini_installer.exe" -ArgumentList "--do-not-launch-chrome" -Wait -PassThru
 Write-Host "Installer exit code: $($install.ExitCode)"
-$app = "$env:LOCALAPPDATA\Chromium\Application"
+$app = "$env:LOCALAPPDATA\Drystone\Application"
 if ($install.ExitCode -ne 0 -or -not (Test-Path "$app\chrome.exe")) { throw "The browser was not installed." }
 Write-Host "Installed version: $((Get-Item "$app\chrome.exe").VersionInfo.FileVersion)"
+Write-Host "Version in the registry (pv): $((Get-ItemProperty HKCU:\Software\Drystone).pv)"
+Write-Host "Updater folder: $(Test-Path "$env:LOCALAPPDATA\Drystone\Updater")"
+$tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -match "Drystone" })
+Write-Host "Scheduled tasks: $($tasks.TaskName -join ', ')"
 
 $page = "$env:RUNNER_TEMP\probe.html"
 @'
@@ -49,3 +53,13 @@ $browser.Refresh()
 if ($browser.HasExited) { throw "The browser closed by itself, exit code $($browser.ExitCode)." }
 Write-Host "Running, window title: $($browser.MainWindowTitle)"
 Get-Process chrome | Where-Object { $_.Path -like "$app\*" } | Stop-Process -Force
+
+# Removing it again takes the program and the updater's task away.
+$setup = Get-ChildItem "$app\*\Installer\setup.exe" | Select-Object -First 1
+Start-Sleep -Seconds 5
+$removal = Start-Process $setup -ArgumentList "--uninstall", "--force-uninstall" -Wait -PassThru
+Start-Sleep -Seconds 20
+Write-Host "Uninstall exit code: $($removal.ExitCode)"
+Write-Host "Browser left behind: $(Test-Path "$app\chrome.exe")"
+Write-Host "Updater folder left: $(Test-Path "$env:LOCALAPPDATA\Drystone\Updater")"
+Write-Host "Tasks left: $(@(Get-ScheduledTask | Where-Object { $_.TaskName -match 'Drystone' }).Count)"
