@@ -75,7 +75,7 @@ func TestRestore(t *testing.T) {
 	}
 	newer, _ := os.ReadFile(login)
 	restored, err := Restore(data, copies)
-	if err != nil || len(restored) != 1 || restored[0] != "Default/Web Data" {
+	if err != nil || len(restored) != 1 || restored[0] != filepath.FromSlash("Default/Web Data") {
 		t.Fatal(restored, err)
 	}
 	if after, _ := os.ReadFile(web); string(after) != string(before) {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/ulikunitz/xz"
@@ -52,6 +53,12 @@ func TestGood(t *testing.T) {
 	folder, err := unpack(t, data, 10)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if hello, err := os.ReadFile(filepath.Join(folder, "out/program")); string(hello) != "hello" {
+		t.Error("content", string(hello), err)
+	}
+	if runtime.GOOS == "windows" {
+		return // It has no such permissions.
 	}
 	program, err := os.Stat(filepath.Join(folder, "out/program"))
 	if err != nil || program.Mode() != 0o755 {
