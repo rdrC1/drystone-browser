@@ -29,6 +29,13 @@ func prepare() {
 		}
 		os.Exit(code)
 	}
+	// The browser calls this if it finds no updater.
+	if len(os.Args) == 2 && os.Args[1] == "--repair" {
+		if err := installed().Repair(executable()); err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(0)
+	}
 }
 
 // afterWords cuts the first words off a command line and leaves the rest as it was written.

@@ -58,6 +58,8 @@ func TestProgram(t *testing.T) {
 	}
 	t.Log(run(source, "--register"))
 	updater := filepath.Join(root, "Updater", "drystone-updater.exe")
+	os.Remove(updater)
+	run(source, "--repair")
 	run(updater, "run") // Without keys, there is nothing to do.
 	if text, err := exec.Command(updater, "selftest").CombinedOutput(); err == nil || len(text) == 0 {
 		t.Errorf("selftest without keys: %v, %q", err, text)
