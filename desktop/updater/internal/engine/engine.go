@@ -84,6 +84,9 @@ func (e Engine) Run(ctx context.Context, force bool) error {
 		if !errors.Is(err, errInstall) {
 			known.NextCheck = now.Add(retry)
 		}
+		if ctx.Err() != nil {
+			known.NextCheck = now // The browser was closed. The download goes on when it starts again.
+		}
 	}
 	return errors.Join(err, state.Save(e.stateFile(), known))
 }
@@ -145,7 +148,8 @@ func (e Engine) update(ctx context.Context, known *state.Updates) error {
 	if err != nil {
 		return err
 	}
-	if err := e.install(ctx, update, part, current); err != nil {
+	// From here on it finishes, also if nobody waits any more: an interrupted test says nothing.
+	if err := e.install(context.WithoutCancel(ctx), update, part, current); err != nil {
 		return fmt.Errorf("%w %s: %w", errInstall, update.Version, err)
 	}
 	log.Printf("%s is installed", update.Version)

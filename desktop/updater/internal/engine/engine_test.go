@@ -431,3 +431,99 @@ func TestRegister(t *testing.T) {
 		}
 	}
 }
+
+// start runs a program from the folder of a version, as the browser does.
+func start(t *testing.T, c *computer) (end func()) {
+	t.Helper()
+	program, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(program)
+	file := c.path("versions", older, "sleep")
+	if err := os.WriteFile(file, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(file, "60")
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return func() { command.Process.Kill(); command.Wait() }
+}
+
+func TestStay(t *testing.T) {
+	before := look
+	t.Cleanup(func() { look = before })
+	look = 50 * time.Millisecond
+	stay := func(c *computer) chan bool {
+		ended := make(chan bool)
+		go func() { c.Stay(context.Background()); close(ended) }()
+		return ended
+	}
+	endsSoon := func(ended chan bool) {
+		t.Helper()
+		select {
+		case <-ended:
+		case <-time.After(3 * time.Second):
+			t.Fatal("still runs after the browser was closed")
+		}
+	}
+
+	t.Run("nothing to do", func(t *testing.T) {
+		c := setUp(t)
+		end := start(t, c)
+		ended := stay(c)
+		select {
+		case <-ended:
+			t.Error("ended before the browser")
+		case <-time.After(10 * look):
+		}
+		end()
+		endsSoon(ended)
+	})
+
+	t.Run("download", func(t *testing.T) {
+		c := setUp(t)
+		c.announce(t, browser(newer, shows, "exit 0"), finds)
+		asked, whole := make(chan bool, 9), c.files
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, ".json") {
+				w.Write(whole[r.URL.Path])
+				return
+			}
+			asked <- true
+			<-r.Context().Done() // Never sends anything.
+		}))
+		defer server.Close()
+		good := config.Updates
+		config.Updates, config.Downloads = server.URL+"/", server.URL+"/"
+		end := start(t, c)
+		ended := stay(c)
+		<-asked
+		end()
+		endsSoon(ended)
+		c.expect(t, older)
+		config.Updates, config.Downloads = good, good
+		if err := c.Run(context.Background(), false); err != nil {
+			t.Error(err)
+		}
+		c.expect(t, newer) // Without waiting for an hour.
+	})
+
+	for page, version := range map[string]string{shows: newer, fails: older} {
+		t.Run("installation, then "+version, func(t *testing.T) {
+			c := setUp(t)
+			trying := filepath.Join(t.TempDir(), "trying")
+			c.announce(t, browser(newer, "touch "+trying+"; sleep 1; "+page, "exit 0"), finds)
+			end := start(t, c)
+			ended := stay(c)
+			for !exists(trying) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			end()
+			<-ended
+			// If the test were interrupted, both versions would fail, which counts as a fault of the computer.
+			c.expect(t, version)
+		})
+	}
+}

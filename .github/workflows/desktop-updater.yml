@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - desktop/linux/install.sh
+      - desktop/linux/test_install.sh
       - desktop/release/**
       - desktop/updater/**
       - .github/workflows/desktop-release.yml
@@ -41,3 +43,5 @@ jobs:
       - run: go test -v ${{ matrix.packages }}
       - if: runner.os == 'Linux'
         run: ../release/test_pc_release.py
+      - if: runner.os == 'Linux'
+        run: ../linux/test_install.sh

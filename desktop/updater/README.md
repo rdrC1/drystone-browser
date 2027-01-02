@@ -25,7 +25,8 @@ back from a copy made before the first start. Crashes after a minute, and a wind
 do not lead back.
 
 On Linux, a user timer of systemd runs it every hour, and it asks every 6 to 8 hours. Without
-systemd, it runs while the browser does. Requests say nothing about the computer.
+systemd, it runs while the browser does, and ends a few seconds after it: a download goes on at the
+next start, an installation is finished first. Requests say nothing about the computer.
 
 ## Folder of an installation (Linux)
 
