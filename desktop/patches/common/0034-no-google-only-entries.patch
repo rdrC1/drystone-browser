@@ -1,0 +1,31 @@
+Leave out PC menu entries and settings that only work with Google
+
+Translate in the menu and the side panel position of Google Search.
+
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+index 8755288..987ffc5 100644
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -233,7 +233,7 @@ export function getHtml(this: SettingsAppearancePageElement) {
+     <div class="cr-row">$i18n{sidePanelPosition}</div>
+     <div class="list-frame indented-rows">
+       ${this.configurableSidePanels_.map(item => html`
+-        <div class="cr-row continuation">
++        <div class="cr-row continuation" hidden>
+           <div class="flex cr-padded-text" aria-hidden="true">
+             ${item.label}
+           </div>
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 8a1d52f..cbd6aac 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2440,8 +2440,7 @@ void AppMenuModel::Build() {
+     }
+   }
+ 
+-  AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_TRANSLATE, IDS_SHOW_TRANSLATE,
+-                                   vector_icons::kGTranslateIcon);
++  // No Translate entry: translation needs Google's servers.
+ 
+   CreateFindAndEditSubMenu();
+ 
