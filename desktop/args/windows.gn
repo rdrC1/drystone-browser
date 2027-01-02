@@ -3,10 +3,5 @@
 target_os = "win"
 target_cpu = "x64"
 
-# H.264 and AAC are decoded by Windows and the graphics card. The browser itself contains no
-# decoder or encoder for them, as on the phone.
-proprietary_codecs = true
-enable_ffmpeg_video_decoders = false
-
 # The "relaunch to update" prompt, which Chromium leaves out of builds that are not Chrome.
 enable_update_notifications = true
