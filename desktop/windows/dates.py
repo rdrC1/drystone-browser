@@ -16,6 +16,13 @@ for folder, folders, files in os.walk(source):
                   if name != ".git" and not (folder == source and name == "out")]
     for name in files:
         if name != ".git":
-            os.utime(os.path.join(folder, name), (OLD, OLD))
-            count += 1
+            path = os.path.join(folder, name)
+            try:
+                os.utime(path, (OLD, OLD))
+                count += 1
+            except OSError as error:
+                # Links that Windows can't follow. No compiler reads them.
+                if not os.path.islink(path):
+                    raise
+                print(f"Not dated: {error}")
 print(f"{count} source files dated")
